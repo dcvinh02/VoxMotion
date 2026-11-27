@@ -1,0 +1,40 @@
+appId: org.voxmotion.app
+productName: VoxMotion
+copyright: Copyright © 2026 VoxMotion contributors
+directories:
+  output: release/${version}
+  buildResources: build
+files:
+  - out/**/*
+  - '!out/remotion-bundle/**'
+  - package.json
+  - '!**/*.map'
+asar: true
+# FFmpeg and Remotion's compositor are executables: they must live outside the asar archive.
+asarUnpack:
+  - '**/node_modules/@remotion/compositor-*/**'
+extraResources:
+  # Pre-built Remotion composition, served from disk while rendering. Remotion reads the
+  # source maps (*.map) to explain errors, so they are kept.
+  - from: out/remotion-bundle
+    to: remotion-bundle
+  # License texts for third-party programs shipped with the app (FFmpeg is GPL, see LICENSES.md).
+  - from: licenses
+    to: licenses
+  - from: LICENSES.md
+    to: licenses/THIRD-PARTY-LICENSES.md
+  # Chrome Headless Shell, prepared by scripts/prepare-render-runtime.mjs. Rendering needs no network.
+  - from: build/render-runtime/${platform}-${arch}
+    to: render-runtime
+mac:
+  category: public.app-category.video
+  target:
+    - dmg
+    - zip
+win:
+  target:
+    - nsis
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true

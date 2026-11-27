@@ -1,0 +1,68 @@
+.vm-scene {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.vm-scene--animated .vm-scene__sun {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: vm-scene-breathe 6s ease-in-out infinite;
+}
+.vm-scene--animated .vm-scene__cloud--a {
+  animation: vm-scene-drift 11s ease-in-out infinite;
+}
+.vm-scene--animated .vm-scene__cloud--b {
+  animation: vm-scene-drift 14s ease-in-out infinite reverse;
+}
+.vm-scene--animated .vm-scene__tree {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: vm-scene-sway 5s ease-in-out infinite;
+}
+.vm-scene--animated .vm-scene__bar {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: vm-scene-grow 900ms cubic-bezier(0.3, 0, 0, 1.2) both;
+}
+.vm-scene--animated .vm-scene__bar:nth-child(2) {
+  animation-delay: 120ms;
+}
+.vm-scene--animated .vm-scene__bar:nth-child(3) {
+  animation-delay: 240ms;
+}
+
+@keyframes vm-scene-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.05);
+  }
+}
+@keyframes vm-scene-drift {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  50% {
+    transform: translateX(18px);
+  }
+}
+@keyframes vm-scene-sway {
+  0%,
+  100% {
+    transform: rotate(-2deg);
+  }
+  50% {
+    transform: rotate(2deg);
+  }
+}
+@keyframes vm-scene-grow {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}

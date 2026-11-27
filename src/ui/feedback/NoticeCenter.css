@@ -1,0 +1,28 @@
+.vm-toasts {
+  position: fixed;
+  top: var(--vm-space-10);
+  right: var(--vm-space-6);
+  z-index: var(--vm-z-tooltip);
+  display: flex;
+  flex-direction: column;
+  gap: var(--vm-space-3);
+  width: min(400px, calc(100vw - 2 * var(--vm-space-6)));
+  pointer-events: none;
+}
+.vm-toast {
+  pointer-events: auto;
+  box-shadow:
+    inset 0 1px 0 var(--vm-color-edge-highlight),
+    var(--vm-shadow-lg);
+  animation: vm-toast-in var(--vm-duration-slow) var(--vm-ease-emphasized);
+}
+@keyframes vm-toast-in {
+  from {
+    opacity: 0;
+    transform: translateX(24px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}

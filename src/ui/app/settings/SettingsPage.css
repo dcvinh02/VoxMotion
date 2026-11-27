@@ -1,0 +1,53 @@
+.vm-settings__card {
+  gap: var(--vm-space-4);
+}
+.vm-settings__card-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--vm-space-4);
+}
+.vm-settings__icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--vm-radius-md);
+  background: var(--vm-color-accent);
+  color: var(--vm-color-on-accent);
+  box-shadow: 3px 3px 0 var(--vm-color-text);
+  transform: rotate(-3deg);
+}
+.vm-settings__title-row {
+  display: flex;
+  align-items: center;
+  gap: var(--vm-space-2);
+}
+.vm-settings__title {
+  margin: 0;
+  font-size: var(--vm-font-size-xl);
+  font-weight: var(--vm-font-weight-bold);
+}
+.vm-settings__description {
+  margin: var(--vm-space-1) 0 0;
+  color: var(--vm-color-text-muted);
+}
+.vm-settings__path {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vm-space-2);
+  padding: var(--vm-space-3) var(--vm-space-4);
+  border: 1px solid var(--vm-color-border);
+  border-radius: var(--vm-radius-md);
+  background: var(--vm-color-surface-sunken);
+}
+.vm-settings__path code {
+  font-size: var(--vm-font-size-sm);
+  word-break: break-all;
+  user-select: text;
+}
+.vm-settings__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--vm-space-2);
+}

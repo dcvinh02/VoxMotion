@@ -1,0 +1,46 @@
+# Dependencies
+node_modules/
+
+# Build output
+out/
+dist/
+release/
+*.tsbuildinfo
+
+# Test output
+test-results/
+playwright-report/
+coverage/
+
+# Large local data – never commit
+starter-library/
+demo-projects/
+
+# User data & secrets
+user-data/
+*.voxkey
+.env
+.env.*
+!.env.example
+*.pem
+*.p12
+secrets/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.log
+
+# Local tool settings
+.claude/settings.local.json
+tests/e2e/.tmp/
+
+# Local code-analysis caches
+graphify-out/
+
+# Downloaded at build time (Chrome Headless Shell for rendering)
+build/render-runtime/
+playwright-report-packaged/

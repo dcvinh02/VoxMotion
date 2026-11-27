@@ -1,0 +1,71 @@
+.vm-taskcenter {
+  position: fixed;
+  right: var(--vm-space-6);
+  bottom: var(--vm-space-6);
+  z-index: var(--vm-z-dropdown);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--vm-space-3);
+  width: min(380px, calc(100vw - 2 * var(--vm-space-6)));
+}
+.vm-taskcenter__panel {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-height: min(60vh, 520px);
+  overflow: hidden;
+  border: 1px solid var(--vm-color-border);
+  border-radius: var(--vm-radius-lg);
+  background: color-mix(in srgb, var(--vm-color-surface) 92%, transparent);
+  box-shadow:
+    inset 0 1px 0 var(--vm-color-edge-highlight),
+    var(--vm-shadow-lg);
+  backdrop-filter: blur(18px);
+  animation: vm-pop-in var(--vm-duration-base) var(--vm-ease-standard);
+  transform-origin: bottom right;
+}
+.vm-taskcenter__header {
+  display: flex;
+  align-items: center;
+  gap: var(--vm-space-2);
+  padding: var(--vm-space-3) var(--vm-space-3) var(--vm-space-3) var(--vm-space-4);
+  border-bottom: 1px solid var(--vm-color-border);
+}
+.vm-taskcenter__title {
+  margin: 0;
+  font-size: var(--vm-font-size-md);
+  font-weight: var(--vm-font-weight-bold);
+}
+.vm-taskcenter__spacer {
+  flex: 1;
+}
+.vm-taskcenter__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vm-space-2);
+  padding: var(--vm-space-3);
+  overflow-y: auto;
+}
+.vm-taskcenter__pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vm-space-2);
+  height: 40px;
+  padding: 0 var(--vm-space-4) 0 var(--vm-space-3);
+  border: 1px solid var(--vm-color-border);
+  border-radius: var(--vm-radius-pill);
+  background: var(--vm-color-surface-raised);
+  color: var(--vm-color-text);
+  font: inherit;
+  font-size: var(--vm-font-size-sm);
+  font-weight: var(--vm-font-weight-semibold);
+  cursor: pointer;
+  box-shadow:
+    inset 0 1px 0 var(--vm-color-edge-highlight),
+    var(--vm-shadow-md);
+  transition: border-color var(--vm-duration-fast) var(--vm-ease-standard);
+}
+.vm-taskcenter__pill:hover {
+  border-color: var(--vm-color-border-strong);
+}

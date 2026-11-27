@@ -1,0 +1,58 @@
+.vm-dialog-root {
+  position: fixed;
+  inset: 0;
+  z-index: var(--vm-z-dialog);
+  display: grid;
+  place-items: center;
+  padding: var(--vm-space-6);
+  color: var(--vm-color-text);
+}
+.vm-dialog__overlay {
+  position: absolute;
+  inset: 0;
+  background: var(--vm-color-overlay);
+  backdrop-filter: blur(6px);
+  animation: vm-fade-in var(--vm-duration-base) var(--vm-ease-standard);
+}
+.vm-dialog {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--vm-space-3);
+  width: min(480px, 100%);
+  max-height: calc(100vh - 2 * var(--vm-space-6));
+  overflow: auto;
+  padding: var(--vm-space-6);
+  border: 1px solid var(--vm-color-border);
+  border-radius: var(--vm-radius-lg);
+  background: var(--vm-color-surface-raised);
+  box-shadow:
+    inset 0 1px 0 var(--vm-color-edge-highlight),
+    var(--vm-shadow-lg);
+  animation: vm-pop-in var(--vm-duration-slow) var(--vm-ease-emphasized);
+}
+.vm-dialog:focus-visible {
+  outline: none;
+}
+.vm-dialog__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--vm-space-3);
+}
+.vm-dialog__title {
+  margin: 0;
+  font-size: var(--vm-font-size-xl);
+  font-weight: var(--vm-font-weight-bold);
+  line-height: var(--vm-line-height-tight);
+}
+.vm-dialog__description {
+  margin: 0;
+  color: var(--vm-color-text-muted);
+}
+.vm-dialog__footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--vm-space-2);
+  margin-top: var(--vm-space-3);
+}

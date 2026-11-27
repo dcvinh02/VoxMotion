@@ -1,0 +1,24 @@
+.vm-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vm-space-2);
+}
+.vm-confirm__consequence {
+  margin: 0;
+  padding: var(--vm-space-3) var(--vm-space-4);
+  border: 1px solid var(--vm-color-border);
+  border-radius: var(--vm-radius-md);
+  background: var(--vm-color-surface-sunken);
+}
+.vm-confirm__undo {
+  display: flex;
+  align-items: center;
+  gap: var(--vm-space-2);
+  margin: var(--vm-space-1) 0 0;
+  color: var(--vm-color-success-text);
+  font-size: var(--vm-font-size-sm);
+  font-weight: var(--vm-font-weight-semibold);
+}
+.vm-confirm__undo--permanent {
+  color: var(--vm-color-danger-text);
+}

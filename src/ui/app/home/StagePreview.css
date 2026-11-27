@@ -1,0 +1,193 @@
+.vm-stage {
+  --vm-stage-label: 52px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--vm-space-3);
+  margin: 0;
+  min-width: 0;
+}
+
+.vm-stage__monitor {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: var(--vm-radius-md);
+  background: #f6ebd0;
+  box-shadow:
+    0 0 0 6px rgba(255, 255, 255, 0.03),
+    0 30px 60px -20px rgba(0, 0, 0, 0.7),
+    0 0 80px -20px var(--vm-color-glow);
+}
+.vm-stage__safe {
+  position: absolute;
+  inset: 7%;
+  border-radius: 6px;
+  background:
+    linear-gradient(#fff, #fff) top left / 16px 2px,
+    linear-gradient(#fff, #fff) top left / 2px 16px,
+    linear-gradient(#fff, #fff) top right / 16px 2px,
+    linear-gradient(#fff, #fff) top right / 2px 16px,
+    linear-gradient(#fff, #fff) bottom left / 16px 2px,
+    linear-gradient(#fff, #fff) bottom left / 2px 16px,
+    linear-gradient(#fff, #fff) bottom right / 16px 2px,
+    linear-gradient(#fff, #fff) bottom right / 2px 16px;
+  background-repeat: no-repeat;
+  opacity: 0.75;
+  pointer-events: none;
+}
+.vm-stage__rec,
+.vm-stage__ratio {
+  position: absolute;
+  top: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: rgba(10, 10, 12, 0.72);
+  color: #f4f2ee;
+  font-size: 11px;
+  backdrop-filter: blur(8px);
+}
+.vm-stage__rec {
+  left: 12px;
+}
+.vm-stage__ratio {
+  right: 12px;
+}
+.vm-stage__rec-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ff5a4e;
+  box-shadow: 0 0 8px #ff5a4e;
+  animation: vm-pulse 1.6s ease-in-out infinite;
+}
+
+.vm-stage__timeline {
+  position: relative;
+  padding: var(--vm-space-3);
+  border: 1px solid var(--vm-color-border);
+  border-radius: var(--vm-radius-md);
+  background: var(--vm-color-surface-sunken);
+  box-shadow: inset 0 1px 0 var(--vm-color-edge-highlight);
+}
+.vm-stage__ruler {
+  display: flex;
+  justify-content: space-between;
+  margin: 0 0 var(--vm-space-2) var(--vm-stage-label);
+  padding-bottom: 6px;
+  background: repeating-linear-gradient(
+      90deg,
+      var(--vm-color-border-strong) 0 1px,
+      transparent 1px 2.5%
+    )
+    bottom / 100% 5px no-repeat;
+  color: var(--vm-color-text-muted);
+  font-size: 10px;
+}
+.vm-stage__tracks {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.vm-stage__track {
+  display: grid;
+  grid-template-columns: var(--vm-stage-label) 1fr;
+  align-items: center;
+}
+.vm-stage__track-label {
+  font-size: 11px;
+  font-weight: var(--vm-font-weight-semibold);
+  color: var(--vm-color-text-muted);
+}
+.vm-stage__lane {
+  position: relative;
+  height: 26px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.025);
+}
+.vm-stage__clip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  overflow: hidden;
+  border-radius: 6px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.25),
+    0 2px 6px rgba(0, 0, 0, 0.35);
+}
+.vm-stage__clip--a {
+  background: linear-gradient(180deg, #4e9c81, #2f6f73);
+}
+.vm-stage__clip--b {
+  background: linear-gradient(180deg, #f0906a, #e07a4f);
+}
+.vm-stage__clip--c {
+  background: linear-gradient(180deg, #ffd84d, #f5c518);
+}
+.vm-stage__clip--d {
+  background: linear-gradient(180deg, #8fb7c9, #5a8aa0);
+}
+.vm-stage__clip--voice {
+  background: rgba(245, 197, 24, 0.16);
+  border: 1px solid rgba(245, 197, 24, 0.45);
+  box-shadow: none;
+}
+.vm-stage__clip--music {
+  background: rgba(143, 183, 201, 0.14);
+  border: 1px solid rgba(143, 183, 201, 0.35);
+  box-shadow: none;
+}
+.vm-stage__wave {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1px;
+  height: 100%;
+  padding: 3px 4px;
+}
+.vm-stage__wave > span {
+  flex: 1;
+  min-width: 1px;
+  border-radius: 1px;
+  background: #f5c518;
+  opacity: 0.85;
+}
+.vm-stage__clip--music .vm-stage__wave > span {
+  background: #8fb7c9;
+  opacity: 0.7;
+}
+.vm-stage__playhead {
+  position: absolute;
+  top: -30px;
+  bottom: -4px;
+  left: var(--vm-stage-label);
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 2px;
+  background: #f5c518;
+  box-shadow: 0 0 10px #f5c518;
+  animation: vm-playhead 9s linear infinite;
+}
+.vm-stage__playhead::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px 3px 6px 6px;
+  background: #f5c518;
+  transform: translateX(-50%);
+}
+@keyframes vm-playhead {
+  from {
+    left: var(--vm-stage-label);
+  }
+  to {
+    left: 100%;
+  }
+}

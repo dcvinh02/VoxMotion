@@ -1,0 +1,29 @@
+FFmpeg in VoxMotion
+===================
+
+VoxMotion renders video with Remotion, which ships FFmpeg 7.1 as separate programs and libraries
+(ffmpeg, ffprobe, libav*) inside the package @remotion/compositor-<platform>. In the installed app
+they are in:
+
+  resources/app.asar.unpacked/node_modules/@remotion/compositor-<platform>/
+
+This FFmpeg build was configured with --enable-gpl (it includes libx264 and libx265) and also
+includes libfdk-aac. The FFmpeg programs and libraries are therefore distributed under the
+GNU General Public License, version 2 or (at your option) any later version. The full text of
+GPL version 2 is in GPL-2.0.txt next to this file. FDK AAC is distributed under the
+"Software License for The Fraunhofer FDK AAC Codec Library for Android".
+
+VoxMotion's own code is MIT licensed and does not link FFmpeg: it starts these programs as separate
+processes.
+
+Source code
+-----------
+- FFmpeg: https://ffmpeg.org/download.html (release 7.1, tag n7.1)
+- x264: https://code.videolan.org/videolan/x264
+- x265: https://bitbucket.org/multicoreware/x265_git
+- FDK AAC: https://github.com/mstorsjo/fdk-aac
+- Build configuration used by Remotion: https://github.com/remotion-dev/remotion
+  (packages/compositor). The exact configure line is printed by running "ffmpeg -version".
+
+On request, the VoxMotion project will provide the corresponding source code of the FFmpeg build
+it distributes, as required by section 3 of the GPL: open an issue in the VoxMotion repository.

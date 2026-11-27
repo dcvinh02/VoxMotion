@@ -1,0 +1,15 @@
+node_modules
+out
+dist
+release
+coverage
+test-results
+playwright-report
+package-lock.json
+starter-library
+demo-projects
+SPEC.md
+graphify-out
+build/render-runtime
+playwright-report-packaged
+licenses/GPL-2.0.txt

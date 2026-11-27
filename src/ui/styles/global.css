@@ -1,0 +1,173 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+:root {
+  /* Paper grain: generated noise, no image files. */
+  --vm-grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/><feColorMatrix type='saturate' values='0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+  --vm-grain-opacity: 0.07;
+}
+[data-theme='light'] {
+  --vm-grain-opacity: 0.09;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  position: relative;
+  background-color: var(--vm-color-bg);
+  background-image:
+    radial-gradient(1100px 620px at 78% -12%, var(--vm-color-canvas-glow), transparent 62%),
+    radial-gradient(800px 520px at -10% 110%, var(--vm-color-canvas-glow), transparent 60%);
+  background-attachment: fixed;
+  color: var(--vm-color-text);
+  font-family: var(--vm-font-family);
+  font-size: var(--vm-font-size-md);
+  line-height: var(--vm-line-height-normal);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  font-feature-settings: 'ss01', 'cv11';
+  overflow: hidden;
+  transition:
+    background-color var(--vm-duration-slow) var(--vm-ease-standard),
+    color var(--vm-duration-slow) var(--vm-ease-standard);
+}
+
+/* Grain over the whole window gives surfaces a subtle paper feel. */
+body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background-image: var(--vm-grain);
+  opacity: var(--vm-grain-opacity);
+  mix-blend-mode: overlay;
+  pointer-events: none;
+}
+
+::selection {
+  background: var(--vm-color-selection);
+}
+
+:focus-visible {
+  outline: 2px solid var(--vm-color-focus-ring);
+  outline-offset: 2px;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  line-height: var(--vm-line-height-tight);
+  letter-spacing: var(--vm-tracking-snug);
+}
+
+:where(.vm-theme-scope) {
+  background-color: var(--vm-color-bg);
+  color: var(--vm-color-text);
+}
+
+.vm-mono {
+  font-family: var(--vm-font-family-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+}
+
+.vm-eyebrow {
+  margin: 0;
+  font-size: var(--vm-font-size-xs);
+  font-weight: var(--vm-font-weight-semibold);
+  letter-spacing: var(--vm-tracking-wide);
+  text-transform: uppercase;
+  color: var(--vm-color-text-muted);
+}
+
+.vm-visually-hidden {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* macOS: the window has no title bar; these areas move the window. */
+.vm-platform-darwin .vm-drag {
+  -webkit-app-region: drag;
+}
+.vm-platform-darwin .vm-drag :is(a, button, input, [role='radio'], [role='switch']) {
+  -webkit-app-region: no-drag;
+}
+
+::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+::-webkit-scrollbar-thumb {
+  border: 4px solid transparent;
+  border-radius: var(--vm-radius-pill);
+  background: var(--vm-color-border-strong) padding-box;
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+@keyframes vm-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes vm-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes vm-page-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes vm-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.8);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-iteration-count: 1 !important;
+    animation-duration: 0ms !important;
+  }
+}

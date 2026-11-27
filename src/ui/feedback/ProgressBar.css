@@ -1,0 +1,43 @@
+.vm-progress {
+  position: relative;
+  height: 8px;
+  overflow: hidden;
+  border-radius: var(--vm-radius-pill);
+  background: var(--vm-color-surface-sunken);
+  box-shadow: inset 0 0 0 1px var(--vm-color-border);
+}
+.vm-progress__fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: inherit;
+  background:
+    repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.28) 0 6px, transparent 6px 12px),
+    var(--vm-color-accent);
+  background-size:
+    17px 17px,
+    auto;
+  box-shadow: 0 0 12px var(--vm-color-glow);
+  transition: width var(--vm-duration-slow) var(--vm-ease-standard);
+  animation: vm-progress-stripes 900ms linear infinite;
+}
+.vm-progress--indeterminate .vm-progress__fill {
+  width: 36%;
+  animation:
+    vm-progress-stripes 900ms linear infinite,
+    vm-progress-slide 1.6s var(--vm-ease-standard) infinite;
+}
+@keyframes vm-progress-stripes {
+  to {
+    background-position:
+      17px 0,
+      0 0;
+  }
+}
+@keyframes vm-progress-slide {
+  from {
+    left: -36%;
+  }
+  to {
+    left: 100%;
+  }
+}
