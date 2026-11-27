@@ -1,5 +1,26 @@
 /** Names of IPC channels shared by the main process and the preload bridge. */
 export const IPC = {
+  importRun: 'import:run',
+  importDrop: 'import:drop',
+  importCancel: 'import:cancel',
+  importProgress: 'import:progress',
+  importList: 'import:list',
+  importPreview: 'import:preview',
+  libraryOverview: 'library:overview',
+  libraryChange: 'library:change',
+  libraryProjects: 'library:projects',
+  libraryCategories: 'library:categories',
+  librarySearch: 'library:search',
+  libraryEditCategory: 'library:editcategory',
+  libraryIndex: 'library:index',
+  libraryThumbnail: 'library:thumbnail',
+  libraryPreview: 'library:preview',
+  libraryReview: 'library:review',
+  libraryModel: 'library:model',
+  libraryDownloadModel: 'library:downloadmodel',
+  librarySummary: 'library:summary',
+  libraryCandidates: 'library:candidates',
+
   getBootstrap: 'app:get-bootstrap',
   updateSettings: 'settings:update',
   copyText: 'clipboard:write-text',
@@ -18,6 +39,10 @@ export const IPC = {
   logClear: 'log:clear',
   /** main → renderer: new events were written */
   logChanged: 'log:changed',
+  typographyList: 'typography:list',
+  typographyImport: 'typography:import',
+  typographyFont: 'typography:font',
+  typographySave: 'typography:save',
   renderDemo: 'render:demo',
   cancelRender: 'render:cancel',
   /** main → renderer */

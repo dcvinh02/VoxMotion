@@ -1,3 +1,4 @@
+import { PAPER_MATERIALS } from './paper';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS, applySettingsPatch, normalizeSettings } from './settings';
 
@@ -18,7 +19,7 @@ describe('normalizeSettings', () => {
 
   it('keeps valid values', () => {
     expect(normalizeSettings({ language: 'vi', theme: 'dark', showLogTab: true })).toEqual({
-      version: 1,
+      ...DEFAULT_SETTINGS,
       language: 'vi',
       theme: 'dark',
       showLogTab: true,
@@ -43,6 +44,20 @@ describe('applySettingsPatch', () => {
 
   it('toggles the log tab', () => {
     expect(applySettingsPatch(DEFAULT_SETTINGS, { showLogTab: true }).showLogTab).toBe(true);
+  });
+
+  it('validates paper settings and keeps the custom material across normalization', () => {
+    const material = { ...PAPER_MATERIALS.kraft, name: 'Giấy nâu' };
+    const patch = { paperIntensity: 100, paper: material.name, customPapers: [material] };
+    const saved = applySettingsPatch(DEFAULT_SETTINGS, patch);
+    expect(normalizeSettings(JSON.parse(JSON.stringify(saved)))).toMatchObject(patch);
+    expect(
+      applySettingsPatch(saved, {
+        paperIntensity: 101,
+        paper: 'missing',
+        customPapers: [material, { ...material }],
+      }),
+    ).toEqual(saved);
   });
 
   it('does not mutate the current settings', () => {

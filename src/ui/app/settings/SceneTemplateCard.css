@@ -1,0 +1,25 @@
+.vm-scene-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  gap: var(--vm-space-3);
+  align-items: end;
+}
+
+.vm-scene-preview {
+  display: flex;
+  justify-content: center;
+  min-width: 0;
+  border: 1px solid var(--vm-color-border);
+  border-radius: var(--vm-radius-md);
+  background: var(--vm-color-surface-sunken);
+  overflow: hidden;
+}
+
+.vm-scene-editor > * {
+  margin-block-end: 8px;
+}
+
+.vm-scene-editor textarea.vm-input {
+  height: auto;
+  resize: vertical;
+}

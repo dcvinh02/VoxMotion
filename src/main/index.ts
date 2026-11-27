@@ -1,5 +1,35 @@
-import { copyFileSync, existsSync, readdirSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { readWavInfo } from '../audio/wav';
+import {
+  downloadRecognitionModels,
+  tagAudioWithModel,
+  tagImageWithModel,
+  segmentPhoto,
+} from '../library/recognitionModels';
+import { tagAudio } from '../library/autoTag';
+import { LibraryStore } from '../library/store';
+import { indexLibraryFiles } from '../library/indexFiles';
+import { z } from 'zod';
+import {
+  approveImports,
+  exportLibraryPackage,
+  importLibraryPackage,
+  pendingImports,
+  stageImports,
+  stagedPreview,
+} from '../library/imports';
+import {
+  audioDuration,
+  audioPreview,
+  captureThumbnail,
+  makeThumbnail,
+} from '../library/thumbnails';
+import { downloadLibraryModel, modelAvailable, semanticSearch } from '../library/semantic';
+import { libraryQuery } from '@core/library';
+import { isImportAudio, type ImportProgress } from '@core/libraryImport';
+import { FONT_EXTENSIONS } from '@core/textStyles';
+import { importFonts, listTypography, readFont, saveTextStyle } from './typographyLibrary';
+import { copyFileSync, existsSync, readdirSync, readFileSync } from 'node:fs';
+import { dirname, extname, join, resolve } from 'node:path';
 import {
   BrowserWindow,
   app,
@@ -12,6 +42,7 @@ import {
 } from 'electron';
 import {
   APP_NAME,
+  AppError,
   DATA_FILES,
   DATA_FOLDER_NAME,
   IPC,
@@ -45,6 +76,7 @@ let location: DataLocation;
 let dataDir: string;
 let settings: SettingsStore;
 let logs: LogService;
+let libraryBusy = 0;
 let moveController: AbortController | null = null;
 let renders: RenderService;
 const revealable = new Set<string>();
@@ -124,6 +156,7 @@ function createWindow(): void {
       sandbox: true,
       nodeIntegration: false,
       spellcheck: false,
+      autoplayPolicy: 'no-user-gesture-required',
     },
   });
 
@@ -203,9 +236,18 @@ function registerIpc(): void {
   }));
 
   ipcMain.handle(IPC.updateSettings, (_event, patch: unknown) => {
+    const previous = settings.get();
     const next = settings.update(patch);
     nativeTheme.themeSource = next.theme;
-    log().event({ category: 'action', message: 'settings updated', data: patch });
+    log().event({
+      category: 'action',
+      message: 'settings updated',
+      data: {
+        fields: Object.keys(next).filter(
+          (key) => previous[key as keyof typeof next] !== next[key as keyof typeof next],
+        ),
+      },
+    });
     return next;
   });
 
@@ -249,7 +291,8 @@ function registerIpc(): void {
   ipcMain.handle(IPC.moveDataFolder, async (event, target: unknown) => {
     if (typeof target !== 'string') return asError(new Error('Invalid target'));
     if (moveController) return asError(new Error('A move is already running'));
-    if (renders.busy) return asError(new Error('A render is running; wait for it to finish'));
+    if (renders.busy || libraryBusy)
+      return asError(new Error('A render or library operation is running'));
     const sender: WebContents = event.sender;
     const from = dataDir;
     const started = Date.now();
@@ -301,10 +344,278 @@ function registerIpc(): void {
 
   ipcMain.handle(IPC.cancelDataMove, () => moveController?.abort());
 
+  const withLibrary = async <T>(work: (store: LibraryStore, dir: string) => T | Promise<T>) => {
+    if (moveController) throw new AppError('locationNotUsable', 'Data is being moved');
+    const dir = dataDir;
+    const store = new LibraryStore(dir);
+    libraryBusy++;
+    try {
+      return await work(store, dir);
+    } finally {
+      store.close();
+      libraryBusy--;
+    }
+  };
+  const assetId = (id: unknown) => {
+    if (typeof id !== 'number' || !Number.isSafeInteger(id) || id < 1)
+      throw new Error('Invalid asset ID');
+    return id;
+  };
+  const libraryBinaries = () =>
+    resolveRenderRuntime({
+      packaged: app.isPackaged,
+      resourcesPath: process.resourcesPath,
+      projectRoot: app.getAppPath(),
+    }).binariesDirectory;
+  let activeImport: { id: string; sender: WebContents; controller: AbortController } | undefined;
+  const importRequest = z.discriminatedUnion('type', [
+    z.object({ type: z.literal('files') }),
+    z.object({ type: z.literal('models') }),
+    z.object({ type: z.literal('folder') }),
+    z.object({ type: z.literal('package-in') }),
+    z.object({ type: z.literal('package-out') }),
+    z.object({ type: z.literal('approve'), decisions: z.unknown() }),
+  ]);
+  const runImport = async (
+    sender: WebContents,
+    key: unknown,
+    options: unknown,
+    request: z.output<typeof importRequest> | { type: 'drop'; paths: string[] },
+  ) => {
+    const id = z.uuid().parse(key);
+    const preferences = z
+      .object({ removeBackground: z.boolean().optional(), mockAi: z.boolean().optional() })
+      .parse(options ?? {});
+    const mock =
+      preferences.mockAi && import.meta.env.DEV && process.env.VOXMOTION_MOCK === '1'
+        ? (await import('./dev/recognitionMock')).MockProvider
+        : undefined;
+    if (preferences.mockAi && !mock)
+      throw new Error('Mock recognition requires development mode and VOXMOTION_MOCK=1');
+    const mockLabels = mock?.quote().amount === 0 ? mock.recognize() : undefined;
+    if (activeImport) throw new Error('An import operation is already running');
+    const controller = new AbortController();
+    activeImport = { id, sender, controller };
+    const cancel = () => controller.abort();
+    sender.once('destroyed', cancel);
+    try {
+      return await withLibrary(async (store, dir) => {
+        const binaries = libraryBinaries();
+        const work = {
+          signal: controller.signal,
+          progress: (value: ImportProgress) => {
+            if (!sender.isDestroyed()) sender.send(IPC.importProgress, { ...value, id });
+          },
+        };
+        const thumbnail: Parameters<typeof stageImports>[2] = (file, kind, inspect) =>
+          captureThumbnail(file, kind, dir, binaries, inspect, preferences.removeBackground);
+        const recognition: NonNullable<Parameters<typeof stageImports>[4]> = {
+          visual: async (pixels, categories, base) => {
+            const tagged = await tagImageWithModel(dir, pixels, categories, base).catch(() => base);
+            return segmentPhoto(dir, pixels, tagged).catch(() => tagged);
+          },
+          removeBackground: preferences.removeBackground,
+          mockLabels,
+          audio: async (file: string) => {
+            const wav = await audioPreview(file, binaries, 24, 16000);
+            const duration = await audioDuration(file, binaries).catch(
+              () => readWavInfo(wav).durationSec,
+            );
+            const base = tagAudio(wav, duration);
+            return tagAudioWithModel(dir, wav, base).catch(() => base);
+          },
+        };
+        if (request.type === 'models')
+          return {
+            count: await downloadRecognitionModels(dir, work.signal, (done, total) =>
+              work.progress({ done, total }),
+            ),
+            issues: [],
+          };
+        if (request.type === 'approve')
+          return { count: await approveImports(store, request.decisions, work), issues: [] };
+        if (request.type === 'drop')
+          return stageImports(store, request.paths, thumbnail, work, recognition);
+        const parent = BrowserWindow.fromWebContents(sender);
+        const zipFilter = [{ name: 'VoxMotion ZIP', extensions: ['zip'] }];
+        if (request.type === 'package-out') {
+          const options = { defaultPath: 'VoxMotion-Library.zip', filters: zipFilter };
+          const saved = parent
+            ? await dialog.showSaveDialog(parent, options)
+            : await dialog.showSaveDialog(options);
+          return {
+            count: saved.filePath ? await exportLibraryPackage(store, saved.filePath, work) : 0,
+            issues: [],
+          };
+        }
+        const options: Electron.OpenDialogOptions = {
+          properties:
+            request.type === 'folder'
+              ? ['openDirectory']
+              : request.type === 'files'
+                ? ['openFile', 'multiSelections']
+                : ['openFile'],
+          filters: request.type === 'package-in' ? zipFilter : undefined,
+        };
+        const picked = parent
+          ? await dialog.showOpenDialog(parent, options)
+          : await dialog.showOpenDialog(options);
+        if (picked.canceled) return { count: 0, issues: [] };
+        if (request.type === 'package-in')
+          return {
+            count: await importLibraryPackage(store, picked.filePaths[0]!, thumbnail, work),
+            issues: [],
+          };
+        return stageImports(store, picked.filePaths, thumbnail, work, recognition);
+      });
+    } finally {
+      sender.removeListener('destroyed', cancel);
+      activeImport = undefined;
+    }
+  };
+  ipcMain.handle(IPC.importRun, ({ sender }, key: unknown, input: unknown, options: unknown) =>
+    runImport(sender, key, options, importRequest.parse(input)),
+  );
+  ipcMain.handle(IPC.importDrop, ({ sender }, key: unknown, paths: unknown, options: unknown) =>
+    runImport(sender, key, options, {
+      type: 'drop',
+      paths: z.array(z.string().min(1).max(4096)).max(100000).parse(paths),
+    }),
+  );
+  ipcMain.handle(IPC.importCancel, ({ sender }, id: unknown) => {
+    if (activeImport && activeImport.sender === sender && activeImport.id === id)
+      activeImport.controller.abort();
+  });
+  ipcMain.handle(IPC.importList, () => withLibrary(pendingImports));
+  ipcMain.handle(IPC.importPreview, (_event, id: unknown, audio: unknown) =>
+    withLibrary(async (store) => {
+      const preview = stagedPreview(store, id);
+      if (audio !== true) return readFileSync(preview.thumbnail).toString('base64');
+      if (!isImportAudio(preview.item.edit.kind)) throw new Error('Staged asset is not audio');
+      return (await audioPreview(preview.file, libraryBinaries())).toString('base64');
+    }),
+  );
+  ipcMain.handle(IPC.libraryOverview, () => withLibrary((store) => store.overview()));
+  ipcMain.handle(IPC.libraryChange, (_event, input: unknown) =>
+    withLibrary((store) => store.change(input)),
+  );
+  ipcMain.handle(IPC.libraryProjects, (_event, id: unknown) =>
+    withLibrary((store, dir) => {
+      const asset = store.get(assetId(id));
+      return ['projects', 'demo-projects'].flatMap((group) =>
+        readdirSync(join(dir, group), { withFileTypes: true }).flatMap((entry) => {
+          if (!entry.isDirectory()) return [];
+          try {
+            const project = JSON.parse(
+              readFileSync(join(dir, group, entry.name, 'project.json'), 'utf8'),
+            );
+            if (!Array.isArray(project.assets)) return [];
+            return project.assets.some(
+              (ref: { libraryAssetId?: number }) => ref?.libraryAssetId === asset.id,
+            )
+              ? [typeof project.meta?.title === 'string' ? project.meta.title : entry.name]
+              : [];
+          } catch {
+            return [];
+          }
+        }),
+      );
+    }),
+  );
+  ipcMain.handle(IPC.libraryCategories, () =>
+    withLibrary((store) => {
+      store.ensureFolders();
+      return store.categories();
+    }),
+  );
+  ipcMain.handle(IPC.librarySearch, (_event, input: unknown) =>
+    withLibrary((store, dir) => {
+      const query = libraryQuery.parse(input);
+      const result = store.search(query);
+      return !query.sort || query.sort === 'relevance'
+        ? semanticSearch(store, dir, query, result)
+        : result;
+    }),
+  );
+  ipcMain.handle(IPC.libraryEditCategory, (_event, input: unknown) =>
+    withLibrary((store) => store.editCategory(input)),
+  );
+  ipcMain.handle(IPC.libraryIndex, () => withLibrary((store) => indexLibraryFiles(store)));
+  ipcMain.handle(IPC.libraryThumbnail, (_event, id: unknown) =>
+    withLibrary((store) => {
+      const asset = store.get(assetId(id));
+      try {
+        if (asset.thumbnail) return readFileSync(store.file(asset.thumbnail)).toString('base64');
+      } catch {
+        /* A deleted cache entry is regenerated. */
+      }
+      return makeThumbnail(store, asset.id, libraryBinaries());
+    }),
+  );
+  ipcMain.handle(IPC.libraryPreview, (_event, id: unknown) =>
+    withLibrary(async (store) => {
+      const asset = store.get(assetId(id));
+      if (!isImportAudio(asset.kind)) throw new Error('Asset is not audio');
+      return (await audioPreview(store.file(asset.path), libraryBinaries())).toString('base64');
+    }),
+  );
+  ipcMain.handle(IPC.libraryReview, (_event, id: unknown, review: unknown) =>
+    withLibrary((store) => store.approve(assetId(id), review)),
+  );
+  ipcMain.handle(IPC.libraryModel, () => modelAvailable(dataDir));
+  ipcMain.handle(IPC.libraryDownloadModel, () =>
+    withLibrary((_store, dir) => downloadLibraryModel(dir)),
+  );
+  ipcMain.handle(IPC.librarySummary, (_event, limit: unknown) =>
+    withLibrary((store) =>
+      store.summary(typeof limit === 'number' && Number.isFinite(limit) ? limit : undefined),
+    ),
+  );
+  ipcMain.handle(IPC.libraryCandidates, (_event, input: unknown) =>
+    withLibrary((store, dir) => {
+      const query = {
+        ...libraryQuery.parse(input),
+        review: 'approved' as const,
+        limit: 12,
+        offset: 0,
+      };
+      return semanticSearch(store, dir, query, store.candidates(query));
+    }),
+  );
+
+  ipcMain.handle(IPC.typographyList, () => listTypography(dataDir));
+  ipcMain.handle(IPC.typographyFont, (_event, id: unknown) => readFont(dataDir, id));
+  ipcMain.handle(IPC.typographySave, (_event, id: unknown, style: unknown) => {
+    if (moveController) throw new AppError('locationNotUsable', 'Data is being moved');
+    return saveTextStyle(dataDir, id, style);
+  });
+  ipcMain.handle(IPC.typographyImport, async (_event, folder: unknown, title: unknown) => {
+    const selection = await dialog.showOpenDialog({
+      title: typeof title === 'string' ? title.slice(0, 120) : undefined,
+      properties: folder === true ? ['openDirectory'] : ['openFile', 'multiSelections'],
+      filters: folder === true ? undefined : [{ name: 'Fonts', extensions: [...FONT_EXTENSIONS] }],
+    });
+    if (selection.canceled) return { imported: [], skipped: 0, rejected: [] };
+    if (moveController) throw new AppError('locationNotUsable', 'Data is being moved');
+    const files =
+      folder === true
+        ? selection.filePaths.flatMap((path) =>
+            readdirSync(path, { recursive: true, withFileTypes: true })
+              .filter(
+                (entry) =>
+                  entry.isFile() &&
+                  FONT_EXTENSIONS.some((ext) => extname(entry.name).toLowerCase() === '.' + ext),
+              )
+              .map((entry) => join(entry.parentPath, entry.name)),
+          )
+        : selection.filePaths;
+    return importFonts(dataDir, files);
+  });
+
   ipcMain.handle(IPC.renderDemo, async (_event, format: unknown) => {
     if (!VIDEO_FORMAT_IDS.includes(format as VideoFormat))
       return asError(new Error('Unknown format'));
-    const result = await renders.renderDemo(format as VideoFormat);
+    const result = await renders.renderDemo(format as VideoFormat, settings.get());
     if (result.ok) revealable.add(result.value.output);
     return result;
   });

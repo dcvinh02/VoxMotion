@@ -113,10 +113,10 @@ describe('App shell', () => {
   it('shows what is coming on placeholder pages', async () => {
     setup();
     await act(async () => {
-      window.location.hash = '#/library';
+      window.location.hash = '#/projects';
       window.dispatchEvent(new HashChangeEvent('hashchange'));
     });
-    expect(screen.getByText('Nhập cả gói tài nguyên')).toBeTruthy();
+    expect(screen.getByTestId('page-projects')).toBeTruthy();
     expect(screen.getByRole('heading', { level: 2, name: 'Đang được dựng' })).toBeTruthy();
   });
 

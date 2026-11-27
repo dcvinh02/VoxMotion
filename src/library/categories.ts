@@ -1,0 +1,73 @@
+type Child = [slug: string, vi: string, en: string];
+type Root = [root: string, path: string, vi: string, en: string, children?: Child[]];
+
+export const CATEGORIES: Root[] = [
+  [
+    'images',
+    'images',
+    'Hình ảnh',
+    'Images',
+    [
+      ['people', 'Con người', 'People'],
+      ['animals', 'Động vật', 'Animals'],
+      ['nature', 'Thiên nhiên', 'Nature'],
+      ['buildings', 'Công trình', 'Buildings'],
+      ['transport', 'Phương tiện', 'Transport'],
+      ['objects', 'Đồ vật', 'Objects'],
+      ['technology', 'Công nghệ', 'Technology'],
+      ['science', 'Khoa học', 'Science'],
+      ['business', 'Tiền và kinh doanh', 'Money and business'],
+      ['symbols', 'Biểu tượng và mũi tên', 'Symbols and arrows'],
+      ['charts', 'Biểu đồ', 'Charts'],
+      ['backgrounds', 'Nền và khung cảnh', 'Backgrounds'],
+    ],
+  ],
+  ['maps', 'maps', 'Bản đồ', 'Maps'],
+  [
+    'music',
+    'audio/music',
+    'Nhạc nền',
+    'Music',
+    [
+      ['calm', 'Êm dịu', 'Calm'],
+      ['upbeat', 'Vui tươi', 'Upbeat'],
+      ['dramatic', 'Kịch tính', 'Dramatic'],
+      ['inspiring', 'Truyền cảm hứng', 'Inspiring'],
+      ['neutral', 'Trung tính', 'Neutral'],
+    ],
+  ],
+  [
+    'sfx',
+    'audio/sfx',
+    'Hiệu ứng âm thanh',
+    'Sound effects',
+    [
+      ['paper', 'Giấy', 'Paper'],
+      ['whoosh', 'Chuyển cảnh', 'Whoosh'],
+      ['click', 'Giao diện', 'Click'],
+      ['impact', 'Va chạm', 'Impact'],
+      ['nature', 'Thiên nhiên', 'Nature'],
+      ['mechanical', 'Cơ khí', 'Mechanical'],
+      ['people', 'Con người', 'Human'],
+      ['comic', 'Hài hước', 'Comic'],
+      ['ding', 'Nhấn mạnh', 'Ding'],
+      ['pop', 'Bật', 'Pop'],
+    ],
+  ],
+  [
+    'ambience',
+    'audio/ambience',
+    'Âm thanh môi trường',
+    'Ambience',
+    [
+      ['city', 'Thành phố', 'City'],
+      ['indoors', 'Trong nhà', 'Indoors'],
+      ['forest', 'Rừng', 'Forest'],
+      ['water', 'Sông biển', 'Water'],
+      ['crowd', 'Đám đông', 'Crowd'],
+    ],
+  ],
+  ['fonts', 'fonts', 'Phông chữ', 'Fonts'],
+  ['text-styles', 'text-styles', 'Kiểu chữ', 'Text styles'],
+  ['voice', 'audio/voice', 'Giọng nói', 'Voice'],
+];

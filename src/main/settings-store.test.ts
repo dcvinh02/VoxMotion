@@ -21,7 +21,7 @@ describe('SettingsStore', () => {
   it('persists updates across instances', () => {
     new SettingsStore(dir).update({ language: 'en', theme: 'dark' });
     expect(new SettingsStore(dir).get()).toEqual({
-      version: 1,
+      ...DEFAULT_SETTINGS,
       language: 'en',
       theme: 'dark',
       showLogTab: false,

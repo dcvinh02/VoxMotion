@@ -1,5 +1,199 @@
 # VoxMotion – Tiến độ
 
+## B2.5 – Kho khởi đầu cục bộ
+
+- Làm lại bộ hình theo hướng editorial và documentary, gồm 60 SVG theo 12 danh mục,
+  6 collage ẩn dụ, 12 ảnh cắt tạo cho VoxMotion và 2 ảnh tư liệu NASA. SVG dùng tông
+  trầm và các lớp nền, bóng, chủ thể có thể chuyển động riêng. Có 14 mặt nạ ảnh cắt.
+- Đã nhập 80 hình qua màn hình Nhập gói VoxMotion và đối chiếu SHA-256, nguồn, giấy phép,
+  lớp SVG, mặt nạ và thumbnail. Đã chuyển 60 SVG cũ vào Thùng rác, có thể khôi phục.
+  Bộ hình, nguồn và bảng tổng hợp nằm trong `starter-library/editorial/`.
+- Kiểm tra chất lượng đạt 60/60 SVG, điểm thấp nhất 90/100. Kiểm tra lại bản macOS đã
+  đóng gói và thư mục build, không phát hiện tệp thuộc bộ editorial.
+
+- Tạo 139 tài nguyên trong `starter-library/` (Git bỏ qua). Có 60 SFX tổng hợp, 8 ambience
+  tổng hợp, 10 bài nhạc CC0 của IndieDevs, 60 SVG vẽ riêng (5 hình × 12 danh mục) và một
+  bản đồ đất liền thế giới từ Natural Earth. Từng tệp có metadata, nguồn và giấy phép.
+- Nhập qua màn hình Nhập gói VoxMotion vào kho trên máy phát triển. Đối chiếu byte, nguồn,
+  giấy phép và thumbnail của cả 139 mục sau nhập. Bản đồ duy nhất đang Chờ duyệt.
+- Kiểm tra 60/60 SVG đạt ngưỡng 90/100 với ba tông mỗi mảng, nhóm part hợp lệ, lớp sáng/bóng,
+  độ phủ khi raster hóa và chi tiết. Đã xem bảng tổng hợp 60 hình. Kiểm tra WAV đo biên độ,
+  RMS và phần fade ở đầu/cuối.
+- Build và đóng gói macOS thành công. Đối chiếu đường dẫn và SHA-256 trong 2.858 tệp ASAR,
+  tài nguyên rời và thư mục build, không có tệp của kho khởi đầu.
+
+## B2.4 – Giao diện Kho
+
+- Kho có tab Hình ảnh, Âm thanh, Chữ, Bản đồ, Chờ duyệt, Tất cả và Thùng rác. Âm thanh
+  tách Nhạc nền, SFX, Ambience và Giọng nói. Chữ tách kiểu chữ và phông.
+- Ba cột gồm cây danh mục có số lượng, lưới ảo chỉnh cỡ và bảng chi tiết. Ô tìm giữ cố định
+  khi cuộn. Có bộ lọc nguồn, trạng thái, màu, thời lượng, BPM, tâm trạng, nhãn và bộ sưu tập.
+  Bảng chi tiết có preview thở theo menu chuyển động, nghe thử, sửa nhãn Việt–Anh, giấy phép
+  và hiển thị dự án có tham chiếu tài nguyên.
+- Thẻ âm thanh có sóng âm. Hover nghe thử, Space phát/dừng. Hỗ trợ bộ sưu tập có tên, lịch sử
+  xem, đổi danh mục và thêm nhãn hàng loạt. Thùng rác giữ file để khôi phục. Đổi danh mục
+  có nhật ký phục hồi khi thao tác chuyển file gián đoạn.
+- Kéo thả xuất ID và loại tài nguyên qua MIME nội bộ. Đích nhận trên timeline thuộc B4.2.
+- Cây danh mục dùng hàng đồng đều và rút gọn số lượng lớn. Ô tìm kiếm nằm cùng hàng với
+  thiết lập lưới. Khi tải xong model tìm kiếm, nút tải thu lại thành biểu tượng trạng thái.
+  Bảng chi tiết mở khi chọn thẻ và đóng để trả chiều rộng lại cho lưới.
+- Playwright kiểm thử lọc, tìm, phát audio thực, sửa nhãn, khôi phục, payload kéo thả và
+  ảnh chuẩn sáng/tối. Ca 50.000 mục dùng thumbnail đã cache, đến đáy trong 148 ms ở một lượt đo,
+  với 17 thẻ trong DOM và ngưỡng kiểm thử 2,5 giây.
+
+## B2.3 – Nhận diện hình và âm thanh trên máy
+
+- **Kho** nhận diện trước khi duyệt. Ảnh/SVG có kích thước, độ trong suốt, màu chủ đạo,
+  danh sách part chuẩn và nhóm ảnh chụp/minh họa/nền/biểu tượng. Âm thanh có thời lượng,
+  BPM khi có nhịp rõ, mức RMS dBFS, độ sáng phổ, ước lượng khả năng lặp và nhóm Nhạc nền,
+  SFX, Ambience hoặc Giọng nói. Thông tin này đi cùng metadata qua gói VoxMotion.
+- **Tải mô hình nhận diện** lưu CLIP, YAMNet và U²-Net-P vào cache. Sau khi tải, suy luận chạy bằng ONNX
+  trên máy. CLIP so ảnh với từ vựng danh mục của kho. YAMNet bổ sung nhãn âm thanh, bối cảnh
+  và thể loại nếu đủ rõ. Khi thiếu mô hình, bộ phân tích nội dung nhẹ vẫn chạy. Tên và thư mục
+  chỉ hỗ trợ đề xuất ban đầu hoặc trường hợp tín hiệu nội dung yếu.
+- Tách nền là tùy chọn. Khi đã tải U²-Net-P, ONNX phân vùng chủ thể và lưu mặt nạ alpha PNG
+  đúng tỉ lệ ảnh. Trường hợp thiếu model dùng phân vùng mép cho phông tương đối đồng nhất.
+  Dự đoán mơ hồ báo dùng kiểu ảnh dán. Bộ dựng đọc mặt nạ trên asset dự án. Trình chỉnh sửa
+  tài nguyên trên timeline chưa có trong batch này.
+- Công tắc AI tắt mặc định. MockProvider chỉ chạy ở chế độ phát triển với `VOXMOTION_MOCK=1`,
+  báo giá 0 đồng và đánh dấu nhãn giả lập. Bản build phát hành loại bỏ provider giả lập.
+- Benchmark tổng hợp có 48 đoạn có đáp án, 12 mỗi nhóm. Nhạc nền 12/12, SFX 12/12,
+  Ambience 12/12 và Giọng nói 12/12. Ngưỡng kiểm thử ba nhóm chính là 90%.
+  Lượt chạy với YAMNet và phân tích tín hiệu cũng đạt 12/12 cho từng nhóm trên cùng bộ mẫu.
+  Bộ ảnh tổng hợp có bốn mẫu, phân loại 4/4. E2E nhập HEIC và WAV tên ngẫu nhiên và kiểm tra
+  metadata. Đã chạy suy luận CLIP trên mẫu thử và U²-Net-P trên ảnh NASA.
+- Kiểm thử 21 bản ghi thật với tên ngẫu nhiên. Tập hiệu chỉnh đạt Nhạc 4/4, SFX 4/4, Ambience
+  4/4. Tập giữ riêng đạt Nhạc 3/3, SFX 2/2, Ambience 3/3, Giọng nói 1/1. Ngưỡng từng nhóm
+  là 90%. Tập giữ riêng nhỏ, nên chưa đủ để suy rộng ra mọi kho.
+- Chạy lại bằng `npm run test:recognition` với `VOXMOTION_RECOGNITION_DATA` trỏ đến thư mục dữ liệu
+  đã tải model, và `VOXMOTION_RECOGNITION_FIXTURES` trỏ đến thư mục WAV có tên gốc liệt kê trong
+  `tests/recognition/recordings.test.ts`. Nguồn mẫu là
+  [IBM MAX Audio Classifier](https://github.com/IBM/MAX-Audio-Classifier/tree/3c308abcb04e1523e668ebaf76ca55898cd97d28/samples),
+  [Portland State](https://github.com/pdx-cs-sound/wavs) và
+  [Leminno v0.3.0-preview](https://github.com/DNAABR/ambient-sounds-library/releases/tag/v0.3.0-preview).
+  Các tệp WAV được dùng cục bộ và không đóng gói vào ứng dụng.
+- Electron đã nhập ảnh NASA, duyệt và đọc lại đúng mặt nạ. Ca dựng MP4 9:16 kiểm tra pixel để
+  xác nhận mặt nạ che đúng nửa ảnh. Ca dựng đạt với Chrome cài sẵn qua
+  `VOXMOTION_RENDER_CHROME`. Chromium Headless Shell của bộ dựng vẫn gặp lỗi trong môi trường này.
+
+## B2.2 – Nhập và duyệt tài nguyên
+
+- Tab **Kho** nhận tệp, thư mục và ZIP qua hộp chọn hoặc kéo thả. Tệp hợp lệ và thumbnail nằm
+  trong `imports/` cho đến khi duyệt. Tệp lỗi và định dạng chưa hỗ trợ có danh sách riêng.
+  SHA-256 phát hiện nội dung trùng trong hàng chờ hoặc trong kho và yêu cầu chọn giữ hoặc bỏ.
+- **Duyệt tài nguyên mới** sắp mục ít chắc chắn lên đầu, lọc theo loại, xem ảnh hoặc sóng âm,
+  nghe thử và sửa tên, danh mục, nhóm con, nhãn Việt–Anh, nguồn và giấy phép. Có thao tác áp dụng
+  cho cả nhóm, chọn nhiều và phím tắt. Khi duyệt, app đặt tên theo SPEC, chuyển vào danh mục,
+  lưu thumbnail và lập chỉ mục. Font đã duyệt dùng được trong bộ chọn font.
+- Gói VoxMotion ZIP chứa tài nguyên, cây danh mục, metadata và mã băm. Nhập bằng nút riêng
+  kiểm tra gói rồi đưa thẳng vào kho, chuyển ID danh mục sang ID của máy đích và tạo thumbnail tại chỗ.
+  Nhập và xuất dùng hệ thống tác vụ chung. Mỗi tệp nhập tối đa 32 MiB.
+- Gợi ý hiện dựa trên định dạng và tên thư mục, với nhãn dựa trên tên tệp. Nhận diện nội dung
+  và đề xuất nguồn, giấy phép thuộc B2.3.
+- Kiểm thử ZIP 500 tệp có ảnh SVG, WAV, font, tệp hỏng, không hỗ trợ và bản trùng. Duyệt và
+  xuất–nhập lại 496 mục, so sánh metadata. Kiểm thử Electron dùng thumbnail thật, nghe WAV, kéo thả
+  WOFF2, duyệt hàng loạt, nhập gói ở hồ sơ độc lập và xem HEIC/GIF tĩnh. Nhập HEIC và tạo thumbnail
+  cũng đạt trên bản macOS đóng gói.
+
+## B2.1 – Lõi kho tài nguyên
+
+- `library.db` quản lý cây danh mục, metadata ảnh/SVG/bản đồ, âm thanh, font và kiểu chữ, trạng thái
+  duyệt, nhãn song ngữ, nguồn, giấy phép, metadata nhập, thumbnail và embedding. Có nhật ký di chuyển
+  để đồng bộ đường dẫn SQLite và thư mục nếu thao tác bị gián đoạn trước khi commit.
+- Tab **Kho** hỗ trợ lập chỉ mục các tệp đã đặt trong thư mục danh mục, duyệt từng mục, thêm/đổi
+  tên/chuyển danh mục, lọc và phân trang lưới thumbnail. Thumbnail PNG tự dựng khi xem, gồm ảnh/SVG
+  có vân giấy, sóng âm, mẫu font và kiểu chữ. Âm thanh có nút nghe thử.
+- Lọc theo cây và nhãn, sau đó dùng FTS5 có gộp dấu và nhóm đồng nghĩa Việt–Anh. Model MiniLM
+  đa ngôn ngữ tải theo yêu cầu, chạy bằng ONNX trên máy và chỉ xếp hạng lại danh sách ứng viên FTS5
+  có giới hạn. Bản tóm tắt tổng hợp số lượng và nhãn phổ biến; API tìm ứng viên trả tối đa 12 tài nguyên
+  đã duyệt.
+- Kiểm thử 50.000 mục với sáu truy vấn FTS5, chậm nhất 37,2 ms trong lượt đo. Đã kiểm tra năm dạng
+  thumbnail, khôi phục di chuyển danh mục, tải tiếp model và xếp hạng khi tắt mạng. Unit 465, E2E 20 đạt.
+
+## B1.7 – Audio Engine
+
+- Trộn Voice, Music, SFX và Ambience ở 48 kHz từ clip trong timeline. Tôn trọng mute, ẩn,
+  âm lượng track và `props.volume`. Clip nhận `trim`, `fadeIn`, `fadeOut` theo giây và `loop`.
+- Nhạc tự giảm khi phát hiện tín hiệu ở track Voice, rồi phục hồi với chuyển tiếp 80/240 ms.
+  Vòng lặp nối chéo tối đa 25 ms. Nếu asset có `audio.bpm` và `audio.beatOffset`, vòng lặp
+  theo chu kỳ nhịp và nhạc kết ở nhịp cuối vừa với clip. Độ dài toàn bộ video được giữ nguyên.
+- SFX tự gắn theo sự kiện vào, nhấn và chuyển cảnh giấy. Asset khai báo `audio.sfx` là
+  `pop`, `whoosh`, `impact` hoặc `paper`. Dựng thử cũng đọc các thư mục cùng tên dưới
+  `library/audio/sfx`. Hai SFX tự gắn cách nhau ít nhất 350 ms.
+- FFmpeg chuẩn hóa hai lượt trước khi ghép AAC, mặc định -14 LUFS với đích true peak -2 dBTP
+  trước mã hóa. Đổi loudness cho video mẫu trong Cài đặt (-24 đến -10 LUFS).
+- FFmpeg đo AAC mặc định -14,02 LUFS và -3,79 dBTP. Với đích -18 LUFS, đo được -18,02 LUFS.
+  Kiểm tra cả bốn track, thời điểm ducking, nối vòng và điểm cắt theo nhịp. Unit 461 và E2E 19 đạt.
+
+## B1.6 – Phụ đề karaoke
+
+- Track `subtitles` dùng `clip.props.subtitles` với dữ liệu từ và mốc đầu/cuối tính bằng mili giây
+  từ đầu clip. Trường `text` giữ nguyên chữ gốc (ví dụ “5 tỷ”), còn `spoken` lưu dạng lời đọc nếu có.
+- Tự chia cụm theo dấu câu và khoảng nghỉ, xếp tối đa hai dòng trong vùng an toàn và tô từ theo mốc
+  khung hình. **Cài đặt → Phụ đề** xem trước năm kiểu, chọn font có sẵn hoặc font từ kho và lưu cho
+  lần dựng thử. Mốc của dự án mẫu là giả lập, dự án mẫu chưa có giọng đọc.
+- Phụ đề được chèn trực tiếp vào MP4. Cảnh và tiêu đề có phụ đề dành riêng dải dưới cho chữ. SRT
+  và WebVTT giữ thời gian gốc và ghi cạnh MP4, cùng tên gốc.
+- Kiểm tra điểm tô từ ở 24, 25, 30, 60 và 120 fps, bố cục năm kiểu trên bốn khổ và khả năng
+  đọc lại tệp phụ đề bằng trình phân tích độc lập và FFprobe hệ thống. Unit 458, E2E 18 và 5 ca
+  dựng MP4 trên macOS đạt (bốn khổ và một ca hủy).
+
+## B1.5 – Chữ trên màn hình (2026-11-27)
+
+- **Cài đặt → Chữ trên màn hình** nhập tệp hoặc thư mục TTF, OTF, WOFF và WOFF2. FontKit đọc bảng
+  ký tự để cảnh báo thiếu dấu tiếng Việt. Font hợp lệ lưu theo mã nội dung trong `library/fonts`.
+  Font đi kèm là Be Vietnam Pro và JetBrains Mono (SIL OFL).
+- Có 15 kiểu mẫu và trình sửa trực quan với câu mẫu tiếng Việt, màu mực, nền giấy, viền, bóng, chữ
+  dán từng ký tự và khung xem thử chuyển động vào/ra. Lưu kiểu tự tạo dạng JSON vào
+  `library/text-styles`. Thumbnail được dựng từ cấu hình đã lưu.
+- Remotion hỗ trợ `clip.props.textStyle` trên track chữ. Kiểu dùng font nhập tham chiếu asset
+  font cục bộ qua `clip.assetRef`. Video mẫu có cảnh dùng kiểu nhãn dán.
+- Kiểm tra font hợp lệ, tệp hỏng, cảnh báo thiếu dấu và nhập thư mục con. Đã nạp thử TTF và OTF đủ
+  dấu trong Electron. So ảnh chuẩn cả 15 kiểu, kiểm tra đoạn tiếng Việt dài không tràn trong
+  khung chỉnh sửa và xác nhận xuất MP4 9:16 trên macOS. Unit 447 và E2E 17 đạt.
+
+## B1.4 – Template cảnh (2026-11-27)
+
+- 14 mẫu trung lập, gồm ba mẫu biểu đồ cột, đường và tròn. Mỗi mẫu có bố cục xếp dọc, chia hai bên
+  và nội dung trước cho 9:16, 16:9, 1:1 và 4:5. Remotion đọc cấu hình từ `clip.props.template`.
+- Bộ xếp chữ đo phông Be Vietnam Pro, ngắt dòng theo khoảng trắng tiếng Việt và ưu tiên giữ cụm số.
+  Vùng an toàn theo khổ hoặc preset nền tảng. Nếu nội dung cực dài vẫn vượt ô ở cỡ nhỏ nhất, dùng dấu
+  ba chấm trong ô. Bản đồ chỉ dùng asset địa phương có tham chiếu phê duyệt trùng với asset của cảnh.
+- **Cài đặt → Mẫu cảnh** xem trước mẫu, khổ, biến thể và vùng an toàn. Năm bộ gợi ý theo lĩnh vực có
+  thể thêm, sửa hoặc xóa bằng JSON lưu trong `settings.json`.
+- Kiểm tra 672 tổ hợp mẫu, khổ, biến thể và bộ chữ. Mỗi tổ hợp kiểm tra biên vùng an toàn, từng dòng chữ,
+  ô chồng lấn và nội dung bị rút gọn. 12 ảnh chuẩn chứa toàn bộ ma trận. Unit 445 và E2E 16 đạt.
+  Dựng MP4 bốn khổ và ca hủy đạt trên macOS với `VOXMOTION_RENDER_CHROME`.
+
+## B1.3 – Thực đơn chuyển động (2026-11-27)
+
+- 18 hiệu ứng thuần thuộc 8 nhóm. Danh mục định nghĩa miền giá trị, giá trị mặc định và phép tính ở
+  từng frame. Remotion dùng danh mục cho clip, camera, số, biểu đồ và chuyển cảnh giấy.
+- Clip part tự chọn nhịp thở theo `props.partType` của SPEC, nhận cả ID như `part-cloud-2`. Các clip
+  bắt đầu cùng thời điểm xuất hiện lần lượt từ lớp sau ra lớp trước. Timeline giữ vị trí và thời lượng gốc.
+- Keyframe chỉ định tham số bằng `tênHiệuỨng.tênThamSố` (ví dụ `cameraPan.x`). Frame tính từ đầu clip.
+  Hỗ trợ bốn kiểu nội suy đã có trong schema. Tên `paperWipe` của dự án cũ dùng lại kiểu trượt giấy.
+- **Cài đặt → Thực đơn chuyển động** cho phép lọc theo nhóm, phát mẫu và kéo tới khung mốc.
+- Kiểm thử điểm đầu/cuối, giới hạn vận tốc và sai phân bậc hai, kẹp tham số, keyframe và ảnh chuẩn
+  tại 0%, 50% và 100%. Unit 437, E2E 14 đạt. Dựng MP4 bốn khổ và hủy giữa chừng đều đạt trên macOS
+  với `VOXMOTION_RENDER_CHROME`.
+
+## B1.2 – Paper Engine (2026-11-27)
+
+- `PaperLayer` dùng chung cho nền, SVG và ảnh trong composition. Vân, hạt, mép cắt, viền trắng,
+  bóng theo độ cao và rung stop-motion tái lập theo seed. Cache tối đa 64 texture theo seed và bộ tham số.
+- **Cài đặt → Hiệu ứng giấy** có 8 chất liệu, thanh xem trước theo khung hình, thanh cường độ và
+  nút lưu mặc định. Có thể đặt tên, chỉnh tham số, xem trước và lưu chất liệu tự tạo. Dự án dựng thử
+  mang theo bộ chất liệu đã lưu.
+- Ảnh dán có viền trắng, mép xé, góc nghiêng, băng dính và Ken Burns nhẹ. Ảnh cắt viền dùng mặt nạ
+  alpha từ asset theo `clip.props.maskAssetRef` khi `photoStyle` là `cutout`. Tạo mặt nạ thuộc B2.3.
+- Kiểm thử Electron so ảnh chuẩn của các chất liệu và hiệu ứng, kiểm tra pixel tái lập theo seed và đo
+  p90 của 12 khung đã làm ấm cache, mỗi khung 1080×1080 với 20 lớp. Ngưỡng dưới 180 ms, gồm bước chụp khung.
+- Chrome Headless Shell lỗi GPU trong phiên này, kể cả trên B1.1 sạch. Có thể đặt
+  `VOXMOTION_RENDER_CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"` khi chạy
+  VoxMotion hoặc kiểm thử dựng để dùng Chrome cài sẵn với headless mới. Đã xác nhận MP4 9:16 dài
+  10 giây, H.264 và AAC có tiếng.
+
 ## B1.1 – Dựng video từ dữ liệu mẫu, tích hợp Remotion (2026-11-27) ✅ (một điểm chờ quyết định)
 
 - **Schema dự án** (`src/core/project/`, zod 4): meta, sources, script, timeline (8 track SPEC 3, clip có

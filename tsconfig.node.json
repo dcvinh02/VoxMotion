@@ -3,7 +3,7 @@
   "compilerOptions": {
     "composite": true,
     "lib": ["ES2023"],
-    "types": ["node"]
+    "types": ["node", "vite/client"]
   },
   "include": [
     "electron.vite.config.ts",

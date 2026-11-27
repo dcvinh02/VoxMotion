@@ -45,16 +45,19 @@ Trình duyệt dựng khung hình, tải lúc build (`npm run prepare:render`) v
 
 ## Đóng gói trong ứng dụng / Shipped with the app
 
-| Thư viện / Library                                                         | Giấy phép / License | Dùng cho / Used for         |
-| -------------------------------------------------------------------------- | ------------------- | --------------------------- |
-| [Electron](https://github.com/electron/electron)                           | MIT                 | Khung ứng dụng desktop      |
-| [React](https://github.com/facebook/react), React DOM, scheduler           | MIT                 | Giao diện                   |
-| [i18next](https://github.com/i18next/i18next)                              | MIT                 | Đa ngôn ngữ                 |
-| [react-i18next](https://github.com/i18next/react-i18next)                  | MIT                 | Đa ngôn ngữ cho React       |
-| [zod](https://github.com/colinhacks/zod)                                   | MIT                 | Kiểm tra cấu trúc dự án     |
-| html-parse-stringify                                                       | MIT                 | Phụ thuộc của react-i18next |
-| [Be Vietnam Pro](https://github.com/bettergui/BeVietnamPro) (@fontsource)  | SIL OFL 1.1         | Phông chữ giao diện         |
-| [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) (@fontsource) | SIL OFL 1.1         | Phông chữ số (mã thời gian) |
+| Thư viện / Library                                                                           | Giấy phép / License | Dùng cho / Used for               |
+| -------------------------------------------------------------------------------------------- | ------------------- | --------------------------------- |
+| [Electron](https://github.com/electron/electron)                                             | MIT                 | Khung ứng dụng desktop            |
+| [React](https://github.com/facebook/react), React DOM, scheduler                             | MIT                 | Giao diện                         |
+| [i18next](https://github.com/i18next/i18next)                                                | MIT                 | Đa ngôn ngữ                       |
+| [react-i18next](https://github.com/i18next/react-i18next)                                    | MIT                 | Đa ngôn ngữ cho React             |
+| [zod](https://github.com/colinhacks/zod)                                                     | MIT                 | Kiểm tra cấu trúc dự án           |
+| html-parse-stringify                                                                         | MIT                 | Phụ thuộc của react-i18next       |
+| [Be Vietnam Pro](https://github.com/bettergui/BeVietnamPro) (@fontsource)                    | SIL OFL 1.1         | Phông chữ giao diện               |
+| [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) (@fontsource)                   | SIL OFL 1.1         | Phông chữ số (mã thời gian)       |
+| [yauzl](https://github.com/thejoshwolfe/yauzl), [yazl](https://github.com/thejoshwolfe/yazl) | MIT                 | Đọc và ghi gói ZIP                |
+| [Saxes](https://github.com/lddubeau/saxes)                                                   | ISC                 | Kiểm tra cấu trúc SVG nhập vào    |
+| [@ohah/heic](https://github.com/ohah/heic), [pngjs](https://github.com/pngjs/pngjs)          | MIT                 | Giải mã HEIC và ghi ảnh xem trước |
 
 ## Chỉ dùng khi phát triển / Development only (not shipped)
 
@@ -70,7 +73,17 @@ Trình duyệt dựng khung hình, tải lúc build (`npm run prepare:render`) v
 
 ## Tài nguyên / Assets
 
-Ngoài hai phông chữ giao diện ở trên, bản phát hành không kèm hình ảnh, âm thanh hay phông chữ nào
-cho video. Kho tài nguyên trống; người dùng tự nhập gói của mình. Hình minh họa trong giao diện được
-vẽ bằng mã (SVG) trong dự án. Apart from the two UI fonts, the release ships with an empty asset
-library; UI illustrations are drawn in code.
+Kho tài nguyên video trống khi cài mới. Hình minh họa trong giao diện được vẽ bằng mã (SVG), trừ
+ảnh xem trước Paper Engine ghi bên dưới. The app ships with an empty video asset library.
+
+### Apollo 17 photograph
+
+The Paper Engine preview uses a resized copy of NASA's Apollo 17 photograph
+[The Earth seen from Apollo 17](https://commons.wikimedia.org/wiki/File:The_Earth_seen_from_Apollo_17.jpg)
+(AS17-148-22727), credited to NASA and in the public domain in the United States.
+
+## Mô hình nhận diện tải tùy chọn / Optional recognition models
+
+- CLIP ONNX của [Xenova](https://huggingface.co/Xenova/clip-vit-base-patch32), MIT.
+- [YAMNet ONNX](https://huggingface.co/rostrumstudios/yamnet) của Google, Apache-2.0 cho model và CC BY-SA 4.0 cho bảng nhãn AudioSet tải nguyên bản.
+- [U²-Net-P](https://github.com/xuebinqin/U-2-Net), Apache-2.0; bản ONNX của [rembg](https://github.com/danielgatis/rembg).

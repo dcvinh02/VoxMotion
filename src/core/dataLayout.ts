@@ -11,6 +11,7 @@ export const DATA_DIRECTORIES = [
   'library/audio',
   'library/audio/music',
   'library/audio/sfx',
+  'library/audio/voice',
   'library/audio/ambience',
   'library/thumbnails',
   'imports',

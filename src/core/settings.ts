@@ -1,3 +1,17 @@
+import { DEFAULT_LUFS, loudnessSchema } from './project/audio';
+import { subtitlePreferenceSchema, type SubtitlePreference } from './project/subtitles';
+import {
+  DEFAULT_SCENE_SUGGESTIONS,
+  sceneSuggestionSchema,
+  type SceneSuggestion,
+} from './project/sceneTemplates';
+import {
+  DEFAULT_PAPER_INTENSITY,
+  customPapersSchema,
+  hasPaper,
+  isPaperIntensity,
+  type CustomPaper,
+} from './paper';
 import { isLanguage, type Language } from './locale';
 
 export const THEME_PREFERENCES = ['system', 'light', 'dark'] as const;
@@ -14,9 +28,15 @@ export interface AppSettings {
   theme: ThemePreference;
   /** The hidden log tab (also toggled with Ctrl/Cmd+Shift+L). */
   showLogTab: boolean;
+  paperIntensity: number;
+  paper: string;
+  customPapers: CustomPaper[];
+  sceneSuggestions: SceneSuggestion[];
+  subtitlePreference: SubtitlePreference | null;
+  loudness: number;
 }
 
-export type SettingsPatch = Partial<Pick<AppSettings, 'language' | 'theme' | 'showLogTab'>>;
+export type SettingsPatch = Partial<Omit<AppSettings, 'version'>>;
 
 /** Dark is the default: video work reads best on a dark canvas. Users can switch any time. */
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -24,6 +44,12 @@ export const DEFAULT_SETTINGS: AppSettings = {
   language: null,
   theme: 'dark',
   showLogTab: false,
+  paperIntensity: DEFAULT_PAPER_INTENSITY,
+  paper: 'cream',
+  customPapers: [],
+  sceneSuggestions: DEFAULT_SCENE_SUGGESTIONS,
+  subtitlePreference: null,
+  loudness: DEFAULT_LUFS,
 };
 
 export function isThemePreference(value: unknown): value is ThemePreference {
@@ -33,10 +59,21 @@ export function isThemePreference(value: unknown): value is ThemePreference {
 /** Turns any parsed JSON into valid settings, dropping unknown or broken values. */
 export function normalizeSettings(raw: unknown): AppSettings {
   const source = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
+  const customPapers = customPapersSchema.safeParse(source.customPapers).data ?? [];
   return {
+    customPapers,
+    loudness: loudnessSchema.safeParse(source.loudness).data ?? DEFAULT_LUFS,
+    subtitlePreference:
+      subtitlePreferenceSchema.nullable().safeParse(source.subtitlePreference).data ?? null,
+    sceneSuggestions:
+      sceneSuggestionSchema.safeParse(source.sceneSuggestions).data ?? DEFAULT_SCENE_SUGGESTIONS,
+    paper: hasPaper(source.paper, customPapers) ? source.paper : DEFAULT_SETTINGS.paper,
     version: SETTINGS_VERSION,
     language: isLanguage(source.language) ? source.language : DEFAULT_SETTINGS.language,
     theme: isThemePreference(source.theme) ? source.theme : DEFAULT_SETTINGS.theme,
+    paperIntensity: isPaperIntensity(source.paperIntensity)
+      ? source.paperIntensity
+      : DEFAULT_PAPER_INTENSITY,
     showLogTab:
       typeof source.showLogTab === 'boolean' ? source.showLogTab : DEFAULT_SETTINGS.showLogTab,
   };
@@ -56,5 +93,16 @@ export function applySettingsPatch(current: AppSettings, patch: unknown): AppSet
   if ('showLogTab' in source && typeof source.showLogTab === 'boolean') {
     next.showLogTab = source.showLogTab;
   }
+  if (isPaperIntensity(source.paperIntensity)) next.paperIntensity = source.paperIntensity;
+  const papers = customPapersSchema.safeParse(source.customPapers);
+  if (papers.success) next.customPapers = papers.data;
+  const suggestions = sceneSuggestionSchema.safeParse(source.sceneSuggestions);
+  const subtitles = subtitlePreferenceSchema.nullable().safeParse(source.subtitlePreference);
+  if (subtitles.success) next.subtitlePreference = subtitles.data;
+  if (suggestions.success) next.sceneSuggestions = suggestions.data;
+  if (hasPaper(source.paper, next.customPapers)) next.paper = source.paper;
+  if (!hasPaper(next.paper, next.customPapers)) next.paper = DEFAULT_SETTINGS.paper;
+  const loudness = loudnessSchema.safeParse(source.loudness);
+  if (loudness.success) next.loudness = loudness.data;
   return next;
 }

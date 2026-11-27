@@ -1,0 +1,49 @@
+.vm-motion-demo {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 16px 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.vm-motion-demo li {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 6px;
+  text-align: center;
+  font-size: var(--vm-font-size-sm);
+}
+
+.vm-motion-sample {
+  position: relative;
+  width: 140px;
+  height: 90px;
+  overflow: hidden;
+  border-radius: var(--vm-radius-md);
+  background: #e7dabb;
+  perspective: 240px;
+}
+
+.vm-motion-sample__fill {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.vm-motion-sample__paper {
+  background: repeating-linear-gradient(2deg, #e4b750 0 3px, #e1b44f 3px 5px);
+  box-shadow: 0 0 10px #59411e6e;
+}
+
+.vm-motion-sample__number {
+  display: grid;
+  height: 100%;
+  place-items: center;
+  color: #352f24;
+  font-variant-numeric: tabular-nums;
+  font-size: 1.75rem;
+  font-weight: 800;
+}

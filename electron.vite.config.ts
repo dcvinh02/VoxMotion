@@ -24,6 +24,7 @@ export default defineConfig({
       rollupOptions: {
         input: {
           index: resolve(__dirname, 'src/main/index.ts'),
+          heicWorker: resolve(__dirname, 'src/library/heicWorker.ts'),
           // Separate entry: runs in an Electron utility process (see renderService.ts).
           renderWorker: resolve(__dirname, 'src/main/renderWorker.ts'),
         },

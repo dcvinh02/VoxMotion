@@ -1,4 +1,26 @@
 import type {
+  ImportItem,
+  ImportProgress,
+  ImportRequest,
+  ImportResult,
+  RecognitionOptions,
+} from '../core/libraryImport';
+import type {
+  LibraryAsset,
+  LibraryChange,
+  LibraryOverview,
+  LibraryCategory,
+  LibraryQuery,
+  CategoryEdit,
+  LibrarySearch,
+} from '../core/library';
+import type {
+  FontImportReport,
+  SavedTextStyle,
+  TextStyle,
+  TypographyLibrary,
+} from '../core/textStyles';
+import type {
   AppSettings,
   BootstrapInfo,
   DataInfo,
@@ -20,6 +42,30 @@ export type LogExportFormat = 'jsonl' | 'txt';
 
 /** The only bridge between the interface and the main process. */
 export interface VoxMotionApi {
+  importRun(
+    id: string,
+    request: ImportRequest,
+    options?: RecognitionOptions,
+  ): Promise<ImportResult>;
+  importDrop(id: string, files: File[], options?: RecognitionOptions): Promise<ImportResult>;
+  importCancel(id: string): Promise<void>;
+  onImportProgress(listener: (value: ImportProgress & { id: string }) => void): () => void;
+  importList(): Promise<ImportItem[]>;
+  importPreview(id: string, audio: boolean): Promise<string>;
+  libraryOverview(): Promise<LibraryOverview>;
+  libraryChange(change: LibraryChange): Promise<void>;
+  libraryProjects(id: number): Promise<string[]>;
+  libraryCategories(): Promise<LibraryCategory[]>;
+  librarySearch(query: LibraryQuery): Promise<LibrarySearch>;
+  libraryEditCategory(input: CategoryEdit): Promise<LibraryCategory>;
+  libraryIndex(): Promise<number>;
+  libraryThumbnail(id: number): Promise<string>;
+  libraryPreview(id: number): Promise<string>;
+  libraryReview(id: number, review: LibraryAsset['review']): Promise<void>;
+  libraryModel(): Promise<boolean>;
+  libraryDownloadModel(): Promise<void>;
+  librarySummary(limit?: number): Promise<string>;
+  libraryCandidates(query: LibraryQuery): Promise<LibrarySearch>;
   getBootstrap(): Promise<BootstrapInfo>;
   updateSettings(patch: SettingsPatch): Promise<AppSettings>;
   /** Puts text on the clipboard (used by "Copy technical details"). */
@@ -52,6 +98,10 @@ export interface VoxMotionApi {
   onLogsChanged(listener: () => void): () => void;
 
   /** Renders the 10-second sample project in a background process (one render at a time). */
+  typographyList(): Promise<TypographyLibrary>;
+  typographyImport(folder: boolean, title: string): Promise<FontImportReport>;
+  typographyFont(id: string): Promise<string>;
+  typographySave(id: string | null, style: TextStyle): Promise<SavedTextStyle>;
   renderDemo(format: VideoFormat): Promise<IpcResult<DemoRenderResult>>;
   cancelRender(): Promise<void>;
   onRenderProgress(listener: (progress: RenderProgress) => void): () => void;

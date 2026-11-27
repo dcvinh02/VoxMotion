@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { LibraryStore } from '../library/store';
 import {
   DATA_DIRECTORIES,
   DATA_FILES,
@@ -51,13 +51,9 @@ export function ensureDataLayout(
     created.push(DATA_FILES.settings);
   }
   const libraryDb = join(dataDir, DATA_FILES.libraryDb);
-  if (!existsSync(libraryDb)) {
-    // The asset library fills this database in later batches; create it now so the layout is complete.
-    const db = new DatabaseSync(libraryDb);
-    db.exec('PRAGMA user_version = 0;');
-    db.close();
-    created.push(DATA_FILES.libraryDb);
-  }
+  const newLibrary = !existsSync(libraryDb);
+  new LibraryStore(dataDir).close();
+  if (newLibrary) created.push(DATA_FILES.libraryDb);
   return { created, missing: verifyDataLayout(dataDir) };
 }
 

@@ -9,6 +9,40 @@ export type FakeApi = { [K in keyof VoxMotionApi]: Mock<VoxMotionApi[K]> };
 export function fakeApi(bootstrap: BootstrapInfo, events: LogEvent[] = []): FakeApi {
   let saved: AppSettings = bootstrap.settings;
   const api = {
+    importRun: vi.fn(async () => ({ count: 0, issues: [] })),
+    importDrop: vi.fn(async () => ({ count: 0, issues: [] })),
+    importCancel: vi.fn(async () => {}),
+    onImportProgress: vi.fn(() => () => {}),
+    importList: vi.fn(async () => []),
+    importPreview: vi.fn(async () => ''),
+    libraryOverview: vi.fn(async () => ({
+      counts: {},
+      collections: [],
+      sources: [],
+      moods: [],
+      colors: [],
+    })),
+    libraryChange: vi.fn(async () => {}),
+    libraryProjects: vi.fn(async () => []),
+    libraryCategories: vi.fn(async () => []),
+    librarySearch: vi.fn(async () => ({ items: [], more: false })),
+    libraryEditCategory: vi.fn(async ({ parentId, slug, vi, en }) => ({
+      id: 1,
+      parentId,
+      slug,
+      vi,
+      en,
+      path: slug,
+      root: 'images',
+    })),
+    libraryIndex: vi.fn(async () => 0),
+    libraryThumbnail: vi.fn(async () => ''),
+    libraryPreview: vi.fn(async () => ''),
+    libraryReview: vi.fn(async () => {}),
+    libraryModel: vi.fn(async () => false),
+    libraryDownloadModel: vi.fn(async () => {}),
+    librarySummary: vi.fn(async () => ''),
+    libraryCandidates: vi.fn(async () => ({ items: [], more: false })),
     getBootstrap: vi.fn(async () => bootstrap),
     updateSettings: vi.fn(async (patch: Partial<AppSettings>) => {
       saved = { ...saved, ...patch };
@@ -31,6 +65,10 @@ export function fakeApi(bootstrap: BootstrapInfo, events: LogEvent[] = []): Fake
     exportLogs: vi.fn(async () => ({ ok: true as const, value: null })),
     clearLogs: vi.fn(async () => 0),
     onLogsChanged: vi.fn(() => () => {}),
+    typographyList: vi.fn(async () => ({ fonts: [], styles: [] })),
+    typographyImport: vi.fn(async () => ({ imported: [], skipped: 0, rejected: [] })),
+    typographyFont: vi.fn(async () => ''),
+    typographySave: vi.fn(async (id, style) => ({ id: id ?? 'custom', style })),
     renderDemo: vi.fn(async () => ({
       ok: true as const,
       value: {

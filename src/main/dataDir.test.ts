@@ -42,6 +42,7 @@ describe('data folder layout (SPEC 4)', () => {
         'library/audio/ambience/',
         'library/audio/music/',
         'library/audio/sfx/',
+        'library/audio/voice/',
         'library/fonts/',
         'library/images/',
         'library/library.db',
@@ -58,7 +59,7 @@ describe('data folder layout (SPEC 4)', () => {
       DEFAULT_SETTINGS,
     );
     expect(isDataFolder(dataDir)).toBe(true);
-    expect(DATA_DIRECTORIES.length).toBe(15);
+    expect(DATA_DIRECTORIES.length).toBe(16);
   });
 
   it('is safe to run again and repairs missing parts without touching data', () => {

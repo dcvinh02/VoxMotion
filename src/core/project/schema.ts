@@ -1,3 +1,8 @@
+import { audioAssetSchema, DEFAULT_LUFS, loudnessSchema } from './audio';
+import { subtitleSchema } from './subtitles';
+import { FONT_ID, textStyleSchema } from '../textStyles';
+import { customPapersSchema, DEFAULT_PAPER_INTENSITY } from '../paper';
+import { sceneTemplateSchema } from './sceneTemplates';
 import { z } from 'zod';
 import { VIDEO_FORMAT_IDS, type VideoFormat } from './formats';
 
@@ -116,14 +121,24 @@ export const AssetSchema = z.object({
   name: z.string().default(''),
   license: z.string().default(''),
   source: z.string().default(''),
+  audio: audioAssetSchema.optional(),
+  libraryAssetId: z.number().int().positive().optional(),
+  paperMask: z
+    .string()
+    .max(16000)
+    .regex(/^[A-Za-z0-9+/]+={0,2}$/)
+    .optional(),
 });
 
 export const ProjectSettingsSchema = z.object({
   format: z.enum(VIDEO_FORMAT_IDS as [VideoFormat, ...VideoFormat[]]),
   paper: z.string().default('cream'),
+  customPapers: customPapersSchema.default([]),
+  paperIntensity: z.number().int().min(0).max(100).default(DEFAULT_PAPER_INTENSITY),
   style: z.string().default('default'),
   palette: z.array(z.string()).default([]),
   subtitleStyle: z.string().default('default'),
+  loudness: loudnessSchema.default(DEFAULT_LUFS),
 });
 
 export const ExportRecordSchema = z.object({
@@ -172,6 +187,7 @@ export type ExportRecord = z.infer<typeof ExportRecordSchema>;
 export function timelineProblems(project: Project): string[] {
   const problems: string[] = [];
   const { timeline } = project;
+  const subtitleIntervals: { start: number; end: number }[] = [];
   const assetIds = new Set(project.assets.map((a) => a.id));
   const clipIds = new Set<string>();
   for (const track of timeline.tracks) {
@@ -183,9 +199,53 @@ export function timelineProblems(project: Project): string[] {
       if (clip.start + clip.duration > timeline.durationInFrames) {
         problems.push(`clip ${clip.id} ends after the video`);
       }
+      if ('subtitles' in clip.props) {
+        const subtitle = subtitleSchema.safeParse(clip.props.subtitles);
+        if (track.kind !== 'subtitles' || !subtitle.success)
+          problems.push(`clip ${clip.id} has invalid subtitle data`);
+        else {
+          const { words, font } = subtitle.data;
+          const last = words.at(-1);
+          if (last && last.endMs * timeline.fps > clip.duration * 1000)
+            problems.push(`clip ${clip.id} subtitle words extend past the clip`);
+          if (
+            FONT_ID.test(font) &&
+            !project.assets.some((asset) => asset.id === clip.assetRef && asset.type === 'font')
+          )
+            problems.push(`clip ${clip.id} subtitles need a local font asset`);
+          if (last && !clip.hidden && !track.muted)
+            subtitleIntervals.push({
+              start: Math.round((clip.start * 1000) / timeline.fps) + words[0]!.startMs,
+              end: Math.round((clip.start * 1000) / timeline.fps) + last.endMs,
+            });
+        }
+      }
+      if ('textStyle' in clip.props) {
+        const style = textStyleSchema.safeParse(clip.props.textStyle);
+        if (track.kind !== 'text' || !style.success)
+          problems.push(`clip ${clip.id} has an invalid text style`);
+        else if (
+          FONT_ID.test(style.data.font) &&
+          !project.assets.some((asset) => asset.id === clip.assetRef && asset.type === 'font')
+        )
+          problems.push(`clip ${clip.id} text style needs a local font asset`);
+      }
+      if ('template' in clip.props) {
+        const template = sceneTemplateSchema.safeParse(clip.props.template);
+        if (track.kind !== 'scenes' || !template.success)
+          problems.push(`clip ${clip.id} has an invalid scene template`);
+        else if (
+          template.data.approvedMapRef &&
+          (template.data.id !== 'map' || template.data.approvedMapRef !== clip.assetRef)
+        )
+          problems.push(`clip ${clip.id} map approval must match its asset reference`);
+      }
       if (clip.assetRef && !assetIds.has(clip.assetRef))
         problems.push(`clip ${clip.id} uses missing asset ${clip.assetRef}`);
     }
   }
+  subtitleIntervals.sort((a, b) => a.start - b.start);
+  if (subtitleIntervals.some((item, i) => i > 0 && item.start < subtitleIntervals[i - 1]!.end))
+    problems.push('Active subtitle clips must not overlap');
   return problems;
 }

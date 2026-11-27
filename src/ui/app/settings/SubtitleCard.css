@@ -1,0 +1,12 @@
+.vm-subtitle-demo {
+  display: grid;
+  gap: 12px;
+  margin-block-start: 12px;
+}
+
+.vm-subtitle-demo__stage {
+  margin-inline: auto;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 46% 28%, #ebcca0 0%, #bf8e62 72%);
+  border-radius: var(--vm-radius-md);
+}

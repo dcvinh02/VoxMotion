@@ -1,4 +1,8 @@
-import { existsSync, mkdirSync, renameSync, rmSync, statSync, statfsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { audioPlan } from '@core/project/audio';
+import { masterAudio } from './masterAudio';
+import { finishSubtitledExport } from './finishSubtitledExport';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, statfsSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { makeCancelSignal, renderMedia, selectComposition } from '@remotion/renderer';
 import { AppError } from '@core/errors';
@@ -29,7 +33,11 @@ export interface RenderJob {
 /** Bytes needed: about 1.5 MB per second of 1080p video, plus room for temporary files. */
 export function estimateRenderBytes(project: Project): number {
   const seconds = project.timeline.durationInFrames / project.timeline.fps;
-  return Math.ceil(seconds * 1.5 * 1024 * 1024) + 300 * 1024 * 1024;
+  const decodedSeconds = audioPlan(project).clips.reduce((total, clip) => total + clip.length, 0);
+  return (
+    Math.ceil(seconds * 3 * 1024 * 1024 + seconds * 384000 + decodedSeconds * 192000) +
+    300 * 1024 * 1024
+  );
 }
 
 export function freeBytesAt(dir: string): number {
@@ -75,12 +83,18 @@ export async function renderProject(job: RenderJob): Promise<RenderResult> {
   const { cancelSignal, cancel } = makeCancelSignal();
   const onAbort = () => cancel();
   signal?.addEventListener('abort', onAbort);
+  let work: string | undefined;
   try {
+    work = mkdtempSync(join(tmpdir(), 'vox-audio-'));
+    checkDiskSpace(project, work);
+    const video = join(work, 'video.mp4');
     const inputProps = { project, assetBaseUrl: server.baseUrl };
+    const chrome = process.env.VOXMOTION_RENDER_CHROME?.trim();
     const common = {
       serveUrl: job.bundleDir,
       inputProps,
-      browserExecutable: job.browserExecutable ?? null,
+      browserExecutable: chrome || job.browserExecutable || null,
+      chromeMode: chrome ? ('chrome-for-testing' as const) : ('headless-shell' as const),
       binariesDirectory: job.binariesDirectory ?? null,
       logLevel: 'error' as const,
       chromiumOptions: {},
@@ -93,8 +107,8 @@ export async function renderProject(job: RenderJob): Promise<RenderResult> {
       composition,
       codec: 'h264',
       audioCodec: 'aac',
-      enforceAudioTrack: true,
-      outputLocation: partial,
+      muted: true,
+      outputLocation: video,
       overwrite: true,
       concurrency: job.concurrency ?? null,
       cancelSignal,
@@ -108,7 +122,9 @@ export async function renderProject(job: RenderJob): Promise<RenderResult> {
       // Rendering stays fully offline: no license telemetry (Remotion free license, see LICENSES.md).
     });
     if (signal?.aborted) throw new AppError('cancelled', 'Render cancelled');
-    renameSync(partial, job.output);
+    await masterAudio(job, video, partial, work, cancelSignal);
+    if (signal?.aborted) throw new AppError('cancelled', 'Render cancelled');
+    finishSubtitledExport(partial, job.output, project);
     report('finishing', 1, total, total);
     return {
       output: job.output,
@@ -127,5 +143,6 @@ export async function renderProject(job: RenderJob): Promise<RenderResult> {
   } finally {
     signal?.removeEventListener('abort', onAbort);
     await server.close();
+    if (work) rmSync(work, { recursive: true, force: true });
   }
 }

@@ -1,0 +1,34 @@
+.vm-typography {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+}
+.vm-typography__controls,
+.vm-typography__gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(152px, 100%), 1fr));
+  gap: 10px;
+}
+.vm-typography__gallery {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.vm-typography__sample {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: #e8d9bf;
+}
+.vm-typography__thumb.vm-button {
+  display: grid;
+  width: 100%;
+  height: auto;
+  gap: 8px;
+  padding: 8px;
+  justify-items: center;
+  white-space: normal;
+}
+.vm-typography__thumb > :first-child {
+  background: #e8d9bf;
+}

@@ -1,17 +1,25 @@
+import { SFX_KINDS } from '@core/project/audio';
+import { FONT_ID } from '@core/textStyles';
+import { AppError } from '@core/errors';
+import { subtitleSchema } from '@core/project/subtitles';
+import { listTypography, readFont } from './typographyLibrary';
 import {
   appendFileSync,
+  copyFileSync,
+  readdirSync,
   existsSync,
   mkdirSync,
   readFileSync,
   renameSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, extname, join } from 'node:path';
 import { renderDemoMusic } from '@audio/wav';
 import { searchText } from '@logging/events';
 import { createDemoProject, DEMO_MUSIC_FILE, DEMO_SECONDS } from '@core/project/demo';
 import { formatSlug, VIDEO_FORMATS, type VideoFormat } from '@core/project/formats';
 import { migrateProject } from '@core/project/migrate';
+import type { AppSettings } from '@core/settings';
 import type { ExportRecord, Project } from '@core/project/schema';
 
 export const PROJECT_FILE = 'project.json';
@@ -46,6 +54,8 @@ export function prepareDemoProject(
   dataDir: string,
   format: VideoFormat,
   now: Date = new Date(),
+  paperSettings?: Pick<AppSettings, 'paper' | 'paperIntensity' | 'customPapers'> &
+    Partial<Pick<AppSettings, 'subtitlePreference' | 'loudness'>>,
 ): DemoProjectFolder {
   const base = createDemoProject(format, now);
   const day = now.toISOString().slice(0, 10);
@@ -62,10 +72,77 @@ export function prepareDemoProject(
   } else {
     project = base;
   }
+  if (paperSettings) {
+    const { paper, paperIntensity, customPapers } = paperSettings;
+    project.settings = {
+      ...project.settings,
+      paper,
+      paperIntensity,
+      customPapers,
+      loudness: paperSettings.loudness ?? project.settings.loudness,
+    };
+  }
+  const sampleTrack = base.timeline.tracks.find(({ id }) => id === 'track-subtitles');
+  if (
+    sampleTrack &&
+    !project.timeline.tracks.some(({ kind, id }) => kind === 'subtitles' || id === sampleTrack.id)
+  )
+    project.timeline.tracks.push(sampleTrack);
+  const preference = paperSettings?.subtitlePreference;
+  const sampleClip = project.timeline.tracks
+    .flatMap(({ clips }) => clips)
+    .find(({ id, track }) => id === 'demo-subtitles' && track === 'subtitles');
+  if (preference && sampleClip?.props.subtitles !== undefined) {
+    const existing = subtitleSchema.parse(sampleClip.props.subtitles);
+    if (FONT_ID.test(preference.font)) {
+      const font = listTypography(dataDir).fonts.find(({ id }) => id === preference.font);
+      if (!font) throw new AppError('fileNotFound', 'Subtitle font is missing from the library');
+      const file = `assets/${font.file}`;
+      const absolute = join(dir, file);
+      mkdirSync(dirname(absolute), { recursive: true });
+      if (!existsSync(absolute))
+        writeFileSync(absolute, Buffer.from(readFont(dataDir, font.id), 'base64'));
+      const assetId = `subtitle-font-${font.id}`;
+      if (!project.assets.some(({ id }) => id === assetId))
+        project.assets.push({
+          id: assetId,
+          type: 'font',
+          file,
+          name: font.name,
+          source: 'Local library',
+          license: '',
+        });
+      sampleClip.assetRef = assetId;
+    } else sampleClip.assetRef = null;
+    sampleClip.props.subtitles = { ...existing, ...preference };
+  }
   const music = join(dir, DEMO_MUSIC_FILE);
   if (!existsSync(music)) {
     mkdirSync(dirname(music), { recursive: true });
     writeFileSync(music, renderDemoMusic(DEMO_SECONDS));
+  }
+  for (const kind of SFX_KINDS) {
+    if (project.assets.some((asset) => asset.audio?.sfx === kind)) continue;
+    const group = join(dataDir, 'library', 'audio', 'sfx', kind);
+    if (!existsSync(group)) continue;
+    const sample = readdirSync(group, { withFileTypes: true })
+      .filter((file) => file.isFile() && /\.(wav|mp3|m4a|aac|ogg|flac)$/iu.test(file.name))
+      .map(({ name }) => name)
+      .sort()[0];
+    if (!sample) continue;
+    const id = `library-sfx-${kind}`;
+    if (project.assets.some((asset) => asset.id === id)) continue;
+    const file = `assets/${id}${extname(sample).toLowerCase()}`;
+    copyFileSync(join(group, sample), join(dir, file));
+    project.assets.push({
+      id,
+      type: 'audio',
+      name: sample,
+      file,
+      source: 'Local library',
+      license: '',
+      audio: { sfx: kind },
+    });
   }
   writeJson(projectFile, project);
   return { dir, projectFile, project };

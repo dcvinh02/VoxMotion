@@ -13,6 +13,7 @@ asar: true
 # FFmpeg and Remotion's compositor are executables: they must live outside the asar archive.
 asarUnpack:
   - '**/node_modules/@remotion/compositor-*/**'
+  - '**/node_modules/onnxruntime-node/**'
 extraResources:
   # Pre-built Remotion composition, served from disk while rendering. Remotion reads the
   # source maps (*.map) to explain errors, so they are kept.

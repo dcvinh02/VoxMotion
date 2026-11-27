@@ -1,3 +1,4 @@
+import { Slider } from '../../components/Slider';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -19,6 +20,11 @@ import { useRunTask, useTask } from '../../feedback/TaskContext';
 import { TaskProgress } from '../../feedback/TaskProgress';
 import { text, type TextRef } from '../../feedback/types';
 import type { Preferences } from '../usePreferences';
+import { SubtitleCard } from './SubtitleCard';
+import { TypographyCard } from './TypographyCard';
+import { SceneTemplateCard } from './SceneTemplateCard';
+import { MotionDemoCard } from './MotionDemoCard';
+import { PaperDemoCard } from './PaperDemoCard';
 import { RenderTestCard } from './RenderTestCard';
 import './SettingsPage.css';
 
@@ -173,6 +179,21 @@ export function SettingsPage({ api, preferences, platform }: SettingsPageProps) 
       </Card>
 
       <RenderTestCard api={api} />
+      <Card className="vm-settings__card">
+        <Slider
+          label={t('settingsPage.audioLoudness')}
+          value={preferences.loudness}
+          min={-24}
+          max={-10}
+          onChange={preferences.setLoudness}
+          formatValue={(value) => `${value} LUFS`}
+        />
+      </Card>
+      <PaperDemoCard preferences={preferences} />
+      <MotionDemoCard />
+      <SceneTemplateCard preferences={preferences} />
+      <TypographyCard api={api} />
+      <SubtitleCard api={api} preferences={preferences} />
 
       <Card className="vm-settings__card">
         <h2 className="vm-settings__title">{t('settingsPage.advanced.title')}</h2>

@@ -1,3 +1,4 @@
+import '@fontsource/jetbrains-mono/latin-500.css';
 import '@fontsource/be-vietnam-pro/600.css';
 import '@fontsource/be-vietnam-pro/800.css';
 import { continueRender, delayRender } from 'remotion';

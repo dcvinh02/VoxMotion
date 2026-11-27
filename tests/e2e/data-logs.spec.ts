@@ -19,6 +19,7 @@ const SPEC_LAYOUT = [
   'library/audio/ambience/',
   'library/audio/music/',
   'library/audio/sfx/',
+  'library/audio/voice/',
   'library/fonts/',
   'library/images/',
   'library/library.db',

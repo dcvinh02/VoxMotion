@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { utilityProcess, type UtilityProcess } from 'electron';
 import { AppError, classifyError, isErrorKind, type ErrorKind } from '@core/errors';
 import type { IpcResult } from '@core/dataLayout';
+import type { AppSettings } from '@core/settings';
 import type { VideoFormat } from '@core/project/formats';
 import type { Logger } from '@logging/logger';
 import {
@@ -55,7 +56,10 @@ export class RenderService {
     }, CANCEL_GRACE_MS);
   }
 
-  async renderDemo(format: VideoFormat): Promise<IpcResult<DemoRenderResult>> {
+  async renderDemo(
+    format: VideoFormat,
+    settings: AppSettings,
+  ): Promise<IpcResult<DemoRenderResult>> {
     if (this.current) return failure(new AppError('unknown', 'A render is already running'));
     const log = this.options.log.child({ category: 'render' });
     const started = Date.now();
@@ -70,7 +74,7 @@ export class RenderService {
           `Render runtime incomplete: ${runtime.missing.join(', ')}`,
         );
       }
-      folder = prepareDemoProject(this.options.dataDir(), format);
+      folder = prepareDemoProject(this.options.dataDir(), format, new Date(), settings);
       log.event({
         category: 'render',
         message: 'render started',

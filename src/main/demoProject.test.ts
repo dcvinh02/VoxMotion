@@ -1,3 +1,4 @@
+import { PAPER_MATERIALS } from '@core/paper';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -47,6 +48,17 @@ describe('demo project folder (SPEC 10)', () => {
       durationInFrames: 300,
     });
     expect(exportFileFor(second.dir, '4:5')).toBe(join(second.dir, 'exports', 'video-4x5.mp4'));
+  });
+
+  it('copies the current default and custom material into an existing demo project', () => {
+    const first = prepareDemoProject(data, '9:16', NOW);
+    recordExport(first, '9:16', NOW);
+    const custom = { ...PAPER_MATERIALS.aged, name: 'Giấy ố' };
+    const defaults = { paper: custom.name, customPapers: [custom], paperIntensity: 0 };
+    const second = prepareDemoProject(data, '1:1', NOW, defaults);
+    const saved = migrateProject(JSON.parse(readFileSync(second.projectFile, 'utf8')));
+    expect(saved.settings).toMatchObject(defaults);
+    expect(saved.exports).toHaveLength(1);
   });
 
   it('keeps a run log', () => {

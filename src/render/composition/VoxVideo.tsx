@@ -1,129 +1,401 @@
-import type { CSSProperties } from 'react';
+import {
+  projectSubtitleClips,
+  subtitleCueAt,
+  subtitleFrame,
+  type SubtitleCue,
+  type Subtitle,
+} from '../../core/project/subtitles';
+import { SubtitleView } from './SubtitleView';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import {
   AbsoluteFill,
-  Html5Audio,
+  Img,
   Sequence,
-  interpolate,
-  spring,
   useCurrentFrame,
+  useDelayRender,
   useVideoConfig,
 } from 'remotion';
-import { AUDIO_TRACKS, type Clip, type Project } from '../../core/project/schema';
+import { type Clip, type Project } from '../../core/project/schema';
+import {
+  clipMotion,
+  defaultBreathing,
+  entranceDelays,
+  evaluateMotion,
+  motionName,
+  MOTIONS,
+} from '../../core/motion';
+import { motionStyle, paperTransitionStyle } from './motionStyle';
 import { FONT_FAMILY } from './fonts';
+import { paperMaterial } from '../../core/paper';
+import { PaperLayer } from './PaperLayer';
+import { paperSeed } from './paperTexture';
+import {
+  sceneTemplateMediaRef,
+  sceneTemplateSchema,
+  type SceneTemplate,
+} from '../../core/project/sceneTemplates';
+import { StyledText, loadStyleFont } from './StyledText';
+import { FONT_ID, textStyleSchema, type TextStyle } from '../../core/textStyles';
+import { sceneSafeRect } from '../../core/project/sceneTemplates';
+import { SceneTemplateView } from './SceneTemplateView';
 import type { VoxVideoProps } from '../compositionProps';
 
 const INK = '#111111';
 const YELLOW = '#F5C518';
 
-/** Paper fibres made from SVG noise: no image files, same on every machine. */
-function PaperTexture({ seed }: { seed: number }) {
-  return (
-    <svg
-      width="100%"
-      height="100%"
-      style={{ position: 'absolute', inset: 0, mixBlendMode: 'multiply', opacity: 0.35 }}
-    >
-      <filter id={`paper-${seed}`}>
-        <feTurbulence type="fractalNoise" baseFrequency="0.8" numOctaves={3} seed={seed} />
-        <feColorMatrix
-          type="matrix"
-          values="0 0 0 0 0.45  0 0 0 0 0.38  0 0 0 0 0.25  0 0 0 0.55 0"
-        />
-      </filter>
-      <rect width="100%" height="100%" filter={`url(#paper-${seed})`} />
-    </svg>
-  );
-}
-
-function SceneBackground({ clip, index }: { clip: Clip; index: number }) {
-  const frame = useCurrentFrame();
-  const { width, height } = useVideoConfig();
-  const color = typeof clip.props.color === 'string' ? clip.props.color : '#F6EBD0';
-  // Paper wipe: a yellow sheet slides across at the start of every scene after the first.
-  const wipe = index === 0 ? 1 : interpolate(frame, [0, 12], [0, 1], { extrapolateRight: 'clamp' });
+function SceneBackground({ clip, settings }: { clip: Clip; settings: Project['settings'] }) {
+  const name = clip.props.paper ?? settings.paper;
+  const material = paperMaterial(name, settings.customPapers);
+  const color =
+    name === 'cream' && typeof clip.props.color === 'string' ? clip.props.color : material.color;
   return (
     <AbsoluteFill style={{ backgroundColor: color }}>
-      <PaperTexture seed={index + 1} />
+      <PaperLayer
+        seed={paperSeed(clip.id)}
+        material={{ ...material, color }}
+        intensity={settings.paperIntensity}
+        depth={0}
+        style={{ position: 'absolute', inset: '-3%' }}
+      />
       <AbsoluteFill
         style={{
           background:
             'radial-gradient(ellipse at 50% 40%, transparent 55%, rgba(60,40,10,0.22) 100%)',
         }}
       />
-      {index > 0 ? (
-        <div
-          style={{
-            position: 'absolute',
-            top: -height * 0.1,
-            bottom: -height * 0.1,
-            width: width * 1.3,
-            left: interpolate(wipe, [0, 1], [-width * 0.1, width * 1.2]),
-            background: YELLOW,
-            transform: 'rotate(-4deg)',
-            boxShadow: '0 0 40px rgba(0,0,0,0.25)',
-          }}
-        />
-      ) : null}
     </AbsoluteFill>
   );
 }
 
-/** Layered cut-paper shapes with soft drop shadows. */
-function PaperShape({ clip }: { clip: Clip }) {
+function SceneTransition({ clip, intensity }: { clip: Clip; intensity: number }) {
   const frame = useCurrentFrame();
-  const { fps, width, height } = useVideoConfig();
+  const { width, height } = useVideoConfig();
+  for (const effect of clip.effects) {
+    const name = motionName(effect.name);
+    if (!name || MOTIONS[name].group !== 'transition') continue;
+    const motion = evaluateMotion(name, frame, effect.params, {
+      duration: clip.duration,
+      keyframes: clip.keyframes,
+    });
+    if (motion.opacity === 0 || motion.scaleX === 0 || Math.abs(motion.x) >= 1.2) return null;
+    return (
+      <AbsoluteFill style={{ perspective: width * 1.7 }}>
+        <AbsoluteFill style={paperTransitionStyle(name, motion, width, height)}>
+          <PaperLayer
+            seed={paperSeed(clip.id)}
+            intensity={intensity}
+            depth={6}
+            material={{ ...paperMaterial('kraft'), color: YELLOW }}
+            style={{ position: 'absolute', inset: '-2%' }}
+          />
+        </AbsoluteFill>
+      </AbsoluteFill>
+    );
+  }
+  return null;
+}
+
+function sceneCamera(clip: Clip | undefined, frame: number, depth?: number) {
+  return clipMotion(
+    {
+      duration: clip?.duration ?? 1,
+      keyframes: clip?.keyframes ?? [],
+      effects: (clip?.effects ?? []).flatMap((effect) => {
+        const name = motionName(effect.name);
+        if (name === 'parallax')
+          return depth === undefined
+            ? []
+            : [
+                {
+                  ...effect,
+                  params: { depth: Math.min(1, Math.max(-1, (depth + 2) / 6)), ...effect.params },
+                },
+              ];
+        return depth === undefined && name && MOTIONS[name].group === 'camera' ? [effect] : [];
+      }),
+    },
+    frame - (clip?.start ?? 0),
+  );
+}
+
+/** Layered cut-paper shapes with soft drop shadows. */
+function PaperShape({
+  clip,
+  depth,
+  project,
+  base,
+  delay,
+}: {
+  clip: Clip;
+  depth: number;
+  project: Project;
+  base: string;
+  delay: number;
+}) {
+  const frame = useCurrentFrame();
+  const { width, height } = useVideoConfig();
   const unit = Math.min(width, height);
   const size = unit * 0.42 * clip.transform.scale;
-  const pop = spring({ frame, fps, config: { damping: 12, stiffness: 120 } });
-  const breathe = 1 + Math.sin((frame / fps) * Math.PI) * 0.02;
   const shape = String(clip.props.shape ?? 'sun');
+  const effects = [...clip.effects];
+  const groups = effects.flatMap(({ name }) => {
+    const known = motionName(name);
+    return known ? [MOTIONS[known].group] : [];
+  });
+  if (!groups.includes('enter')) effects.push({ name: 'popIn', params: {} });
+  const breathing = defaultBreathing(
+    clip.props.partType ?? (shape === 'bars' ? 'chart' : 'object'),
+  );
+  if (breathing && !groups.includes('breathing')) effects.push({ name: breathing, params: {} });
+  const motion = clipMotion({ ...clip, effects }, frame, delay);
+  const placement = motionStyle(motion, width, height);
   const style: CSSProperties = {
+    ...placement,
     position: 'absolute',
     left: clip.transform.x * width - size / 2,
     top: clip.transform.y * height - size / 2,
     width: size,
     height: size,
-    transform: `scale(${pop * breathe}) rotate(${clip.transform.rotation}deg)`,
-    opacity: clip.transform.opacity,
-    filter: 'drop-shadow(0 10px 8px rgba(40,25,5,0.3))',
+    transform: `${placement.transform} rotate(${clip.transform.rotation}deg)`,
+    opacity: motion.opacity * clip.transform.opacity,
   };
+  const asset = project.assets.find((candidate) => candidate.id === clip.assetRef);
+  const src =
+    asset && ['image', 'svg'].includes(asset.type) ? assetUrl(project, base, asset.id) : null;
+  const maskAsset = project.assets.find(
+    (candidate) =>
+      candidate.id === clip.props.maskAssetRef && ['image', 'svg'].includes(candidate.type),
+  );
+  const mask =
+    asset?.type === 'image' && clip.props.photoStyle !== 'pasted'
+      ? clip.props.photoStyle === 'cutout' && maskAsset
+        ? assetUrl(project, base, maskAsset.id)
+        : asset.paperMask
+          ? `data:image/png;base64,${asset.paperMask}`
+          : null
+      : null;
+  const mode = src && asset?.type === 'image' ? (mask ? 'cutout' : 'pasted') : 'silhouette';
   return (
-    <svg viewBox="0 0 200 200" style={style}>
-      {shape === 'sun' ? (
-        <g>
-          <circle cx="100" cy="100" r="78" fill="#E0A800" />
-          <circle cx="96" cy="96" r="78" fill={YELLOW} />
-          <circle cx="96" cy="96" r="54" fill="#FFD84D" />
-          <circle cx="96" cy="96" r="30" fill="#FFE68A" />
-        </g>
-      ) : shape === 'house' ? (
-        <g>
-          <rect x="40" y="92" width="124" height="88" rx="6" fill="#B9472B" />
-          <rect x="36" y="88" width="124" height="88" rx="6" fill="#E07A4F" />
-          <path d="M22 96 98 30l76 66z" fill="#8C2F1C" />
-          <rect x="84" y="122" width="28" height="54" rx="4" fill={INK} />
-          <rect x="50" y="106" width="24" height="22" rx="3" fill={YELLOW} />
-          <rect x="124" y="106" width="24" height="22" rx="3" fill={YELLOW} />
-        </g>
-      ) : (
-        <g>
-          <rect x="30" y="110" width="36" height="70" rx="4" fill={INK} />
-          <rect x="82" y="74" width="36" height="106" rx="4" fill={INK} />
-          <rect x="134" y="34" width="36" height="146" rx="4" fill={YELLOW} />
-          <rect x="22" y="178" width="156" height="8" rx="4" fill={INK} />
-        </g>
+    <PaperLayer
+      seed={paperSeed(clip.id)}
+      material={paperMaterial(
+        clip.props.paper ?? project.settings.paper,
+        project.settings.customPapers,
       )}
-    </svg>
+      intensity={project.settings.paperIntensity}
+      depth={depth + 1}
+      frame={frame}
+      mode={mode}
+      mask={mask ?? undefined}
+      progress={frame / Math.max(1, clip.duration - 1)}
+      style={style}
+    >
+      {src ? (
+        <>
+          {mask && <Img src={mask} style={{ display: 'none' }} />}
+          <Img
+            src={src}
+            style={{
+              width: '100%',
+              height: '100%',
+              objectFit: mode === 'pasted' ? 'cover' : 'contain',
+              display: 'block',
+            }}
+          />
+        </>
+      ) : (
+        <svg viewBox="0 0 200 200" style={{ width: '100%', height: '100%', display: 'block' }}>
+          {motion.value !== undefined ? (
+            <text
+              x="100"
+              y="120"
+              textAnchor="middle"
+              fill={INK}
+              fontFamily={FONT_FAMILY}
+              fontSize="39"
+              fontWeight="800"
+            >
+              {Math.round(motion.value)}
+            </text>
+          ) : shape === 'sun' ? (
+            <g>
+              <circle cx="100" cy="100" r="78" fill="#E0A800" />
+              <circle cx="96" cy="96" r="78" fill={YELLOW} />
+              <circle cx="96" cy="96" r="54" fill="#FFD84D" />
+              <circle cx="96" cy="96" r="30" fill="#FFE68A" />
+            </g>
+          ) : shape === 'house' ? (
+            <g>
+              <rect x="40" y="92" width="124" height="88" rx="6" fill="#B9472B" />
+              <rect x="36" y="88" width="124" height="88" rx="6" fill="#E07A4F" />
+              <path d="M22 96 98 30l76 66z" fill="#8C2F1C" />
+              <rect x="84" y="122" width="28" height="54" rx="4" fill={INK} />
+              <rect x="50" y="106" width="24" height="22" rx="3" fill={YELLOW} />
+              <rect x="124" y="106" width="24" height="22" rx="3" fill={YELLOW} />
+            </g>
+          ) : (
+            <g>
+              <g transform={`translate(0 180) scale(1 ${motion.chart}) translate(0 -180)`}>
+                <rect x="30" y="110" width="36" height="70" rx="4" fill={INK} />
+                <rect x="82" y="74" width="36" height="106" rx="4" fill={INK} />
+                <rect x="134" y="34" width="36" height="146" rx="4" fill={YELLOW} />
+              </g>
+              <rect x="22" y="178" width="156" height="8" rx="4" fill={INK} />
+            </g>
+          )}
+        </svg>
+      )}
+    </PaperLayer>
+  );
+}
+
+function useProjectFont(font: string, fontUrl?: string) {
+  const { delayRender, continueRender, cancelRender } = useDelayRender();
+  const [family, setFamily] = useState<string>();
+  useEffect(() => {
+    if (!fontUrl) return;
+    let alive = true;
+    const handle = delayRender('Loading imported font');
+    void loadStyleFont(font, fontUrl).then(
+      (value) => {
+        if (alive) {
+          setFamily(value);
+          continueRender(handle);
+        }
+      },
+      (error: unknown) => {
+        if (alive) cancelRender(error instanceof Error ? error : new Error(String(error)));
+      },
+    );
+    return () => {
+      alive = false;
+      continueRender(handle);
+    };
+  }, [fontUrl, font, delayRender, continueRender, cancelRender]);
+  return family;
+}
+
+function ActiveSubtitle({
+  cue,
+  subtitle,
+  frame,
+  project,
+  fontUrl,
+}: {
+  cue: SubtitleCue;
+  subtitle: Subtitle;
+  frame: number;
+  project: Project;
+  fontUrl?: string;
+}) {
+  const family = useProjectFont(subtitle.font, fontUrl);
+  return (
+    <SubtitleView
+      cue={cue}
+      subtitle={subtitle}
+      frame={frame}
+      format={project.settings.format}
+      fps={project.timeline.fps}
+      family={family}
+    />
+  );
+}
+
+function StyledTitle({
+  clip,
+  style,
+  project,
+  fontUrl,
+  contentBottom,
+}: {
+  clip: Clip;
+  style: TextStyle;
+  project: Project;
+  fontUrl?: string;
+  contentBottom?: number;
+}) {
+  const frame = useCurrentFrame();
+  const { width, height } = useVideoConfig();
+  const family = useProjectFont(style.font, fontUrl);
+  const effects = clip.effects.filter(({ name }) => {
+    const known = motionName(name);
+    return !known || (MOTIONS[known].group !== 'enter' && MOTIONS[known].group !== 'exit');
+  });
+  const motion = clipMotion(
+    {
+      ...clip,
+      effects: [...effects, { name: style.enter, params: {} }, { name: style.exit, params: {} }],
+    },
+    frame,
+  );
+  const safe = sceneSafeRect(project.settings.format, 'auto');
+  if (contentBottom !== undefined) safe.h = Math.min(safe.h, contentBottom - safe.y);
+  const titleHeight = Math.min(safe.h * 0.34, Math.min(width, height) * 0.3);
+  const top = Math.max(
+    safe.y,
+    Math.min(safe.y + safe.h - titleHeight, clip.transform.y * height - titleHeight / 2),
+  );
+  const title =
+    motion.value === undefined ? String(clip.props.text ?? '') : String(Math.round(motion.value));
+  const subtitle = String(clip.props.subtitle ?? '');
+  return (
+    <div
+      style={{
+        position: 'absolute',
+        left: safe.x,
+        top: safe.y,
+        width: safe.w,
+        height: safe.h,
+        overflow: 'hidden',
+      }}
+    >
+      <div
+        style={{
+          position: 'absolute',
+          top: top - safe.y,
+          ...motionStyle(motion, width, height),
+          opacity: motion.opacity * clip.transform.opacity,
+        }}
+      >
+        <StyledText
+          text={title}
+          style={style}
+          width={safe.w}
+          height={titleHeight * (subtitle ? 0.72 : 1)}
+          family={family}
+        />
+        {subtitle && (
+          <StyledText
+            text={subtitle}
+            style={style}
+            width={safe.w}
+            height={titleHeight * 0.28}
+            family={family}
+          />
+        )}
+      </div>
+    </div>
   );
 }
 
 /** Title on a slightly rotated paper label, with a subtitle strip. */
-function PaperTitle({ clip }: { clip: Clip }) {
+function PaperTitle({ clip, contentBottom }: { clip: Clip; contentBottom?: number }) {
   const frame = useCurrentFrame();
-  const { fps, width, height } = useVideoConfig();
+  const { width, height } = useVideoConfig();
   const unit = Math.min(width, height);
-  const enter = spring({ frame, fps, config: { damping: 14 } });
-  const text = String(clip.props.text ?? '');
+  const hasEntrance = clip.effects.some(({ name }) => {
+    const known = motionName(name);
+    return known && MOTIONS[known].group === 'enter';
+  });
+  const motion = clipMotion(
+    {
+      ...clip,
+      effects: hasEntrance ? clip.effects : [{ name: 'fadeIn', params: {} }, ...clip.effects],
+    },
+    frame,
+  );
+  const text =
+    motion.value === undefined ? String(clip.props.text ?? '') : Math.round(motion.value);
   const subtitle = String(clip.props.subtitle ?? '');
   return (
     <div
@@ -131,14 +403,17 @@ function PaperTitle({ clip }: { clip: Clip }) {
         position: 'absolute',
         left: 0,
         right: 0,
-        top: clip.transform.y * height - unit * 0.09,
+        top: Math.min(
+          clip.transform.y * height - unit * 0.09,
+          (contentBottom ?? Infinity) - unit * 0.25,
+        ),
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
         gap: unit * 0.02,
         fontFamily: FONT_FAMILY,
-        transform: `translateY(${(1 - enter) * unit * 0.08}px)`,
-        opacity: enter,
+        ...motionStyle(motion, width, height),
+        opacity: motion.opacity * clip.transform.opacity,
       }}
     >
       <div
@@ -178,75 +453,207 @@ function assetUrl(project: Project, base: string, ref: string | null): string | 
   return asset ? `${base}${asset.file.split('/').map(encodeURIComponent).join('/')}` : null;
 }
 
+function TemplateScene({
+  scene,
+  clip,
+  project,
+  assetBaseUrl,
+  contentBottom,
+}: {
+  scene: SceneTemplate;
+  clip: Clip;
+  project: Project;
+  assetBaseUrl: string;
+  contentBottom?: number;
+}) {
+  const [mapAspect, setMapAspect] = useState(scene.mapAspect);
+  const reference = sceneTemplateMediaRef(scene, clip.assetRef);
+  const asset = project.assets.find(
+    (candidate) =>
+      candidate.id === reference && (candidate.type === 'image' || candidate.type === 'svg'),
+  );
+  const src = asset ? assetUrl(project, assetBaseUrl, asset.id) : null;
+  return (
+    <SceneTemplateView
+      scene={scene.id === 'map' ? { ...scene, mapAspect } : scene}
+      format={project.settings.format}
+      locale={project.meta.language}
+      contentBottom={contentBottom}
+      paperIntensity={project.settings.paperIntensity}
+      image={
+        src ? (
+          <Img
+            src={src}
+            alt={asset?.name || scene.title}
+            style={{
+              width: '100%',
+              height: '100%',
+              display: 'block',
+              objectFit: scene.id === 'map' ? 'contain' : 'cover',
+            }}
+            onLoad={
+              scene.id === 'map'
+                ? (event) => {
+                    const { naturalWidth, naturalHeight } = event.currentTarget;
+                    if (naturalWidth && naturalHeight) setMapAspect(naturalWidth / naturalHeight);
+                  }
+                : undefined
+            }
+          />
+        ) : undefined
+      }
+    />
+  );
+}
+
 export function VoxVideo({ project, assetBaseUrl }: VoxVideoProps) {
   const tracks = project.timeline.tracks;
+  const frame = useCurrentFrame();
+  const { width, height, fps } = useVideoConfig();
   const byKind = (kind: string) => tracks.filter((t) => t.kind === kind && !t.muted);
+  const scenes = byKind('scenes')
+    .flatMap((track) => track.clips.filter((clip) => !clip.hidden))
+    .sort((a, b) => a.start - b.start);
+  const activeScene = scenes.findLast(
+    (clip) => clip.start <= frame && frame < clip.start + clip.duration,
+  );
+  const rawTemplate = activeScene?.props.template;
+  const activeTemplate = useMemo(
+    () => (rawTemplate === undefined ? undefined : sceneTemplateSchema.safeParse(rawTemplate).data),
+    [rawTemplate],
+  );
+  const visuals = [...byKind('visual')]
+    .sort((a, b) => a.depth - b.depth)
+    .flatMap((track) =>
+      track.clips.filter((clip) => !clip.hidden).map((clip) => ({ clip, depth: track.depth })),
+    );
+  const delays = entranceDelays(
+    visuals.map(({ clip, depth }) => ({ ...clip, depth })),
+    fps,
+  );
+  const timedSubtitles = useMemo(() => projectSubtitleClips(project), [project]);
+  const safe = sceneSafeRect(project.settings.format, 'auto');
+  const captionTop = safe.y + safe.h - Math.min(width, height) * 0.2;
+  const contentBottom = (target: Clip) =>
+    timedSubtitles.some(({ clip, cues }) =>
+      cues.some(
+        ({ startMs, endMs }) =>
+          clip.start + subtitleFrame(startMs, fps) < target.start + target.duration &&
+          clip.start + subtitleFrame(endMs, fps) > target.start,
+      ),
+    )
+      ? captionTop
+      : undefined;
+  const activeSubtitle = timedSubtitles.flatMap(({ clip, subtitle, cues }) => {
+    const local = frame - clip.start;
+    if (local < 0 || local >= clip.duration) return [];
+    const cue = subtitleCueAt(cues, local, fps);
+    return cue ? [{ clip, subtitle, cue, local }] : [];
+  })[0];
+  const camera = sceneCamera(activeScene, frame);
+  const background = sceneCamera(activeScene, frame, -1);
+  background.scale = 1 + 2 * Math.abs(background.x);
   return (
-    <AbsoluteFill style={{ backgroundColor: '#F6EBD0' }}>
-      {byKind('scenes').flatMap((track) =>
-        track.clips
-          .filter((c) => !c.hidden)
-          .map((clip, index) => (
+    <AbsoluteFill style={{ backgroundColor: '#F6EBD0', overflow: 'hidden' }}>
+      {!activeTemplate && (
+        <AbsoluteFill style={motionStyle(camera, width, height)}>
+          {scenes.map((clip) => (
             <Sequence
               key={clip.id}
               from={clip.start}
               durationInFrames={clip.duration}
               layout="none"
             >
-              <SceneBackground clip={clip} index={index} />
+              <AbsoluteFill style={motionStyle(background, width, height)}>
+                <SceneBackground clip={clip} settings={project.settings} />
+              </AbsoluteFill>
             </Sequence>
-          )),
-      )}
-      {[...byKind('visual')]
-        .sort((a, b) => a.depth - b.depth)
-        .flatMap((track) =>
-          track.clips
-            .filter((c) => !c.hidden)
-            .map((clip) => (
-              <Sequence
-                key={clip.id}
-                from={clip.start}
-                durationInFrames={clip.duration}
-                layout="none"
-              >
-                <PaperShape clip={clip} />
-              </Sequence>
-            )),
-        )}
-      {byKind('text').flatMap((track) =>
-        track.clips
-          .filter((c) => !c.hidden)
-          .map((clip) => (
+          ))}
+          {visuals.map(({ clip, depth }) => (
             <Sequence
               key={clip.id}
               from={clip.start}
               durationInFrames={clip.duration}
               layout="none"
             >
-              <PaperTitle clip={clip} />
-            </Sequence>
-          )),
-      )}
-      {tracks
-        .filter((t) => AUDIO_TRACKS.includes(t.kind) && !t.muted)
-        .flatMap((track) =>
-          track.clips.map((clip) => {
-            const src = assetUrl(project, assetBaseUrl, clip.assetRef);
-            if (!src) return null;
-            const volume =
-              (typeof clip.props.volume === 'number' ? clip.props.volume : 1) * track.volume;
-            return (
-              <Sequence
-                key={clip.id}
-                from={clip.start}
-                durationInFrames={clip.duration}
-                layout="none"
+              <AbsoluteFill
+                style={motionStyle(sceneCamera(activeScene, frame, depth), width, height)}
               >
-                <Html5Audio src={src} volume={volume} />
-              </Sequence>
-            );
-          }),
-        )}
+                <PaperShape
+                  clip={clip}
+                  depth={depth}
+                  delay={delays.get(clip.id) ?? 0}
+                  project={project}
+                  base={assetBaseUrl}
+                />
+              </AbsoluteFill>
+            </Sequence>
+          ))}
+          {byKind('text').flatMap((track) =>
+            track.clips
+              .filter((clip) => !clip.hidden)
+              .map((clip) => (
+                <Sequence
+                  key={clip.id}
+                  from={clip.start}
+                  durationInFrames={clip.duration}
+                  layout="none"
+                >
+                  {(() => {
+                    const style = textStyleSchema.safeParse(clip.props.textStyle).data;
+                    const fontAsset = project.assets.find(
+                      (asset) => asset.id === clip.assetRef && asset.type === 'font',
+                    );
+                    return style ? (
+                      <StyledTitle
+                        clip={clip}
+                        style={style}
+                        project={project}
+                        contentBottom={contentBottom(clip)}
+                        fontUrl={
+                          fontAsset
+                            ? (assetUrl(project, assetBaseUrl, fontAsset.id) ?? undefined)
+                            : undefined
+                        }
+                      />
+                    ) : (
+                      <PaperTitle clip={clip} contentBottom={contentBottom(clip)} />
+                    );
+                  })()}
+                </Sequence>
+              )),
+          )}
+        </AbsoluteFill>
+      )}
+      {activeScene && activeTemplate && (
+        <TemplateScene
+          key={activeScene.id}
+          scene={activeTemplate}
+          clip={activeScene}
+          project={project}
+          assetBaseUrl={assetBaseUrl}
+          contentBottom={contentBottom(activeScene)}
+        />
+      )}
+      {scenes.slice(1).map((clip) => (
+        <Sequence key={clip.id} from={clip.start} durationInFrames={clip.duration} layout="none">
+          <SceneTransition clip={clip} intensity={project.settings.paperIntensity} />
+        </Sequence>
+      ))}
+      {activeSubtitle && (
+        <ActiveSubtitle
+          key={activeSubtitle.clip.id}
+          project={project}
+          cue={activeSubtitle.cue}
+          subtitle={activeSubtitle.subtitle}
+          frame={activeSubtitle.local}
+          fontUrl={
+            FONT_ID.test(activeSubtitle.subtitle.font)
+              ? (assetUrl(project, assetBaseUrl, activeSubtitle.clip.assetRef) ?? undefined)
+              : undefined
+          }
+        />
+      )}
     </AbsoluteFill>
   );
 }

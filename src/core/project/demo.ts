@@ -1,3 +1,5 @@
+import { DEFAULT_SUBTITLE, SAMPLE_SUBTITLE_WORDS } from './subtitles';
+import { TEXT_STYLES } from '../textStyles';
 import { DEFAULT_FPS, type VideoFormat } from './formats';
 import { PROJECT_SCHEMA_VERSION, type ProjectInput } from './schema';
 import { parseProject } from './migrate';
@@ -51,8 +53,31 @@ export function createDemoProject(format: VideoFormat, now: Date = new Date(), i
             track: 'scenes',
             start: at(i),
             duration: length(i),
-            props: { color: s.color },
-            effects: [{ name: 'paperWipe', params: {} }],
+            props: {
+              color: s.color,
+              ...(i === 0
+                ? {
+                    template: {
+                      id: 'hook',
+                      title: s.title,
+                      subtitle: s.subtitle,
+                      value: 'Bạn kể chuyện. Giấy chuyển động.',
+                    },
+                  }
+                : {}),
+            },
+            effects:
+              i === 0
+                ? []
+                : i === 1
+                  ? [
+                      { name: 'paperTear', params: {} },
+                      { name: 'cameraZoom', params: { frames: 90, amount: 0.08 } },
+                    ]
+                  : [
+                      { name: 'pageTurn', params: {} },
+                      { name: 'parallax', params: { frames: 90, distance: 0.09 } },
+                    ],
           })),
         },
         {
@@ -67,7 +92,7 @@ export function createDemoProject(format: VideoFormat, now: Date = new Date(), i
             transform: { x: 0.5, y: 0.42, scale: 1, rotation: 0, opacity: 1 },
             effects: [
               { name: 'popIn', params: {} },
-              { name: 'breathe', params: {} },
+              ...(s.shape === 'bars' ? [{ name: 'chartGrow', params: {} }] : []),
             ],
           })),
         },
@@ -79,9 +104,26 @@ export function createDemoProject(format: VideoFormat, now: Date = new Date(), i
             track: 'text',
             start: at(i) + 8,
             duration: length(i) - 8,
-            props: { text: s.title, subtitle: s.subtitle },
+            props: {
+              text: s.title,
+              subtitle: s.subtitle,
+              ...(i === 1 ? { textStyle: TEXT_STYLES[3] } : {}),
+            },
             transform: { x: 0.5, y: 0.78, scale: 1, rotation: 0, opacity: 1 },
           })),
+        },
+        {
+          id: 'track-subtitles',
+          kind: 'subtitles',
+          clips: [
+            {
+              id: 'demo-subtitles',
+              track: 'subtitles',
+              start: 0,
+              duration: total,
+              props: { subtitles: { ...DEFAULT_SUBTITLE, words: SAMPLE_SUBTITLE_WORDS } },
+            },
+          ],
         },
         {
           id: 'track-music',

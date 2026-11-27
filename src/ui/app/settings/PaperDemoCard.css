@@ -1,0 +1,55 @@
+.vm-paper-demo {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.vm-paper-demo--photos {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.vm-paper-demo li {
+  display: grid;
+  gap: 8px;
+  text-align: center;
+}
+
+.vm-paper-demo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.vm-paper-demo__swatch {
+  display: grid;
+  width: 100%;
+  height: auto;
+  justify-items: stretch;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 8px;
+  white-space: normal;
+}
+
+.vm-paper-demo__swatch .vm-button__label {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+}
+
+.vm-paper-demo__swatch[aria-pressed='true'] {
+  border-color: var(--vm-color-accent);
+}
+
+.vm-paper-demo__custom > * {
+  margin-block-end: 12px;
+}
+
+.vm-paper-demo__custom select {
+  margin-inline-start: 8px;
+  color: inherit;
+  background: var(--vm-color-surface-sunken);
+}

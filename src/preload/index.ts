@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
+import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron';
 import { IPC } from '@core/ipc';
 import type { VoxMotionApi } from './api';
 
@@ -9,6 +9,32 @@ function subscribe<T>(channel: string, listener: (payload: T) => void): () => vo
 }
 
 const api: VoxMotionApi = {
+  importRun: (id, request, options) => ipcRenderer.invoke(IPC.importRun, id, request, options),
+  importDrop: (id, files, options) =>
+    ipcRenderer.invoke(
+      IPC.importDrop,
+      id,
+      files.map((file) => webUtils.getPathForFile(file)).filter(Boolean),
+      options,
+    ),
+  importCancel: (id) => ipcRenderer.invoke(IPC.importCancel, id),
+  onImportProgress: (callback) => subscribe(IPC.importProgress, callback),
+  importList: () => ipcRenderer.invoke(IPC.importList),
+  importPreview: (id, audio) => ipcRenderer.invoke(IPC.importPreview, id, audio),
+  libraryOverview: () => ipcRenderer.invoke(IPC.libraryOverview),
+  libraryChange: (change) => ipcRenderer.invoke(IPC.libraryChange, change),
+  libraryProjects: (id) => ipcRenderer.invoke(IPC.libraryProjects, id),
+  libraryCategories: () => ipcRenderer.invoke(IPC.libraryCategories),
+  librarySearch: (query) => ipcRenderer.invoke(IPC.librarySearch, query),
+  libraryEditCategory: (input) => ipcRenderer.invoke(IPC.libraryEditCategory, input),
+  libraryIndex: () => ipcRenderer.invoke(IPC.libraryIndex),
+  libraryThumbnail: (id) => ipcRenderer.invoke(IPC.libraryThumbnail, id),
+  libraryPreview: (id) => ipcRenderer.invoke(IPC.libraryPreview, id),
+  libraryReview: (id, review) => ipcRenderer.invoke(IPC.libraryReview, id, review),
+  libraryModel: () => ipcRenderer.invoke(IPC.libraryModel),
+  libraryDownloadModel: () => ipcRenderer.invoke(IPC.libraryDownloadModel),
+  librarySummary: (limit) => ipcRenderer.invoke(IPC.librarySummary, limit),
+  libraryCandidates: (query) => ipcRenderer.invoke(IPC.libraryCandidates, query),
   getBootstrap: () => ipcRenderer.invoke(IPC.getBootstrap),
   updateSettings: (patch) => ipcRenderer.invoke(IPC.updateSettings, patch),
   copyText: (text) => ipcRenderer.invoke(IPC.copyText, text),
@@ -27,6 +53,10 @@ const api: VoxMotionApi = {
   exportLogs: (query, format, labels) => ipcRenderer.invoke(IPC.logExport, query, format, labels),
   clearLogs: (before) => ipcRenderer.invoke(IPC.logClear, before),
   onLogsChanged: (listener) => subscribe(IPC.logChanged, () => listener()),
+  typographyList: () => ipcRenderer.invoke(IPC.typographyList),
+  typographyImport: (folder, title) => ipcRenderer.invoke(IPC.typographyImport, folder, title),
+  typographyFont: (id) => ipcRenderer.invoke(IPC.typographyFont, id),
+  typographySave: (id, style) => ipcRenderer.invoke(IPC.typographySave, id, style),
   renderDemo: (format) => ipcRenderer.invoke(IPC.renderDemo, format),
   cancelRender: () => ipcRenderer.invoke(IPC.cancelRender),
   onRenderProgress: (listener) => subscribe(IPC.renderProgress, listener),
