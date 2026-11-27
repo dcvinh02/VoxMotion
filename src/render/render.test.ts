@@ -58,8 +58,7 @@ describe('render preparation', () => {
   });
 
   it('writes to a hidden temporary file next to the output', () => {
-    expect(partialPathFor('/p/exports/video-16x9.mp4')).toBe(
-      '/p/exports/.video-16x9.rendering.mp4',
-    );
+    const output = join('p', 'exports', 'video-16x9.mp4');
+    expect(partialPathFor(output)).toBe(join('p', 'exports', '.video-16x9.rendering.mp4'));
   });
 });

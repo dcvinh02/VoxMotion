@@ -1,6 +1,6 @@
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { LOG_CATEGORIES, LOG_LEVELS } from './events';
 import { FAKE_KEYS } from './__fixtures__/fakeKeys';
@@ -175,7 +175,7 @@ describe('RotatingFile', () => {
     } as const;
     for (let i = 0; i < 20; i++) file.write(event);
     const files = file.files();
-    expect(files.map((f) => f.split('/').pop())).toEqual(['rot.log', 'rot.1.log', 'rot.2.log']);
+    expect(files.map((f) => basename(f))).toEqual(['rot.log', 'rot.1.log', 'rot.2.log']);
     for (const f of files) expect(statSync(f).size).toBeLessThanOrEqual(300);
     file.clearRotated();
     expect(file.files()).toHaveLength(1);
