@@ -8,6 +8,7 @@ export const NAV_ROUTES = [
   { id: 'library', icon: 'library', group: 'create' },
   { id: 'brand', icon: 'brand', group: 'publish' },
   { id: 'posts', icon: 'posts', group: 'publish' },
+  { id: 'costs', icon: 'list', group: 'system' },
   { id: 'settings', icon: 'settings', group: 'system' },
 ] as const satisfies readonly {
   id: string;
@@ -18,7 +19,7 @@ export const NAV_ROUTES = [
 export type MainRouteId = (typeof NAV_ROUTES)[number]['id'];
 export type NavRoute = (typeof NAV_ROUTES)[number];
 /** Sections that still show a placeholder page. */
-export type PlaceholderRouteId = Exclude<MainRouteId, 'home' | 'settings'>;
+export type PlaceholderRouteId = Exclude<MainRouteId, 'home' | 'settings' | 'costs'>;
 
 export const DEFAULT_ROUTE: MainRouteId = 'home';
 

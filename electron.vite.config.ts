@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import type { Plugin } from 'vite';
 import { defineConfig } from 'electron-vite';
 import react from '@vitejs/plugin-react';
 
@@ -15,8 +16,30 @@ const pkg = JSON.parse(readFileSync(resolve(__dirname, 'package.json'), 'utf8'))
   version: string;
 };
 
+function releaseGuard(): Plugin {
+  let enabled = false;
+  return {
+    name: 'voxmotion-release-guard',
+    configResolved(config) {
+      enabled = config.isProduction;
+    },
+    generateBundle(_options, bundle) {
+      if (!enabled) return;
+      for (const entry of Object.values(bundle)) {
+        if (entry.type !== 'chunk') continue;
+        for (const id of Object.keys(entry.modules)) {
+          if (/[/\\](?:dev|__fixtures__|__tests__)[/\\]/.test(id)) {
+            this.error('Release imports development-only module: ' + id);
+          }
+        }
+      }
+    },
+  };
+}
+
 export default defineConfig({
   main: {
+    plugins: [releaseGuard()],
     resolve: { alias },
     // The app version comes from package.json, whatever way the app is started.
     define: { __VOXMOTION_VERSION__: JSON.stringify(pkg.version) },
@@ -32,11 +55,12 @@ export default defineConfig({
     },
   },
   preload: {
+    plugins: [releaseGuard()],
     resolve: { alias },
   },
   renderer: {
     root: resolve(__dirname, 'src/renderer'),
     resolve: { alias },
-    plugins: [react()],
+    plugins: [react(), releaseGuard()],
   },
 });

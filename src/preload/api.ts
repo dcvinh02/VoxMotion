@@ -1,3 +1,4 @@
+import type { AiApi } from '../core/ai';
 import type {
   ImportItem,
   ImportProgress,
@@ -42,6 +43,12 @@ export type LogExportFormat = 'jsonl' | 'txt';
 
 /** The only bridge between the interface and the main process. */
 export interface VoxMotionApi {
+  aiState: AiApi['state'];
+  aiSave: AiApi['save'];
+  aiRoute: AiApi['route'];
+  aiBudget: AiApi['budget'];
+  aiList: AiApi['list'];
+  aiCheck: AiApi['check'];
   importRun(
     id: string,
     request: ImportRequest,

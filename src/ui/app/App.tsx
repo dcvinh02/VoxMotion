@@ -11,6 +11,7 @@ import { TaskCenter } from '../feedback/TaskCenter';
 import { ThemeProvider } from '../theme/ThemeContext';
 import { HomePage } from './home/HomePage';
 import { LogsPage } from './logs/LogsPage';
+import { AiSettings } from './settings/AiSettings';
 import { SettingsPage } from './settings/SettingsPage';
 import { isLogShortcut, shortcutEvent, useActivityLog } from './useActivityLog';
 import { PlaceholderPage } from './PlaceholderPage';
@@ -92,6 +93,7 @@ function AppWithPreferences({ api, bootstrap, i18n, devPages }: Required<AppProp
         devPages={devPages}
         preferences={preferences}
         appVersion={bootstrap.appVersion}
+        mockMode={bootstrap.mockMode}
         onErrorAction={onErrorAction}
       />
     </ThemeProvider>
@@ -106,10 +108,20 @@ interface ShellProps {
   devPages: readonly DevPage[];
   preferences: Preferences;
   appVersion: string;
+  mockMode?: boolean;
   onErrorAction: (id: ErrorActionId) => void;
 }
 
-function Shell({ api, platform, devPages, preferences, appVersion, onErrorAction }: ShellProps) {
+function Shell({
+  api,
+  platform,
+  devPages,
+  preferences,
+  appVersion,
+  mockMode,
+  onErrorAction,
+}: ShellProps) {
+  const { t } = useTranslation();
   const { showLogTab, setShowLogTab } = preferences;
   const ids: string[] = [
     ...MAIN_IDS,
@@ -149,6 +161,8 @@ function Shell({ api, platform, devPages, preferences, appVersion, onErrorAction
     page = <HomePage appVersion={appVersion} />;
   } else if (route === 'library') {
     page = <LibraryPage api={api} />;
+  } else if (route === 'costs') {
+    page = <AiSettings api={api} costs />;
   } else if (route === 'settings') {
     page = <SettingsPage api={api} preferences={preferences} platform={platform} />;
   } else if (route === LOGS_ROUTE.id) {
@@ -168,6 +182,11 @@ function Shell({ api, platform, devPages, preferences, appVersion, onErrorAction
       />
       <div className="vm-workspace">
         <div className="vm-titlebar vm-drag" aria-hidden="true" />
+        {mockMode && (
+          <div className="vm-mock-banner" role="status">
+            {t('ai.mock')}
+          </div>
+        )}
         <main className="vm-main" key={route}>
           {page}
         </main>

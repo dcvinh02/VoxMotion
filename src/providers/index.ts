@@ -1,8 +1,448 @@
-/**
- * Shared AI provider layer (LLM, TTS, image) with one adapter per vendor.
- * Placeholder created in batch B0.1; real code arrives in later batches.
- */
-export const moduleInfo = {
-  name: 'providers',
-  ready: false,
-} as const;
+export const moduleInfo = { name: 'providers', ready: true } as const;
+
+import type { AiError, CatalogItem, ProviderConfig } from '../core/ai';
+
+export type LLMRequest = {
+  model: string;
+  prompt: string;
+  maxTokens: number;
+  schema?: Record<string, unknown>;
+  media?: { mime: string; base64: string };
+};
+export type Usage = { input?: number; output?: number; chars?: number };
+export interface LLMProvider {
+  listModels(): Promise<CatalogItem[]>;
+  generate(input: LLMRequest): Promise<{ text: string; usage: Usage }>;
+}
+export type SpeechRequest = { model: string; voice: string; language: string; text: string };
+export type Speech = {
+  audio: Buffer;
+  format: 'wav' | 'mp3';
+  words?: { text: string; startMs: number; endMs: number }[];
+  usage: Usage;
+};
+export interface TTSProvider {
+  listVoices(): Promise<CatalogItem[]>;
+  synthesize(input: SpeechRequest): Promise<Speech>;
+}
+export class ProviderError extends Error {
+  constructor(readonly code: AiError) {
+    super(code);
+  }
+}
+type Row = Record<string, unknown>;
+const row = (x: unknown): Row => (x && typeof x === 'object' ? (x as Row) : {});
+const str = (x: unknown) => (typeof x === 'string' ? x : undefined);
+const num = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) && x >= 0 ? x : undefined);
+const bool = (x: unknown) => (typeof x === 'boolean' ? x : undefined);
+const records = (x: unknown): Row[] => (Array.isArray(x) ? x.map(row) : []);
+const strings = (x: unknown): string[] =>
+  Array.isArray(x) ? x.filter((v): v is string => typeof v === 'string') : [];
+const required = (x: unknown) => {
+  if (typeof x !== 'string' || !x) throw new ProviderError('response');
+  return x;
+};
+const dataUrl = (media: NonNullable<LLMRequest['media']>) =>
+  `data:${media.mime};base64,${media.base64}`;
+const urls = {
+  claude: 'https://api.anthropic.com/v1',
+  openai: 'https://api.openai.com/v1',
+  gemini: 'https://generativelanguage.googleapis.com/v1beta',
+  elevenlabs: 'https://api.elevenlabs.io',
+  google: 'https://texttospeech.googleapis.com/v1',
+};
+
+export function providerEndpoint(config: ProviderConfig) {
+  if (config.vendor !== 'compatible' && config.vendor !== 'local') return urls[config.vendor];
+  let url: URL;
+  try {
+    url = new URL(config.endpoint ?? '');
+  } catch {
+    throw new ProviderError('invalid');
+  }
+  const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  if (
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash ||
+    (url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback)) ||
+    (config.vendor === 'local' && !loopback)
+  )
+    throw new ProviderError('invalid');
+  return url.href.replace(/\/+$/, '');
+}
+
+export function createProvider(config: ProviderConfig, key?: string, fetcher = fetch) {
+  const { vendor } = config;
+  const base = providerEndpoint(config);
+  const headers: Record<string, string> = {};
+  async function request(path: string, body?: Row): Promise<Response> {
+    if (!key && vendor !== 'local' && vendor !== 'compatible')
+      throw new ProviderError('missingKey');
+    if (key) {
+      const header =
+        vendor === 'gemini'
+          ? 'x-goog-api-key'
+          : vendor === 'elevenlabs'
+            ? 'xi-api-key'
+            : 'authorization';
+      headers[header] = header === 'authorization' ? `Bearer ${key}` : key;
+    }
+    if (vendor === 'claude') headers['anthropic-version'] = '2026-10-21';
+    let response: Response;
+    try {
+      response = await fetcher(base + path, {
+        headers: body ? { ...headers, 'content-type': 'application/json' } : headers,
+        method: body ? 'POST' : 'GET',
+        body: body ? JSON.stringify(body) : undefined,
+        redirect: 'error',
+        signal: AbortSignal.timeout(30_000),
+      });
+    } catch {
+      throw new ProviderError('network');
+    }
+    if (response.ok) return response;
+    const status = response.status;
+    const error = await response.json().catch(() => ({}));
+    const code = row(row(error).error);
+    const detail = row(row(error).detail);
+    const codes = [
+      code.code,
+      code.type,
+      code.status,
+      detail.status,
+      ...records(code.details).map((value) => value.reason),
+    ];
+    if (
+      status === 402 ||
+      status === 429 ||
+      codes.some((c) =>
+        ['insufficient_quota', 'quota_exceeded', 'RESOURCE_EXHAUSTED'].includes(String(c)),
+      )
+    )
+      throw new ProviderError('quota');
+    if (status === 401 || status === 403 || codes.includes('API_KEY_INVALID'))
+      throw new ProviderError('auth');
+    const missingResource =
+      /\b(?:model|voice)\b[^\n]{0,200}\b(?:not found|does not exist|not available)\b/i;
+    if (
+      status === 404 ||
+      codes.includes('model_not_found') ||
+      codes.includes('voice_not_found') ||
+      (status === 400 && missingResource.test(str(code.message) ?? str(detail.message) ?? ''))
+    )
+      throw new ProviderError('model');
+    throw new ProviderError('response');
+  }
+  async function json(path: string, body?: Row) {
+    try {
+      const response: unknown = await (await request(path, body)).json();
+      if (key && JSON.stringify(response)?.includes(key)) throw new ProviderError('response');
+      return row(response);
+    } catch (error) {
+      throw error instanceof ProviderError ? error : new ProviderError('response');
+    }
+  }
+  async function pages(
+    load: (cursor?: string) => Promise<{ items: CatalogItem[]; next?: string }>,
+  ) {
+    const seen = new Set<string>();
+    const items = new Map<string, CatalogItem>();
+    let cursor: string | undefined;
+    do {
+      const page = await load(cursor);
+      for (const item of page.items) items.set(item.id, item);
+      cursor = page.next;
+      if (cursor && seen.has(cursor)) throw new ProviderError('response');
+      if (cursor) seen.add(cursor);
+    } while (cursor);
+    return [...items.values()];
+  }
+  function item(id: unknown, name?: unknown, extra?: Partial<CatalogItem>): CatalogItem {
+    const value = required(id);
+    return { id: value, name: str(name) ?? value, ...extra };
+  }
+  const llm: LLMProvider | undefined = ['claude', 'openai', 'gemini', 'compatible'].includes(vendor)
+    ? {
+        listModels: () =>
+          pages(async (cursor) => {
+            if (vendor === 'claude') {
+              const result = await json(
+                '/models?limit=1000' + (cursor ? '&after_id=' + encodeURIComponent(cursor) : ''),
+              );
+              return {
+                items: records(result.data).map((model) => {
+                  const capabilities = row(model.capabilities);
+                  return item(model.id, model.display_name, {
+                    image: bool(row(capabilities.image_input).supported),
+                    json: bool(row(capabilities.structured_outputs).supported),
+                    context: num(model.max_input_tokens),
+                  });
+                }),
+                next: result.has_more ? required(result.last_id) : undefined,
+              };
+            }
+            if (vendor === 'gemini') {
+              const result = await json(
+                '/models?pageSize=1000' +
+                  (cursor ? '&pageToken=' + encodeURIComponent(cursor) : ''),
+              );
+              return {
+                items: records(result.models).map((model) =>
+                  item(required(model.name).replace(/^models\//, ''), model.displayName, {
+                    context: num(model.inputTokenLimit),
+                    image: model.inputModalities
+                      ? strings(model.inputModalities).includes('IMAGE')
+                      : undefined,
+                    json: bool(model.supportsStructuredOutput),
+                  }),
+                ),
+                next: str(result.nextPageToken),
+              };
+            }
+            const result = await json(
+              '/models' + (cursor ? '?after=' + encodeURIComponent(cursor) : ''),
+            );
+            const models = records(result.data);
+            return {
+              items: models.map((model) =>
+                item(model.id, model.name, {
+                  context: num(model.context_length),
+                  image: bool(row(model.capabilities).vision),
+                  json: bool(row(model.capabilities).structured_outputs),
+                }),
+              ),
+              next: result.has_more ? required(result.last_id ?? models.at(-1)?.id) : undefined,
+            };
+          }),
+        async generate({ model, prompt, maxTokens, schema, media }) {
+          if (vendor === 'claude') {
+            const result = await json('/messages', {
+              model,
+              max_tokens: maxTokens,
+              messages: [
+                {
+                  role: 'user',
+                  content: [
+                    { type: 'text', text: prompt },
+                    ...(media
+                      ? [
+                          {
+                            type: 'image',
+                            source: { type: 'base64', media_type: media.mime, data: media.base64 },
+                          },
+                        ]
+                      : []),
+                  ],
+                },
+              ],
+              ...(schema ? { output_config: { format: { type: 'json_schema', schema } } } : {}),
+            });
+            const usage = row(result.usage);
+            return {
+              text: required(
+                records(result.content)
+                  .map((v) => str(v.text) ?? '')
+                  .join(''),
+              ),
+              usage: {
+                input:
+                  (num(usage.input_tokens) ?? 0) +
+                  (num(usage.cache_creation_input_tokens) ?? 0) +
+                  (num(usage.cache_read_input_tokens) ?? 0),
+                output: num(usage.output_tokens),
+              },
+            };
+          }
+          if (vendor === 'gemini') {
+            const result = await json('/models/' + encodeURIComponent(model) + ':generateContent', {
+              contents: [
+                {
+                  parts: [
+                    { text: prompt },
+                    ...(media
+                      ? [{ inlineData: { mimeType: media.mime, data: media.base64 } }]
+                      : []),
+                  ],
+                },
+              ],
+              generationConfig: {
+                maxOutputTokens: maxTokens,
+                ...(schema
+                  ? { responseMimeType: 'application/json', responseJsonSchema: schema }
+                  : {}),
+              },
+            });
+            const usage = row(result.usageMetadata);
+            return {
+              text: required(
+                records(row(records(result.candidates)[0]?.content).parts)
+                  .filter((v) => !v.thought)
+                  .map((v) => str(v.text) ?? '')
+                  .join(''),
+              ),
+              usage: {
+                input: num(usage.promptTokenCount),
+                output:
+                  (num(usage.candidatesTokenCount) ?? 0) + (num(usage.thoughtsTokenCount) ?? 0),
+              },
+            };
+          }
+          const result = await json('/chat/completions', {
+            model,
+            ...(vendor === 'openai'
+              ? { max_completion_tokens: maxTokens }
+              : { max_tokens: maxTokens }),
+            messages: [
+              {
+                role: 'user',
+                content: media
+                  ? [
+                      { type: 'text', text: prompt },
+                      { type: 'image_url', image_url: { url: dataUrl(media) } },
+                    ]
+                  : prompt,
+              },
+            ],
+            ...(schema
+              ? {
+                  response_format: {
+                    type: 'json_schema',
+                    json_schema: { name: 'voxmotion', strict: true, schema },
+                  },
+                }
+              : {}),
+          });
+          const usage = row(result.usage);
+          return {
+            text: required(row(records(result.choices)[0]?.message).content),
+            usage: { input: num(usage.prompt_tokens), output: num(usage.completion_tokens) },
+          };
+        },
+      }
+    : undefined;
+  const tts: TTSProvider | undefined = ['openai', 'google', 'elevenlabs', 'local'].includes(vendor)
+    ? {
+        async listVoices() {
+          if (vendor === 'google')
+            return records((await json('/voices')).voices).map((v) =>
+              item(v.name, v.name, { languages: strings(v.languageCodes) }),
+            );
+          if (vendor === 'elevenlabs')
+            return pages(async (cursor) => {
+              const result = await json(
+                '/v2/voices?page_size=100' +
+                  (cursor ? '&next_page_token=' + encodeURIComponent(cursor) : ''),
+              );
+              return {
+                items: records(result.voices).map((v) =>
+                  item(v.voice_id, v.name, {
+                    languages: [
+                      ...new Set(
+                        [
+                          row(v.labels).language,
+                          ...records(v.verified_languages).map((l) => l.language),
+                        ].filter((v): v is string => typeof v === 'string'),
+                      ),
+                    ],
+                  }),
+                ),
+                next: result.has_more ? required(result.next_page_token) : undefined,
+              };
+            });
+          if (vendor === 'local') {
+            const { voices } = await json('/audio/voices');
+            if (!Array.isArray(voices)) throw new ProviderError('response');
+            return voices.map((v) =>
+              typeof v === 'string' ? item(v) : item(row(v).id, row(v).name),
+            );
+          }
+          // OpenAI documents built-in voices but has no public list endpoint for them.
+          const builtIn =
+            'alloy ash ballad coral echo fable nova onyx sage shimmer verse marin cedar'.split(' ');
+          const languages =
+            'af ar hy az be bs bg ca zh hr cs da nl en et fi fr gl de el he hi hu is id it ja kn kk ko lv lt mk ms mr mi ne no fa pl pt ro ru sr sk sl es sw sv tl ta th tr uk ur vi cy'.split(
+              ' ',
+            );
+          await json('/models');
+          return builtIn.map((v) => item(v, v, { languages }));
+        },
+        async synthesize({ model, voice, language, text }) {
+          const usage = { chars: [...text].length };
+          if (vendor === 'google') {
+            const result = await json('/text:synthesize', {
+              input: { text },
+              voice: { name: voice, languageCode: language },
+              audioConfig: { audioEncoding: 'LINEAR16' },
+            });
+            return {
+              audio: Buffer.from(required(result.audioContent), 'base64'),
+              format: 'wav',
+              usage,
+            };
+          }
+          if (vendor === 'elevenlabs') {
+            const result = await json(
+              '/v1/text-to-speech/' +
+                encodeURIComponent(voice) +
+                '/with-timestamps?output_format=mp3_44100_128',
+              {
+                text,
+                model_id: model,
+              },
+            );
+            const alignment = row(result.alignment);
+            const characters = strings(alignment.characters);
+            const starts = Array.isArray(alignment.character_start_times_seconds)
+              ? alignment.character_start_times_seconds
+              : [];
+            const ends = Array.isArray(alignment.character_end_times_seconds)
+              ? alignment.character_end_times_seconds
+              : [];
+            const words: NonNullable<Speech['words']> = [];
+            let current: (typeof words)[number] | undefined;
+            for (const [i, char] of characters.entries()) {
+              if (!char.trim()) {
+                current = undefined;
+                continue;
+              }
+              const start = num(starts[i]),
+                end = num(ends[i]);
+              if (start === undefined || end === undefined || end < start) continue;
+              if (!current) {
+                current = { text: '', startMs: Math.round(start * 1000), endMs: 0 };
+                words.push(current);
+              }
+              current.text += char;
+              current.endMs = Math.round(end * 1000);
+            }
+            return {
+              audio: Buffer.from(required(result.audio_base64), 'base64'),
+              format: 'mp3',
+              words: words.length ? words : undefined,
+              usage,
+            };
+          }
+          const response = await request('/audio/speech', {
+            model,
+            voice: voice.startsWith('voice_') && vendor === 'openai' ? { id: voice } : voice,
+            input: text,
+            response_format: 'wav',
+          });
+          return { audio: Buffer.from(await response.arrayBuffer()), format: 'wav', usage };
+        },
+      }
+    : undefined;
+  return {
+    llm,
+    tts,
+    check: async () => {
+      if (vendor === 'claude') await json('/models?limit=1');
+      else if (vendor === 'gemini') await json('/models?pageSize=1');
+      else if (vendor === 'elevenlabs') await json('/v2/voices?page_size=1');
+      else if (llm) await json('/models');
+      else await tts?.listVoices();
+    },
+  };
+}

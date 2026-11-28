@@ -56,10 +56,16 @@ export function prepareDemoProject(
   now: Date = new Date(),
   paperSettings?: Pick<AppSettings, 'paper' | 'paperIntensity' | 'customPapers'> &
     Partial<Pick<AppSettings, 'subtitlePreference' | 'loudness'>>,
+  mock = false,
 ): DemoProjectFolder {
-  const base = createDemoProject(format, now);
+  const base = createDemoProject(format, now, mock ? 'demo-engine-mock' : undefined);
+  base.meta.mock = mock;
   const day = now.toISOString().slice(0, 10);
-  const dir = join(dataDir, 'demo-projects', `${day}_${slugify(base.meta.title)}`);
+  const dir = join(
+    dataDir,
+    'demo-projects',
+    `${day}_${slugify(base.meta.title)}${mock ? '-mock' : ''}`,
+  );
   const projectFile = join(dir, PROJECT_FILE);
   let project: Project;
   if (existsSync(projectFile)) {
@@ -67,7 +73,7 @@ export function prepareDemoProject(
     project = {
       ...saved,
       settings: { ...saved.settings, format },
-      meta: { ...saved.meta, updatedAt: now.toISOString() },
+      meta: { ...saved.meta, mock, updatedAt: now.toISOString() },
     };
   } else {
     project = base;

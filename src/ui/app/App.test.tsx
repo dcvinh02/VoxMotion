@@ -44,6 +44,7 @@ describe('App shell', () => {
       'Kho',
       'Thương hiệu',
       'Bài đăng',
+      'Chi phí',
       'Cài đặt',
     ]);
     for (const link of links) {

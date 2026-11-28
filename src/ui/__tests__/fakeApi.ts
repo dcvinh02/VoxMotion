@@ -9,6 +9,21 @@ export type FakeApi = { [K in keyof VoxMotionApi]: Mock<VoxMotionApi[K]> };
 export function fakeApi(bootstrap: BootstrapInfo, events: LogEvent[] = []): FakeApi {
   let saved: AppSettings = bootstrap.settings;
   const api = {
+    aiState: vi.fn<VoxMotionApi['aiState']>(async () => ({
+      ok: true,
+      data: {
+        providers: [],
+        routes: {},
+        budget: { usdToVnd: 25000, limitUsd: 0, rates: [] },
+        history: [],
+        spent: 0,
+      },
+    })),
+    aiSave: vi.fn(async () => ({ ok: false, error: 'invalid' }) as const),
+    aiRoute: vi.fn(async () => ({ ok: false, error: 'invalid' }) as const),
+    aiBudget: vi.fn(async () => ({ ok: false, error: 'invalid' }) as const),
+    aiList: vi.fn(async () => ({ ok: false, error: 'invalid' }) as const),
+    aiCheck: vi.fn(async () => ({ ok: false, error: 'invalid' }) as const),
     importRun: vi.fn(async () => ({ count: 0, issues: [] })),
     importDrop: vi.fn(async () => ({ count: 0, issues: [] })),
     importCancel: vi.fn(async () => {}),

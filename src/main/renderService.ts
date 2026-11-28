@@ -26,6 +26,7 @@ export interface RenderServiceOptions {
   dataDir: () => string;
   runtime: () => RenderRuntime;
   workerPath: string;
+  mockMode?: boolean;
   log: Logger;
   onProgress: (progress: RenderProgress) => void;
 }
@@ -74,7 +75,13 @@ export class RenderService {
           `Render runtime incomplete: ${runtime.missing.join(', ')}`,
         );
       }
-      folder = prepareDemoProject(this.options.dataDir(), format, new Date(), settings);
+      folder = prepareDemoProject(
+        this.options.dataDir(),
+        format,
+        new Date(),
+        settings,
+        this.options.mockMode,
+      );
       log.event({
         category: 'render',
         message: 'render started',

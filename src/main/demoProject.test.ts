@@ -33,6 +33,16 @@ describe('demo project folder (SPEC 10)', () => {
     expect(wav.durationSec).toBeCloseTo(10);
   });
 
+  it('persists a mock marker in a separate project folder', () => {
+    const regular = prepareDemoProject(data, '9:16', NOW);
+    const mock = prepareDemoProject(data, '9:16', NOW, undefined, true);
+    expect(mock.dir).not.toBe(regular.dir);
+    expect(migrateProject(JSON.parse(readFileSync(mock.projectFile, 'utf8'))).meta.mock).toBe(true);
+    expect(migrateProject(JSON.parse(readFileSync(regular.projectFile, 'utf8'))).meta.mock).toBe(
+      false,
+    );
+  });
+
   it('reuses the folder for other formats and records each export once', () => {
     const first = prepareDemoProject(data, '9:16', NOW);
     recordExport(first, '9:16', NOW);

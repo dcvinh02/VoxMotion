@@ -37,6 +37,7 @@ import {
   dialog,
   ipcMain,
   nativeTheme,
+  safeStorage,
   shell,
   type WebContents,
 } from 'electron';
@@ -64,6 +65,15 @@ import { resolveRenderRuntime } from './renderRuntime';
 import { RenderService } from './renderService';
 import { moveDataDirectory } from './dataMove';
 import { SettingsStore } from './settings-store';
+import { ProviderError } from '../providers';
+import { AiService, aiResult } from './ai-service';
+
+const mockMode = import.meta.env.DEV ? process.env.VOXMOTION_MOCK === '1' : false;
+let ai: AiService | undefined;
+function aiService() {
+  if (!ai) throw new ProviderError('storage');
+  return ai;
+}
 
 // VOXMOTION_HOME gives tests (and power users) a separate profile and default data folder.
 const home = process.env.VOXMOTION_HOME;
@@ -228,11 +238,22 @@ function labelsOf(raw: unknown): DialogLabels {
 }
 
 function registerIpc(): void {
+  ipcMain.handle(IPC.aiState, () => aiResult(() => aiService().state()));
+  ipcMain.handle(IPC.aiSave, (_event, input: unknown) => aiResult(() => aiService().save(input)));
+  ipcMain.handle(IPC.aiRoute, (_event, input: unknown) => aiResult(() => aiService().route(input)));
+  ipcMain.handle(IPC.aiBudget, (_event, input: unknown) =>
+    aiResult(() => aiService().budget(input)),
+  );
+  ipcMain.handle(IPC.aiList, (_event, id: unknown, kind: unknown, refresh: unknown) =>
+    aiResult(() => aiService().list(id, kind, refresh)),
+  );
+  ipcMain.handle(IPC.aiCheck, (_event, id: unknown) => aiResult(() => aiService().check(id)));
   ipcMain.handle(IPC.getBootstrap, (): BootstrapInfo => ({
     settings: settings.get(),
     systemLanguage: systemLanguage(),
     platform: platform(),
     appVersion: __VOXMOTION_VERSION__,
+    mockMode,
   }));
 
   ipcMain.handle(IPC.updateSettings, (_event, patch: unknown) => {
@@ -676,12 +697,34 @@ if (!app.requestSingleInstanceLock()) {
     mainWindow.focus();
   });
 
-  void app.whenReady().then(() => {
+  void app.whenReady().then(async () => {
+    const mock =
+      import.meta.env.DEV && mockMode
+        ? (await import('./dev/providerMock')).mockAdapters
+        : undefined;
     openDataFolder();
     logs = new LogService(join(dataDir, 'logs'), {
       extraSinks: app.isPackaged ? [] : [consoleSink],
       onEvent: notifyLogsChanged,
     });
+    try {
+      ai = new AiService(
+        join(app.getPath('userData'), mockMode ? 'ai-mock.json' : 'ai.json'),
+        {
+          available: () =>
+            safeStorage.isEncryptionAvailable() &&
+            (process.platform !== 'linux' ||
+              safeStorage.getSelectedStorageBackend() !== 'basic_text'),
+          encrypt: (key) => safeStorage.encryptString(key),
+          decrypt: (value) => safeStorage.decryptString(value),
+        },
+        mock,
+        fetch,
+        (entry) => log().event(entry),
+      );
+    } catch {
+      log().warn('AI settings could not be opened');
+    }
     process.on('uncaughtException', (error) => log().error('uncaught exception', error));
     process.on('unhandledRejection', (reason) => log().error('unhandled rejection', reason));
 
@@ -695,6 +738,7 @@ if (!app.requestSingleInstanceLock()) {
           projectRoot: join(__dirname, '..', '..'),
         }),
       workerPath: join(__dirname, 'renderWorker.js'),
+      mockMode,
       log: log(),
       onProgress: (progress) => {
         for (const win of BrowserWindow.getAllWindows())

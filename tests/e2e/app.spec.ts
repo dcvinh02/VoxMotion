@@ -2,14 +2,14 @@ import { expect, test, type Page } from '@playwright/test';
 import { launchApp, makeDataDir } from './helpers';
 
 const SECTIONS = {
-  vi: ['Trang chính', 'Dự án', 'Kho', 'Thương hiệu', 'Bài đăng', 'Cài đặt'],
-  en: ['Home', 'Projects', 'Library', 'Brand', 'Posts', 'Settings'],
+  vi: ['Trang chính', 'Dự án', 'Kho', 'Thương hiệu', 'Bài đăng', 'Chi phí', 'Cài đặt'],
+  en: ['Home', 'Projects', 'Library', 'Brand', 'Posts', 'Costs', 'Settings'],
 };
 const HOME_TITLE = {
   vi: 'Biến ý tưởng thành video giấy cắt',
   en: 'Turn ideas into paper cut-out videos',
 };
-const IDS = ['home', 'projects', 'library', 'brand', 'posts', 'settings'];
+const IDS = ['home', 'projects', 'library', 'brand', 'posts', 'costs', 'settings'];
 
 const h1 = (page: Page) => page.getByRole('heading', { level: 1 });
 const background = (page: Page) =>

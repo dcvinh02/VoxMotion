@@ -1,5 +1,36 @@
 # VoxMotion – Tiến độ
 
+## B3.1 – Nhà cung cấp AI và chi phí
+
+- **Cài đặt → AI** thêm và sửa cấu hình Claude, OpenAI, Gemini, OpenAI-compatible,
+  ElevenLabs, Google Cloud TTS và máy chủ TTS cục bộ tương thích Kokoro. Khóa lưu bằng
+  Electron safeStorage trong hồ sơ ứng dụng. Chế độ thường báo thiếu khóa và đưa người
+  dùng về ô nhập khóa. Google Cloud dùng mã OAuth có phạm vi `cloud-platform`.
+- Danh mục đọc đủ các trang API và lưu cache trong phiên, có tìm kiếm, lọc và Làm mới.
+  Khả năng API không khai báo được hiển thị là chưa rõ. Danh sách giọng mặc định của
+  OpenAI lấy từ tài liệu chính thức vì hãng chưa công bố API liệt kê các giọng đó.
+  Nút Kiểm tra kết nối chỉ gọi endpoint danh mục. Có bộ chọn riêng cho sáu công việc AI.
+- **Chi phí** lưu bảng giá USD theo nhà cung cấp và model, tỷ giá, hạn mức và lịch sử.
+  Cảnh báo từ 80%, chặn yêu cầu trả phí ở 100% hoặc khi báo giá dự kiến vượt hạn mức.
+  Chi phí được tính từ lượng sử dụng API trả về nếu có, hoặc từ số ký tự và ước tính
+  đầu vào theo bảng giá đã cấu hình. Hai yêu cầu đồng thời giữ riêng phần dự trù.
+- `VOXMOTION_MOCK=1 npm run dev` dùng hồ sơ AI riêng, có dải cảnh báo toàn app và
+  đánh dấu dự án demo giả lập. Mock trả kịch bản, SVG và bản đọc tiếng Việt ghi sẵn
+  tạo offline bằng [eSpeak NG](https://github.com/espeak-ng/espeak-ng), kèm mốc mẫu.
+  Không đóng gói eSpeak NG, AI mock hay dữ liệu mock. Kiểm thử đưa module giả lập trực tiếp
+  vào build và xác nhận build bị chặn.
+- Giọng local dùng máy chủ có sẵn, không cài kèm model hoặc runtime TTS. Tự căn từ cho
+  các dịch vụ chỉ trả âm thanh thuộc luồng tạo giọng ở batch sau.
+- Hợp đồng REST đối chiếu từ [Claude Models](https://platform.claude.com/docs/en/api/models/list),
+  [OpenAI Models](https://developers.openai.com/api/reference/resources/models/methods/list),
+  [OpenAI Speech](https://developers.openai.com/api/docs/guides/text-to-speech),
+  [Gemini Models](https://aistudio.google.com/api-reference/models),
+  [ElevenLabs Voices](https://elevenlabs.io/docs/api-reference/voices/search),
+  [Google Cloud TTS](https://docs.cloud.google.com/text-to-speech/docs/reference/rest) và
+  [Kokoro-FastAPI](https://github.com/remsky/Kokoro-FastAPI). Kiểm thử dùng phản hồi HTTP
+  mẫu và một máy chủ thử trên loopback. 496 ca unit, 23 ca Electron E2E, 5 ca dựng MP4
+  với Chrome cài sẵn và build phát hành đã đạt trên macOS. Không gọi API AI thật.
+
 ## B2.5 – Kho khởi đầu cục bộ
 
 - Làm lại bộ hình theo hướng editorial và documentary, gồm 60 SVG theo 12 danh mục,
