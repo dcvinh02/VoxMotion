@@ -8,7 +8,43 @@ export const vi = {
     tagline: 'Làm video giấy cắt cho mọi chủ đề',
     version: 'Bản {{version}}',
   },
+  scriptPage: {
+    title: 'Sinh kịch bản',
+    topic: 'Chủ đề',
+    purpose: 'Mục đích',
+    audience: 'Khán giả',
+    tone: 'Giọng văn',
+    seconds: 'Thời lượng (giây)',
+    language: 'Ngôn ngữ',
+    vi: 'Tiếng Việt',
+    en: 'Tiếng Anh',
+    facts: 'Dữ kiện & tài liệu',
+    suggestion: 'Gợi ý theo lĩnh vực',
+    choose: 'Chọn gợi ý nếu cần',
+    fact: {
+      title: 'Tiêu đề dữ kiện',
+      content: 'Nội dung hoặc trích đoạn',
+      source: 'Nguồn hoặc URL',
+    },
+    remove: 'Bỏ dữ kiện',
+    add: 'Thêm dữ kiện',
+    estimate: 'Ước tính chi phí',
+    generate: 'Tạo bản nháp',
+    generating: 'Đang viết kịch bản và tìm tài nguyên',
+    quoted: 'Ước tính tối đa {{usd}} USD ({{vnd}} VNĐ), gồm lượt sửa và chọn tài nguyên.',
+    sceneMeta: '{{seconds}} giây · {{template}}',
+    reveal: 'Hiện tệp bản nháp',
+    missing: 'Thiếu tài nguyên',
+    unsupported: 'Cần xác minh trước khi xuất: {{values}}',
+  },
   ai: {
+    sections: { tasks: 'AI tác vụ', speech: 'AI giọng nói' },
+    sectionHelp: {
+      tasks: 'Cấu hình dịch vụ viết kịch bản, vẽ hình và các tác vụ văn bản hoặc hình ảnh.',
+      speech: 'Kết nối dịch vụ tổng hợp giọng nói và xem danh sách giọng.',
+    },
+    checkHelp:
+      'App lưu cấu hình và khóa sau khi kiểm tra thành công. Các lần sau dùng khóa đã lưu.',
     currency: 'USD',
     identifier: 'ID',
     endpointExample: 'http://localhost:8880/v1',
@@ -25,7 +61,9 @@ export const vi = {
     saved: 'Đã lưu',
     add: 'Thêm nhà cung cấp',
     check: 'Kiểm tra kết nối',
-    connected: 'Kết nối thành công',
+    checkSave: 'Kiểm tra và lưu',
+    connected: 'Kết nối thành công · {{ms}} ms',
+    connectedSaved: 'Kết nối thành công · {{ms}} ms · Đã lưu cấu hình',
     help: 'Hướng dẫn lấy khóa và cấu hình',
     googleToken: 'Mã truy cập OAuth',
     googleHelp:
@@ -73,6 +111,14 @@ export const vi = {
     blocked: 'Đã chạm hạn mức tháng. Tăng hạn mức để tiếp tục tác vụ tính phí.',
     openSettings: 'Mở Cài đặt khóa',
     errors: {
+      permission:
+        'ElevenLabs từ chối quyền truy cập. Kiểm tra quyền của khóa và giới hạn địa chỉ IP.',
+      voicePermission:
+        'Khóa ElevenLabs hợp lệ nhưng thiếu quyền đọc danh sách giọng. Hãy bật quyền đọc Voices trong cấu hình khóa.',
+      credentialFormat:
+        'Khóa có khoảng trắng hoặc ký tự không hợp lệ. Hãy dán riêng phần khóa API.',
+      changedDestination: 'Đích kết nối đã thay đổi. Hãy nhập khóa cho dịch vụ hoặc địa chỉ mới.',
+
       missingKey: 'Chưa có khóa cho nhà cung cấp này. Thêm khóa để kết nối.',
       auth: 'Dịch vụ từ chối khóa hoặc quyền truy cập. Kiểm tra thông tin đã lưu.',
       quota: 'Dịch vụ đã chạm hạn mức. Kiểm tra tài khoản hoặc thử lại sau.',

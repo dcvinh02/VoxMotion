@@ -9,11 +9,17 @@ export const vendors = [
   'google',
   'local',
 ] as const;
+export const providerGroups = {
+  tasks: ['claude', 'openai', 'gemini', 'compatible'],
+  speech: ['elevenlabs', 'openai', 'google', 'local'],
+} as const;
+export type ProviderGroup = keyof typeof providerGroups;
 export const jobs = ['script', 'draw', 'grade', 'summary', 'post', 'recognition'] as const;
 export const providerSchema = z.object({
   id: z.string().uuid(),
   name: z.string().trim().min(1).max(100),
   vendor: z.enum(vendors),
+  group: z.enum(['tasks', 'speech']).optional(),
   endpoint: z.string().trim().max(500).optional(),
 });
 export const saveProviderSchema = providerSchema.extend({
@@ -71,6 +77,10 @@ export type Routing = z.infer<typeof routingSchema>;
 export type AiError =
   | 'missingKey'
   | 'auth'
+  | 'permission'
+  | 'voicePermission'
+  | 'credentialFormat'
+  | 'changedDestination'
   | 'quota'
   | 'model'
   | 'network'
@@ -93,5 +103,14 @@ export type AiApi = {
   route(routes: Routing): Promise<AiResult<AiState>>;
   budget(budget: Budget): Promise<AiResult<AiState>>;
   list(id: string, kind: 'models' | 'voices', refresh?: boolean): Promise<AiResult<CatalogItem[]>>;
-  check(id: string): Promise<AiResult<true>>;
+  check(
+    input: z.infer<typeof saveProviderSchema>,
+    save?: boolean,
+  ): Promise<
+    AiResult<{
+      latencyMs: number;
+      warning?: 'voicePermission';
+      state?: AiState;
+    }>
+  >;
 };

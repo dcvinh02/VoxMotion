@@ -124,15 +124,12 @@ test('preferences work with the keyboard', async () => {
   }
 });
 
-test('the create button explains it is coming soon', async () => {
+test('the create button opens the script brief form', async () => {
   const data = makeDataDir();
   const { app, page } = await launchApp(data.dir, 'en');
   try {
     await page.getByTestId('home-create').click();
-    const dialog = page.getByRole('dialog', { name: 'This feature is being built' });
-    await expect(dialog).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(dialog).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Generate a script' })).toBeVisible();
   } finally {
     await app.close();
     data.cleanup();

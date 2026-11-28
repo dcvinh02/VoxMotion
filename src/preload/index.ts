@@ -9,12 +9,14 @@ function subscribe<T>(channel: string, listener: (payload: T) => void): () => vo
 }
 
 const api: VoxMotionApi = {
+  scriptQuote: (input) => ipcRenderer.invoke(IPC.scriptQuote, input),
+  scriptRun: (input, approvedUsd) => ipcRenderer.invoke(IPC.scriptRun, input, approvedUsd),
   aiState: () => ipcRenderer.invoke(IPC.aiState),
   aiSave: (input) => ipcRenderer.invoke(IPC.aiSave, input),
   aiRoute: (routes) => ipcRenderer.invoke(IPC.aiRoute, routes),
   aiBudget: (budget) => ipcRenderer.invoke(IPC.aiBudget, budget),
   aiList: (id, kind, refresh) => ipcRenderer.invoke(IPC.aiList, id, kind, refresh),
-  aiCheck: (id) => ipcRenderer.invoke(IPC.aiCheck, id),
+  aiCheck: (input, save) => ipcRenderer.invoke(IPC.aiCheck, input, save),
   importRun: (id, request, options) => ipcRenderer.invoke(IPC.importRun, id, request, options),
   importDrop: (id, files, options) =>
     ipcRenderer.invoke(

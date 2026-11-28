@@ -1,0 +1,68 @@
+.vm-script fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  display: grid;
+  gap: 12px;
+}
+.vm-script h2,
+.vm-script h3,
+.vm-script p {
+  margin: 0;
+}
+.vm-script__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  gap: 12px;
+}
+.vm-script label {
+  display: grid;
+  gap: 4px;
+}
+.vm-script input,
+.vm-script textarea,
+.vm-script select {
+  border: 1px solid var(--vm-color-border-strong);
+  border-radius: 8px;
+  padding: 8px;
+  font: inherit;
+  color: inherit;
+  background: var(--vm-color-surface-sunken);
+}
+.vm-script .vm-script__fact {
+  padding: 12px;
+  border: 1px solid var(--vm-color-border);
+  border-radius: 10px;
+  display: grid;
+  gap: 8px;
+}
+.vm-script__actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.vm-script__assets {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  gap: 8px;
+}
+.vm-script__assets figure {
+  margin: 0;
+  border: 1px solid var(--vm-color-border);
+  border-radius: 8px;
+  padding: 8px;
+}
+.vm-script__assets img {
+  width: 100%;
+  max-height: 96px;
+  object-fit: contain;
+}
+.vm-script__assets figcaption {
+  display: grid;
+  gap: 3px;
+}
+.vm-script__assets figcaption span {
+  color: var(--vm-color-text-muted);
+}

@@ -2,6 +2,7 @@ import { audioAssetSchema, DEFAULT_LUFS, loudnessSchema } from './audio';
 import { subtitleSchema } from './subtitles';
 import { FONT_ID, textStyleSchema } from '../textStyles';
 import { customPapersSchema, DEFAULT_PAPER_INTENSITY } from '../paper';
+import { draftDetails, scriptBrief } from './scriptDraft';
 import { sceneTemplateSchema } from './sceneTemplates';
 import { z } from 'zod';
 import { VIDEO_FORMAT_IDS, type VideoFormat } from './formats';
@@ -10,7 +11,7 @@ import { VIDEO_FORMAT_IDS, type VideoFormat } from './formats';
  * Project file (project.json) — SPEC 3. Every change to this shape bumps PROJECT_SCHEMA_VERSION
  * and adds a migration in migrate.ts, so older projects keep opening.
  */
-export const PROJECT_SCHEMA_VERSION = 1;
+export const PROJECT_SCHEMA_VERSION = 2;
 
 const id = z.string().min(1).max(120);
 const frames = z.number().int().nonnegative();
@@ -98,11 +99,14 @@ export const SceneScriptSchema = z.object({
   narration: z.string().default(''),
   /** Sources backing numbers, dates and quotes in this scene (SPEC 7). */
   sourceIds: z.array(id).default([]),
+  draft: draftDetails.optional(),
 });
 
 export const ScriptSchema = z.object({
   status: z.enum(['draft', 'approved']).default('draft'),
   scenes: z.array(SceneScriptSchema).default([]),
+  brief: scriptBrief.omit({ sources: true }).optional(),
+  promptVersion: z.string().optional(),
 });
 
 export const AssetSchema = z.object({

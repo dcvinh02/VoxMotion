@@ -8,6 +8,7 @@ type Raw = Record<string, unknown>;
  * version and returns the raw JSON of the next. Never edit a published migration; add a new one.
  */
 const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
+  1: (raw) => ({ ...raw, schemaVersion: 2 }),
   // 0 → 1: pre-release files had no schemaVersion and stored the length in seconds.
   0: (raw) => {
     const timeline = (raw.timeline ?? {}) as Raw;

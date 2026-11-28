@@ -19,7 +19,7 @@ export const NAV_ROUTES = [
 export type MainRouteId = (typeof NAV_ROUTES)[number]['id'];
 export type NavRoute = (typeof NAV_ROUTES)[number];
 /** Sections that still show a placeholder page. */
-export type PlaceholderRouteId = Exclude<MainRouteId, 'home' | 'settings' | 'costs'>;
+export type PlaceholderRouteId = Exclude<MainRouteId, 'home' | 'settings' | 'costs' | 'projects'>;
 
 export const DEFAULT_ROUTE: MainRouteId = 'home';
 

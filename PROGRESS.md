@@ -1,5 +1,23 @@
 # VoxMotion – Tiến độ
 
+## B3.2 – Sinh kịch bản dựa trên dữ kiện và Kho
+
+- **Tạo video mới → Dự án** có form chủ đề, mục đích, khán giả, giọng văn, thời lượng,
+  ngôn ngữ và các mục dữ kiện có nguồn. Gợi ý theo lĩnh vực là tùy chọn.
+- Prompt `script-v1` gửi danh mục mẫu, chuyển động, kiểu chữ và tóm tắt Kho tối đa
+  1.800 ký tự. Kết quả JSON có cảnh 3–7 giây, mở đầu, kết, lời đọc, chữ, tài nguyên,
+  hiệu ứng và cue. Cho phép tối đa hai lượt sửa. Số dạng chữ số, ngày dạng số và trích dẫn
+  trực tiếp được so với dữ kiện. Cảnh còn thiếu bằng chứng được đánh dấu và chặn xuất.
+- Tra tài nguyên đã duyệt trên máy bằng danh mục, nhãn và FTS. Chỉ hỏi AI khi điểm phù hợp
+  ngang nhau, một lượt với tối đa 12 ứng viên. Kịch bản hiện thumbnail và đánh dấu ô thiếu.
+- Hiện ước tính USD/VNĐ trước khi gọi LLM. Các lượt sinh, sửa và chọn tài nguyên được tính
+  qua bộ theo dõi chi phí B3.1. Demo viết project.json, bản sao tài nguyên đã chọn và nhật ký
+  trong `demo-projects/`. Dự án mẫu là bản nháp kịch bản, chưa dựng timeline hay MP4.
+
+- Đã kiểm tra 502 ca unit, 23 ca Electron E2E, 5 ca dựng MP4 với Chrome hệ thống và
+  build phát hành trên macOS. Đã chạy luồng tạo bản nháp trong Electron với MockProvider
+  và Kho cục bộ. Không gọi API AI thật.
+
 ## B3.1 – Nhà cung cấp AI và chi phí
 
 - **Cài đặt → AI** thêm và sửa cấu hình Claude, OpenAI, Gemini, OpenAI-compatible,
@@ -30,6 +48,19 @@
   [Kokoro-FastAPI](https://github.com/remsky/Kokoro-FastAPI). Kiểm thử dùng phản hồi HTTP
   mẫu và một máy chủ thử trên loopback. 496 ca unit, 23 ca Electron E2E, 5 ca dựng MP4
   với Chrome cài sẵn và build phát hành đã đạt trên macOS. Không gọi API AI thật.
+
+### B3.1 – Cải tiến cấu hình AI
+
+- Tách **AI tác vụ** và **AI giọng nói** trong Cài đặt. Cấu hình mới lưu theo khu đã chọn.
+  Cấu hình OpenAI cũ vẫn dùng được ở cả hai khu. Có nút AI để đi thẳng tới cấu hình.
+- Khi mở lại Cài đặt, app nạp cấu hình đã lưu trong từng khu. **Kiểm tra và lưu** dùng cho
+  cấu hình mới hoặc khi thay khóa. Khi thành công, app lưu khóa bằng safeStorage để các lần
+  kiểm tra tiếp theo dùng lại. Mỗi lần kiểm tra thực hiện GET và hiển thị thời gian phản hồi
+  theo mili giây. Khóa đã lưu chỉ được dùng lại khi nhà cung cấp và địa chỉ đích trùng.
+- ElevenLabs phân biệt lỗi khóa và lỗi quyền đọc danh sách giọng. Nếu endpoint giọng từ chối
+  quyền nhưng endpoint mô hình chấp nhận khóa, app hiển thị cảnh báo quyền đọc giọng.
+  E2E dùng máy chủ loopback để kiểm tra lại sau khi đóng và mở app. Không dùng khóa thật
+  trong kiểm thử.
 
 ## B2.5 – Kho khởi đầu cục bộ
 

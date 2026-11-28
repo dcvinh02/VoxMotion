@@ -1,0 +1,58 @@
+import { z } from 'zod';
+import { MOTIONS } from '../motion';
+import { SCENE_TEMPLATE_IDS } from './sceneTemplates';
+
+const short = z.string().trim().min(1).max(300);
+export const scriptBrief = z.object({
+  topic: short,
+  purpose: short,
+  audience: short,
+  tone: short,
+  seconds: z.number().int().min(6).max(120),
+  language: z.enum(['vi', 'en']),
+  field: z.string().max(48).optional(),
+  sources: z
+    .array(
+      z.object({
+        title: short,
+        content: z.string().trim().min(1).max(1600),
+        source: z.string().trim().max(500),
+      }),
+    )
+    .max(12),
+});
+export const assetRequest = z.object({
+  kind: z.enum(['visual', 'music', 'sfx', 'ambience']),
+  description: z.string().trim().min(1).max(160),
+  category: z.string().max(80),
+  tags: z.array(z.string().trim().min(1).max(80)).max(5),
+});
+export const draftScene = z.object({
+  title: short,
+  narration: z.string().trim().min(1).max(800),
+  onScreen: short,
+  seconds: z.number().int().min(3).max(7),
+  template: z.enum(SCENE_TEMPLATE_IDS),
+  textStyle: z.string().max(80),
+  effects: z.array(z.enum(Object.keys(MOTIONS) as [keyof typeof MOTIONS])).max(5),
+  cues: z.array(z.object({ at: z.number().min(0).max(7), label: short })).max(6),
+  requests: z.array(assetRequest).max(6),
+  claims: z.array(z.object({ value: short, sourceId: short })).max(12),
+});
+export const draftResponse = z.object({ title: short, scenes: z.array(draftScene).min(2).max(40) });
+export const draftDetails = draftScene.extend({
+  matches: z.array(z.object({ id: z.number().int().positive(), name: short }).nullable()),
+  issues: z.array(z.string()),
+});
+export type ScriptBrief = z.infer<typeof scriptBrief>;
+export type ScriptResponse = z.infer<typeof draftResponse>;
+export type AssetRequest = z.infer<typeof assetRequest>;
+export type DraftDetails = z.infer<typeof draftDetails>;
+export type ScriptQuote = { usd: number; vnd: number };
+export type ScriptRun = {
+  folder: string;
+  projectFile: string;
+  title: string;
+  scenes: DraftDetails[];
+  mock: boolean;
+};

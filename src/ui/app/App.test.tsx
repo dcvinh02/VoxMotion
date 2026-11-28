@@ -103,22 +103,10 @@ describe('App shell', () => {
     expect(screen.getByRole('radio', { name: 'Tối' }).getAttribute('aria-checked')).toBe('true');
   });
 
-  it('explains that creating a video is not available yet', async () => {
+  it('opens the script form from the create button', async () => {
     setup();
     await userEvent.click(screen.getByRole('button', { name: 'Tạo video mới' }));
-    const dialog = screen.getByRole('dialog', { name: 'Tính năng này đang được xây dựng' });
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Đã hiểu' }));
-    expect(screen.queryByRole('dialog')).toBeNull();
-  });
-
-  it('shows what is coming on placeholder pages', async () => {
-    setup();
-    await act(async () => {
-      window.location.hash = '#/projects';
-      window.dispatchEvent(new HashChangeEvent('hashchange'));
-    });
-    expect(screen.getByTestId('page-projects')).toBeTruthy();
-    expect(screen.getByRole('heading', { level: 2, name: 'Đang được dựng' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Sinh kịch bản' })).toBeTruthy();
   });
 
   it('hides development pages unless they are provided', async () => {

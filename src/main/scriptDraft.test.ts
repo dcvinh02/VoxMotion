@@ -1,0 +1,137 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { LibraryStore } from '../library/store';
+import { generateScript, saveScriptDraft, sourceIssues } from './scriptDraft';
+import { mockAdapters } from './dev/providerMock';
+import type { ScriptResponse } from '../core/project/scriptDraft';
+
+let dir: string;
+let store: LibraryStore;
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'vox-script-'));
+  mkdirSync(join(dir, 'library'));
+  store = new LibraryStore(dir);
+});
+afterEach(() => {
+  store.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+const brief = {
+  topic: 'Trees',
+  purpose: 'Explain',
+  audience: 'Everyone',
+  tone: 'Curious',
+  seconds: 8,
+  language: 'en',
+  sources: [
+    {
+      title: 'Local report',
+      content: 'Tree cover is 5%. The report says shade matters.',
+      source: 'Field survey',
+    },
+  ],
+};
+const scene = {
+  title: 'Shade',
+  narration: 'Shade changes a street.',
+  onScreen: 'Tree cover is 5%.',
+  seconds: 4,
+  template: 'hook',
+  textStyle: 'ink',
+  cues: [],
+  effects: [],
+  claims: [{ value: '5%', sourceId: 'source-1' }],
+  requests: [{ kind: 'visual', category: 'nature', description: 'tree', tags: ['tree'] }],
+} as const;
+const good: ScriptResponse = JSON.parse(
+  JSON.stringify({ title: 'Trees', scenes: [scene, { ...scene, template: 'closing' }] }),
+);
+const response = (value: unknown) => ({ text: JSON.stringify(value), usage: {} });
+
+it('repairs malformed responses and a missing closing scene, then resolves approved assets by type and category', async () => {
+  const nature = store.categories().find((c) => c.slug === 'nature')!;
+  const path = nature.path + '/tree.svg';
+  mkdirSync(join(store.root, nature.path), { recursive: true });
+  writeFileSync(join(store.root, path), '<svg xmlns="http://www.w3.org/2000/svg"/>');
+  store.upsert([
+    {
+      path,
+      categoryId: nature.id,
+      kind: 'svg',
+      name: 'Tree',
+      labels: { en: ['tree'], vi: [] },
+      review: 'approved',
+    },
+  ]);
+  const generateFor = vi
+    .fn()
+    .mockResolvedValueOnce({ text: 'bad' })
+    .mockResolvedValueOnce(response({ ...good, scenes: [scene, scene] }))
+    .mockResolvedValueOnce(response(good));
+  const result = await generateScript(brief, store, { generateFor });
+  expect(generateFor).toHaveBeenCalledTimes(3);
+  expect(result.scenes[0]?.matches[0]?.name).toBe('Tree');
+  const saved = saveScriptDraft(dir, store, result, true);
+  const project = JSON.parse(readFileSync(join(saved.folder, 'project.json'), 'utf8'));
+  expect(saved.folder).toContain('demo-projects');
+  expect(project).toMatchObject({
+    meta: { mock: true },
+    script: { status: 'draft', promptVersion: 'script-v1' },
+  });
+  expect(readFileSync(join(saved.folder, project.assets[0].file), 'utf8')).toContain('<svg');
+});
+
+it('marks fabricated figures even when a source ID exists and caps repair attempts', async () => {
+  const madeUp = structuredClone(good);
+  madeUp.scenes[0]!.onScreen = 'Tree cover is 50%.';
+  madeUp.scenes[0]!.claims[0]!.value = '50%';
+  expect(sourceIssues(madeUp.scenes[0]!, { ...brief, language: 'en' })).toContain('50%');
+  const generateFor = vi.fn().mockResolvedValue(response(madeUp));
+  const result = await generateScript(brief, store, { generateFor });
+  expect(generateFor).toHaveBeenCalledTimes(3);
+  expect(result.scenes[0]?.issues).toContain('50%');
+  expect(result.scenes[0]?.matches).toEqual([null]);
+  generateFor.mockReset().mockResolvedValue({ text: '{}' });
+  await expect(generateScript(brief, store, { generateFor })).rejects.toThrow('response');
+  expect(generateFor).toHaveBeenCalledTimes(3);
+});
+
+it('runs the development provider for a bilingual mock draft', async () => {
+  for (const language of ['vi', 'en']) {
+    const generateFor = vi.fn((_job, request) =>
+      mockAdapters.llm.generate({ ...request, model: 'mock' }),
+    );
+    const result = await generateScript({ ...brief, language, seconds: 13 }, store, {
+      generateFor,
+    });
+    expect(result.scenes.reduce((n, s) => n + s.seconds, 0)).toBe(13);
+    expect(result.scenes.at(-1)?.template).toBe('closing');
+    expect(generateFor).toHaveBeenCalledTimes(1);
+  }
+});
+
+it('asks once for genuine ties and rejects IDs outside the bounded list', async () => {
+  const nature = store.categories().find((c) => c.slug === 'nature')!;
+  store.upsert(
+    Array.from({ length: 14 }, (_, i) => ({
+      path: nature.path + '/tree-' + i + '.svg',
+      categoryId: nature.id,
+      kind: 'svg',
+      name: 'Tree',
+      review: 'approved',
+      labels: { en: ['tree'], vi: [] },
+    })),
+  );
+  const generateFor = vi
+    .fn()
+    .mockResolvedValueOnce(response(good))
+    .mockResolvedValueOnce(response({ choices: [{ slot: '0:0', assetId: 999 }] }));
+  const result = await generateScript(brief, store, { generateFor });
+  expect(generateFor).toHaveBeenCalledTimes(2);
+  const shortlist = JSON.parse(generateFor.mock.calls[1]?.[1].prompt.split('\n').at(-1));
+  expect(shortlist.flatMap((item: { options: unknown[] }) => item.options)).toHaveLength(12);
+  expect(result.scenes[0]?.matches[0]?.id).not.toBe(999);
+});

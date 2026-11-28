@@ -1,3 +1,4 @@
+import { ScriptPage } from './projects/ScriptPage';
 import { LibraryPage } from './library/LibraryPage';
 import { Suspense, useCallback, useEffect, useMemo } from 'react';
 import { I18nextProvider, useTranslation } from 'react-i18next';
@@ -159,6 +160,8 @@ function Shell({
     );
   } else if (route === 'home') {
     page = <HomePage appVersion={appVersion} />;
+  } else if (route === 'projects') {
+    page = <ScriptPage api={api} />;
   } else if (route === 'library') {
     page = <LibraryPage api={api} />;
   } else if (route === 'costs') {

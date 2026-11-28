@@ -34,7 +34,7 @@ it('stores only encrypted keys and never switches to mock in normal mode', async
   expect(new AiService(path, vault).state().providers[0]?.hasKey).toBe(true);
   expect(() =>
     service.save({ ...config, vendor: 'compatible', endpoint: 'https://new.example/v1' }),
-  ).toThrow('invalid');
+  ).toThrow('changedDestination');
   service.save({ ...config, key: '' });
   expect(service.state().providers[0]?.hasKey).toBe(false);
 });
@@ -112,4 +112,30 @@ it('allows realistic mock text, SVG and timed narration only through the injecte
   expect(audio.words?.every((word) => word.endMs > word.startMs)).toBe(true);
   expect(service.state().spent).toBe(0);
   expect(network).not.toHaveBeenCalled();
+});
+
+it('saves a verified key, reuses it after reopening, and never forwards it to a changed endpoint', async () => {
+  const network = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({ data: [] }));
+  const path = join(dir, 'ai.json');
+  const service = new AiService(path, vault, mockAdapters, network);
+  const original = { ...config, vendor: 'compatible', endpoint: 'https://first.example/v1' };
+  await expect(service.check({ ...original, key })).resolves.toMatchObject({
+    latencyMs: expect.any(Number),
+  });
+  expect(service.state().providers).toEqual([]);
+  await expect(service.check({ ...original, key }, true)).resolves.toMatchObject({
+    state: { providers: [{ hasKey: true }] },
+  });
+  const reopened = new AiService(path, vault, undefined, network);
+  for (let i = 0; i < 2; i++)
+    await expect(reopened.check(original)).resolves.toMatchObject({
+      latencyMs: expect.any(Number),
+    });
+  await expect(
+    reopened.check({ ...original, endpoint: 'https://second.example/v1' }),
+  ).rejects.toThrow('changedDestination');
+  for (const [, request] of network.mock.calls)
+    expect(request?.headers).toMatchObject({ authorization: `Bearer ${key}` });
+  expect(network).toHaveBeenCalledTimes(4);
+  expect(readFileSync(path, 'utf8')).not.toContain(key);
 });

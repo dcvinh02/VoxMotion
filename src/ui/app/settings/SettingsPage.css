@@ -51,3 +51,12 @@
   flex-wrap: wrap;
   gap: var(--vm-space-2);
 }
+.vm-settings__header {
+  position: relative;
+  padding-inline-end: 64px;
+}
+.vm-settings__ai-link {
+  position: absolute;
+  inset-inline-end: 0;
+  inset-block-start: 0;
+}

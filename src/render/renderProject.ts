@@ -68,6 +68,8 @@ export const partialPathFor = (output: string) =>
  */
 export async function renderProject(job: RenderJob): Promise<RenderResult> {
   const { project, signal, onProgress } = job;
+  if (project.script.scenes.some((scene) => scene.draft?.issues.length))
+    throw new AppError('unsupportedFormat', 'Resolve unsupported script claims before export');
   const size = VIDEO_FORMATS[project.settings.format];
   const total = project.timeline.durationInFrames;
   const partial = partialPathFor(job.output);

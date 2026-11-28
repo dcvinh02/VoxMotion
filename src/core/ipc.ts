@@ -1,5 +1,7 @@
 /** Names of IPC channels shared by the main process and the preload bridge. */
 export const IPC = {
+  scriptQuote: 'script:quote',
+  scriptRun: 'script:run',
   aiState: 'ai:state',
   aiSave: 'ai:save',
   aiRoute: 'ai:route',

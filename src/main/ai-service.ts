@@ -5,6 +5,7 @@ import type { LogInput } from '../logging/events';
 import {
   budgetSchema,
   providerSchema,
+  providerGroups,
   routingSchema,
   saveProviderSchema,
   type AiResult,
@@ -97,9 +98,19 @@ export class AiService {
     };
   }
 
+  private parseProvider(raw: unknown) {
+    const result = saveProviderSchema.safeParse(raw);
+    if (result.success) return result.data;
+    if (result.error.issues.some((issue) => issue.path[0] === 'key'))
+      throw new ProviderError('credentialFormat');
+    throw new ProviderError('invalid');
+  }
+
   save(raw: unknown) {
-    const { key, ...provider } = saveProviderSchema.parse(raw);
+    const { key, ...provider } = this.parseProvider(raw);
     providerEndpoint(provider);
+    if (provider.group && !providerGroups[provider.group].some((v) => v === provider.vendor))
+      throw new ProviderError('invalid');
     const old = this.data.providers.find((v) => v.id === provider.id);
     if (
       old &&
@@ -108,7 +119,7 @@ export class AiService {
       (old.vendor !== provider.vendor || providerEndpoint(old) !== providerEndpoint(provider)) &&
       old.secret
     )
-      throw new ProviderError('invalid');
+      throw new ProviderError('changedDestination');
     let secret = key === undefined ? old?.secret : undefined;
     if (key) {
       try {
@@ -133,7 +144,7 @@ export class AiService {
     const routes = routingSchema.parse(raw);
     for (const { provider } of Object.values(routes)) {
       const config = this.config(provider);
-      if (!['claude', 'openai', 'gemini', 'compatible'].includes(config.vendor))
+      if (config.group === 'speech' || !providerGroups.tasks.some((v) => v === config.vendor))
         throw new ProviderError('invalid');
     }
     this.persist({ ...this.data, routes });
@@ -158,18 +169,20 @@ export class AiService {
   private adapters(id: unknown) {
     const { secret, ...config } = this.config(id);
     if (this.mock) return { ...this.mock, check: async () => {} };
-    let key: string | undefined;
-    if (secret) {
-      try {
-        if (!this.vault.available()) throw new Error();
-        key = this.vault.decrypt(Buffer.from(secret, 'base64'));
-      } catch {
-        throw new ProviderError('storage');
-      }
-    }
+    const key = this.decrypt(secret);
     if (!key && config.vendor !== 'local' && config.vendor !== 'compatible')
       throw new ProviderError('missingKey');
     return createProvider(config, key, this.fetcher);
+  }
+
+  private decrypt(secret?: string) {
+    if (!secret) return undefined;
+    try {
+      if (!this.vault.available()) throw new Error();
+      return this.vault.decrypt(Buffer.from(secret, 'base64'));
+    } catch {
+      throw new ProviderError('storage');
+    }
   }
 
   list(id: unknown, kind: unknown, refresh: unknown = false) {
@@ -189,9 +202,20 @@ export class AiService {
     return lookup;
   }
 
-  async check(id: unknown): Promise<true> {
-    await this.adapters(id).check();
-    return true;
+  async check(raw: unknown, saveRaw: unknown = false) {
+    const save = z.boolean().parse(saveRaw);
+    const { key, ...config } = this.parseProvider(raw);
+    const endpoint = providerEndpoint(config);
+    const saved = this.data.providers.find((v) => v.id === config.id);
+    const sameDestination = saved?.vendor === config.vendor && providerEndpoint(saved) === endpoint;
+    if (saved?.secret && key === undefined && !sameDestination)
+      throw new ProviderError('changedDestination');
+    const credential = key ?? (sameDestination ? this.decrypt(saved.secret) : undefined);
+    const started = performance.now();
+    const warning = await createProvider(config, credential || undefined, this.fetcher).check();
+    const latencyMs = Math.max(1, Math.round(performance.now() - started));
+    const state = save ? this.save(raw) : undefined;
+    return { latencyMs, warning, state };
   }
 
   quote(provider: string, model: string, usage: Usage) {
@@ -286,12 +310,32 @@ export class AiService {
     );
   }
 
+  quoteScript(maxInputTokens: number, maxTokens: number) {
+    const route = this.data.routes.script;
+    if (!route && !this.mock) throw new ProviderError('missingKey');
+    return {
+      usd: route
+        ? this.quote(route.provider, route.model, { input: maxInputTokens, output: maxTokens })
+        : 0,
+      vnd: route
+        ? this.quote(route.provider, route.model, { input: maxInputTokens, output: maxTokens }) *
+          this.data.budget.usdToVnd
+        : 0,
+    };
+  }
+
   generateFor(
     job: keyof Routing,
     request: Omit<Parameters<LLMProvider['generate']>[0], 'model'>,
     maxInputTokens: number,
   ) {
     const route = this.data.routes[job];
+    if (!route && this.mock) {
+      const { llm } = this.mock;
+      return this.run('mock', 'demo-editorial', {}, () =>
+        llm.generate({ ...request, model: 'demo-editorial' }),
+      );
+    }
     if (!route) throw new ProviderError('missingKey');
     return this.generate(route.provider, { ...request, model: route.model }, maxInputTokens);
   }

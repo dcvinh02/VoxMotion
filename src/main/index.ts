@@ -1,3 +1,4 @@
+import { generateScript, saveScriptDraft, scriptQuote } from './scriptDraft';
 import { readWavInfo } from '../audio/wav';
 import {
   downloadRecognitionModels,
@@ -247,7 +248,9 @@ function registerIpc(): void {
   ipcMain.handle(IPC.aiList, (_event, id: unknown, kind: unknown, refresh: unknown) =>
     aiResult(() => aiService().list(id, kind, refresh)),
   );
-  ipcMain.handle(IPC.aiCheck, (_event, id: unknown) => aiResult(() => aiService().check(id)));
+  ipcMain.handle(IPC.aiCheck, (_event, input: unknown, save: unknown) =>
+    aiResult(() => aiService().check(input, save)),
+  );
   ipcMain.handle(IPC.getBootstrap, (): BootstrapInfo => ({
     settings: settings.get(),
     systemLanguage: systemLanguage(),
@@ -586,6 +589,21 @@ function registerIpc(): void {
   ipcMain.handle(IPC.libraryModel, () => modelAvailable(dataDir));
   ipcMain.handle(IPC.libraryDownloadModel, () =>
     withLibrary((_store, dir) => downloadLibraryModel(dir)),
+  );
+  ipcMain.handle(IPC.scriptQuote, (_event, input: unknown) =>
+    aiResult(() => scriptQuote(aiService(), input)),
+  );
+  ipcMain.handle(IPC.scriptRun, (_event, input: unknown, approvedUsd: unknown) =>
+    aiResult(() =>
+      withLibrary(async (store, dir) => {
+        if (scriptQuote(aiService(), input).usd > z.number().nonnegative().parse(approvedUsd))
+          throw new ProviderError('price');
+        const result = await generateScript(input, store, aiService());
+        const saved = saveScriptDraft(dir, store, result, mockMode);
+        revealable.add(saved.projectFile);
+        return saved;
+      }),
+    ),
   );
   ipcMain.handle(IPC.librarySummary, (_event, limit: unknown) =>
     withLibrary((store) =>

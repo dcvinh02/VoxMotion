@@ -631,24 +631,25 @@ export class LibraryStore {
     const categories = this.db
       .prepare(
         `
-      SELECT c.id,c.vi,c.en,count(*) AS total FROM assets a JOIN categories c ON a.category_id=c.id
+      SELECT c.id,c.slug,c.vi,c.en,count(*) AS total FROM assets a JOIN categories c ON a.category_id=c.id
       WHERE a.review='approved' AND a.trashed=0 GROUP BY c.id ORDER BY total DESC,c.id LIMIT 40
     `,
       )
-      .all() as { id: number; vi: string; en: string; total: number }[];
-    const total = this.db.prepare("SELECT count(*) AS n FROM assets WHERE review='approved'").get()!
-      .n;
+      .all() as { id: number; slug: string; vi: string; en: string; total: number }[];
+    const total = this.db
+      .prepare("SELECT count(*) AS n FROM assets WHERE review='approved' AND trashed=0")
+      .get()!.n;
     const lines: string[] = [`Approved assets / Tài nguyên đã duyệt: ${total}`];
     const tags = this.db.prepare(`
       SELECT min(l.label) AS label FROM assets a JOIN asset_labels l ON a.id=l.asset_id
-      WHERE a.category_id=? AND a.review='approved' GROUP BY l.key ORDER BY count(*) DESC,l.key LIMIT 4
+      WHERE a.category_id=? AND a.review='approved' AND a.trashed=0 GROUP BY l.key ORDER BY count(*) DESC,l.key LIMIT 4
     `);
     for (const c of categories) {
       const labels = tags
         .all(c.id)
-        .map((row) => row.key)
+        .map((row) => row.label)
         .join(', ');
-      const line = `${c.vi} / ${c.en}: ${c.total}${labels ? ` · ${labels}` : ''}`;
+      const line = `[${c.slug}] ${c.vi} / ${c.en}: ${c.total}${labels ? ` · ${labels}` : ''}`;
       if (lines.join('\n').length + line.length + 1 > limit) break;
       lines.push(line);
     }

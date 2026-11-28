@@ -44,7 +44,9 @@ export function HomePage({ appVersion }: { appVersion: string }) {
               variant="primary"
               size="lg"
               icon={<Icon name="plus" size={20} />}
-              onClick={() => setComingOpen(true)}
+              onClick={() => {
+                window.location.hash = '#/projects';
+              }}
               data-testid="home-create"
             >
               {t('home.create')}

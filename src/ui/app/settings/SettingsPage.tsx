@@ -133,9 +133,20 @@ export function SettingsPage({ api, preferences, platform }: SettingsPageProps) 
 
   return (
     <div className="vm-page vm-settings" data-testid="page-settings">
-      <header className="vm-page__header">
+      <header className="vm-page__header vm-settings__header">
         <h1 className="vm-page__title">{t('nav.settings')}</h1>
         <p className="vm-page__description">{t('pages.settings.description')}</p>
+        <Button
+          size="sm"
+          className="vm-settings__ai-link"
+          onClick={() => {
+            const section = document.getElementById('ai-settings');
+            section?.scrollIntoView({ block: 'start' });
+            section?.querySelector('button')?.focus({ preventScroll: true });
+          }}
+        >
+          {t('ai.title')}
+        </Button>
       </header>
 
       <Card className="vm-settings__card" data-testid="settings-data">

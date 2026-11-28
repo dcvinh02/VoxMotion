@@ -9,6 +9,8 @@ export type FakeApi = { [K in keyof VoxMotionApi]: Mock<VoxMotionApi[K]> };
 export function fakeApi(bootstrap: BootstrapInfo, events: LogEvent[] = []): FakeApi {
   let saved: AppSettings = bootstrap.settings;
   const api = {
+    scriptQuote: vi.fn(async () => ({ ok: false, error: 'missingKey' }) as const),
+    scriptRun: vi.fn(async () => ({ ok: false, error: 'missingKey' }) as const),
     aiState: vi.fn<VoxMotionApi['aiState']>(async () => ({
       ok: true,
       data: {

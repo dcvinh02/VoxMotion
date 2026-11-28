@@ -3,7 +3,8 @@ import { useTranslation } from 'react-i18next';
 import {
   jobs,
   keyHelp,
-  vendors,
+  providerGroups,
+  type ProviderGroup,
   type AiError,
   type AiResult,
   type AiState,
@@ -18,8 +19,6 @@ import { text } from '../../feedback/types';
 import { TaskProgress } from '../../feedback/TaskProgress';
 import './AiSettings.css';
 
-const llmVendors: Vendor[] = ['claude', 'openai', 'gemini', 'compatible'];
-const voiceVendors: Vendor[] = ['openai', 'elevenlabs', 'google', 'local'];
 const names: Record<Vendor, string> = {
   claude: 'Claude',
   openai: 'OpenAI',
@@ -29,16 +28,31 @@ const names: Record<Vendor, string> = {
   google: 'Google Cloud',
   local: 'Local TTS',
 };
-const blank = { id: '', name: '', vendor: 'claude' as Vendor, endpoint: '' };
+const blank = (group: ProviderGroup): ProviderConfig => ({
+  id: '',
+  name: '',
+  vendor: providerGroups[group][0],
+  endpoint: '',
+  group,
+});
+
+function providersIn(state: AiState | undefined, group: ProviderGroup) {
+  return (
+    state?.providers.filter(
+      (p) => (!p.group || p.group === group) && providerGroups[group].some((v) => v === p.vendor),
+    ) ?? []
+  );
+}
 
 export function AiSettings({ api, costs = false }: { api: VoxMotionApi; costs?: boolean }) {
   const { t, i18n } = useTranslation();
   const [state, setState] = useState<AiState>();
-  const [config, setConfig] = useState<ProviderConfig>(blank);
+  const [group, setGroup] = useState<ProviderGroup>('tasks');
+  const [config, setConfig] = useState<ProviderConfig>(() => blank('tasks'));
   const [key, setKey] = useState('');
   const [clearKey, setClearKey] = useState(false);
-  const [kind, setKind] = useState<'models' | 'voices'>('models');
   const [items, setItems] = useState<CatalogItem[]>([]);
+  const [routeModels, setRouteModels] = useState<Record<string, CatalogItem[]>>({});
   const [query, setQuery] = useState('');
   const [capability, setCapability] = useState('');
   const runTask = useRunTask();
@@ -61,8 +75,10 @@ export function AiSettings({ api, costs = false }: { api: VoxMotionApi; costs?: 
       .aiState()
       .then((result) => {
         if (!active) return;
-        if (result.ok) update(result.data);
-        else setError(result.error);
+        if (result.ok) {
+          update(result.data);
+          if (!costs) setConfig(providersIn(result.data, 'tasks').at(-1) ?? blank('tasks'));
+        } else setError(result.error);
       })
       .catch(() => {
         if (active) setError('storage');
@@ -70,7 +86,7 @@ export function AiSettings({ api, costs = false }: { api: VoxMotionApi; costs?: 
     return () => {
       active = false;
     };
-  }, [api]);
+  }, [api, costs]);
 
   async function perform<T>(action: () => Promise<AiResult<T>>, done: (value: T) => void) {
     setError(undefined);
@@ -90,17 +106,36 @@ export function AiSettings({ api, costs = false }: { api: VoxMotionApi; costs?: 
     }
   }
 
+  function clearEditor(next: ProviderConfig) {
+    setConfig(next);
+    setKey('');
+    setClearKey(false);
+    setItems([]);
+    setQuery('');
+    setCapability('');
+    setError(undefined);
+    setMessage('');
+  }
+
+  function input() {
+    return {
+      ...config,
+      id: config.id || crypto.randomUUID(),
+      group: config.id ? config.group : group,
+      name: config.name.trim() || names[config.vendor],
+      key: clearKey ? '' : key || undefined,
+    };
+  }
+
   function save(event: FormEvent) {
     event.preventDefault();
-    const id = config.id || crypto.randomUUID();
+    const payload = input();
     void perform(
-      () => api.aiSave({ ...config, id, key: clearKey ? '' : key || undefined }),
+      () => api.aiSave(payload),
       (value) => {
         update(value);
-        setConfig({ ...config, id });
-        setKey('');
-        setClearKey(false);
-        setItems([]);
+        const saved = value.providers.find((p) => p.id === payload.id);
+        if (saved) clearEditor(saved);
         setMessage(t('ai.saved'));
       },
     );
@@ -108,10 +143,15 @@ export function AiSettings({ api, costs = false }: { api: VoxMotionApi; costs?: 
 
   const help = keyHelp[config.vendor];
   const current = state?.providers.find((v) => v.id === config.id);
-  const supportsModels = llmVendors.includes(config.vendor);
-  const supportsVoices = voiceVendors.includes(config.vendor);
-  const catalogKind =
-    supportsModels && supportsVoices ? kind : supportsModels ? 'models' : 'voices';
+  const catalogReady =
+    current &&
+    current.vendor === config.vendor &&
+    current.endpoint === config.endpoint &&
+    !key &&
+    !clearKey;
+  const catalogKind = group === 'tasks' ? 'models' : 'voices';
+  const visibleProviders = providersIn(state, group);
+  const saveOnCheck = !current || Boolean(key.trim());
   const languages = [...new Set(items.flatMap((v) => v.languages ?? []))].sort();
   const filtered = items.filter(
     (item) =>
@@ -150,12 +190,36 @@ export function AiSettings({ api, costs = false }: { api: VoxMotionApi; costs?: 
 
   return (
     <section
-      className={`vm-ai ${costs ? 'vm-page' : 'vm-settings__card'}`}
+      className={`vm-ai ${costs ? 'vm-page' : 'vm-card vm-settings__card'}`}
       id="ai-settings"
       data-testid={costs ? 'page-costs' : 'settings-ai'}
       aria-label={t(costs ? 'ai.costs' : 'ai.title')}
     >
-      {costs ? <h1>{t('ai.costs')}</h1> : <h2>{t('ai.title')}</h2>}
+      {costs ? (
+        <h1>{t('ai.costs')}</h1>
+      ) : (
+        <header className="vm-ai__header">
+          <h2>{t('ai.title')}</h2>
+          <nav className="vm-ai__switch" aria-label={t('ai.title')}>
+            {(['tasks', 'speech'] as const).map((value) => (
+              <button
+                key={value}
+                type="button"
+                disabled={busy}
+                aria-pressed={value === group}
+                onClick={() => {
+                  if (value === group) return;
+                  setGroup(value);
+                  clearEditor(providersIn(state, value).at(-1) ?? blank(value));
+                }}
+              >
+                {t(`ai.sections.${value}`)}
+              </button>
+            ))}
+          </nav>
+          <p>{t(`ai.sectionHelp.${group}`)}</p>
+        </header>
+      )}
       {error && (
         <p role="alert">
           {t(`ai.errors.${error}`)}
@@ -335,17 +399,14 @@ export function AiSettings({ api, costs = false }: { api: VoxMotionApi; costs?: 
                     <select
                       aria-label={t('ai.provider')}
                       value={config.id}
-                      onChange={(e) => {
-                        setConfig(state.providers.find((v) => v.id === e.target.value) ?? blank);
-                        setItems([]);
-                        setKey('');
-                        setClearKey(false);
-                        setError(undefined);
-                        setCapability('');
-                      }}
+                      onChange={(e) =>
+                        clearEditor(
+                          visibleProviders.find((v) => v.id === e.target.value) ?? blank(group),
+                        )
+                      }
                     >
                       <option value="">{t('ai.add')}</option>
-                      {state.providers.map((p) => (
+                      {visibleProviders.map((p) => (
                         <option key={p.id} value={p.id}>
                           {p.name}
                         </option>
@@ -358,11 +419,10 @@ export function AiSettings({ api, costs = false }: { api: VoxMotionApi; costs?: 
                       aria-label={t('ai.vendor')}
                       value={config.vendor}
                       onChange={(e) => {
-                        setConfig({ ...config, vendor: e.target.value as Vendor, endpoint: '' });
-                        setItems([]);
+                        clearEditor({ ...config, vendor: e.target.value as Vendor, endpoint: '' });
                       }}
                     >
-                      {vendors.map((v) => (
+                      {providerGroups[group].map((v) => (
                         <option key={v} value={v}>
                           {names[v]}
                         </option>
@@ -372,7 +432,7 @@ export function AiSettings({ api, costs = false }: { api: VoxMotionApi; costs?: 
                   <label>
                     {t('ai.name')}
                     <input
-                      required
+                      placeholder={names[config.vendor]}
                       maxLength={100}
                       value={config.name}
                       onChange={(e) => setConfig({ ...config, name: e.target.value })}
@@ -387,7 +447,11 @@ export function AiSettings({ api, costs = false }: { api: VoxMotionApi; costs?: 
                       required
                       placeholder={t('ai.endpointExample')}
                       value={config.endpoint ?? ''}
-                      onChange={(e) => setConfig({ ...config, endpoint: e.target.value })}
+                      onChange={(e) => {
+                        setConfig({ ...config, endpoint: e.target.value });
+                        setItems([]);
+                        setMessage('');
+                      }}
                     />
                   </label>
                 )}
@@ -402,7 +466,11 @@ export function AiSettings({ api, costs = false }: { api: VoxMotionApi; costs?: 
                       placeholder={current?.hasKey ? '••••••••' : undefined}
                       disabled={clearKey}
                       value={key}
-                      onChange={(e) => setKey(e.target.value)}
+                      onChange={(e) => {
+                        setKey(e.target.value);
+                        setMessage('');
+                        setError(undefined);
+                      }}
                     />
                   </label>
                   {current?.hasKey && (
@@ -416,204 +484,223 @@ export function AiSettings({ api, costs = false }: { api: VoxMotionApi; costs?: 
                     </label>
                   )}
                   {help && (
-                    <a href={help} target="_blank" rel="noreferrer" aria-label={t('ai.help')}>
+                    <a
+                      className="vm-ai__help"
+                      href={help}
+                      target="_blank"
+                      rel="noreferrer"
+                      aria-label={t('ai.help')}
+                    >
                       ?
                     </a>
                   )}
-                  <button>{t('ai.save')}</button>
                   <button
+                    className="vm-ai__primary"
                     type="button"
-                    disabled={!current}
-                    onClick={() =>
+                    onClick={() => {
+                      const payload = input();
                       void perform(
-                        () => api.aiCheck(config.id),
-                        () => setMessage(t('ai.connected')),
-                      )
-                    }
+                        () => api.aiCheck(payload, saveOnCheck),
+                        (result) => {
+                          if (result.state) {
+                            update(result.state);
+                            const saved = result.state.providers.find((p) => p.id === payload.id);
+                            if (saved) clearEditor(saved);
+                          }
+                          setMessage(
+                            t(result.state ? 'ai.connectedSaved' : 'ai.connected', {
+                              ms: result.latencyMs,
+                            }),
+                          );
+                          setError(result.warning);
+                        },
+                      );
+                    }}
                   >
-                    {t('ai.check')}
+                    {t(saveOnCheck ? 'ai.checkSave' : 'ai.check')}
                   </button>
+                  <button>{t('ai.save')}</button>
                 </div>
+                <p className="vm-ai__hint">{t('ai.checkHelp')}</p>
                 {config.vendor === 'local' && <p>{t('ai.localHelp')}</p>}
                 {config.vendor === 'google' && <p>{t('ai.googleHelp')}</p>}
               </fieldset>
             </form>
-            <div className="vm-ai__row">
-              {supportsModels && supportsVoices && (
-                <label>
-                  {t('ai.catalog')}
-                  <select
-                    value={kind}
-                    onChange={(e) => {
-                      setKind(e.target.value as typeof kind);
-                      setItems([]);
-                      setCapability('');
-                    }}
-                  >
-                    <option value="models">{t('ai.models')}</option>
-                    <option value="voices">{t('ai.voices')}</option>
-                  </select>
-                </label>
-              )}
-              {[false, true].map((refresh) => (
-                <button
-                  key={String(refresh)}
-                  type="button"
-                  disabled={busy || !current}
-                  onClick={() =>
-                    void perform(() => api.aiList(config.id, catalogKind, refresh), setItems)
-                  }
-                >
-                  {t(refresh ? 'ai.refresh' : catalogKind === 'models' ? 'ai.models' : 'ai.voices')}
-                </button>
-              ))}
-              <label>
-                {t('ai.search')}
-                <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} />
-              </label>
-              <label>
-                {t('ai.filter')}
-                <select
-                  aria-label={t('ai.filter')}
-                  value={capability}
-                  onChange={(e) => setCapability(e.target.value)}
-                >
-                  <option value="">{t('ai.all')}</option>
-                  {catalogKind === 'models' && (
-                    <>
-                      <option value="image">{t('ai.image')}</option>
-                      <option value="json">{t('ai.json')}</option>
-                    </>
-                  )}
-                  {languages.map((language) => (
-                    <option key={language}>{language}</option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            {items.length > 0 && (
-              <div className="vm-ai__table">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>{t('ai.name')}</th>
-                      <th>{t('ai.identifier')}</th>
-                      {catalogKind === 'models' ? (
-                        <>
-                          <th>{t('ai.image')}</th>
-                          <th>{t('ai.json')}</th>
-                          <th>{t('ai.context')}</th>
-                        </>
-                      ) : (
-                        <th>{t('ai.languages')}</th>
+            {catalogReady && (
+              <>
+                <div className="vm-ai__row">
+                  {[false, true].map((refresh) => (
+                    <button
+                      key={String(refresh)}
+                      type="button"
+                      disabled={busy || !current}
+                      onClick={() =>
+                        void perform(() => api.aiList(config.id, catalogKind, refresh), setItems)
+                      }
+                    >
+                      {t(
+                        refresh
+                          ? 'ai.refresh'
+                          : catalogKind === 'models'
+                            ? 'ai.models'
+                            : 'ai.voices',
                       )}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filtered.map((item) => (
-                      <tr key={item.id}>
-                        <td>{item.name}</td>
-                        <td>{item.id}</td>
-                        {catalogKind === 'models' ? (
-                          <>
-                            <td>{item.image == null ? '—' : t(item.image ? 'ai.yes' : 'ai.no')}</td>
-                            <td>{item.json == null ? '—' : t(item.json ? 'ai.yes' : 'ai.no')}</td>
-                            <td>{item.context ?? '—'}</td>
-                          </>
-                        ) : (
-                          <td>{item.languages?.join(', ') || '—'}</td>
-                        )}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </button>
+                  ))}
+                  <label>
+                    {t('ai.search')}
+                    <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} />
+                  </label>
+                  <label>
+                    {t('ai.filter')}
+                    <select
+                      aria-label={t('ai.filter')}
+                      value={capability}
+                      onChange={(e) => setCapability(e.target.value)}
+                    >
+                      <option value="">{t('ai.all')}</option>
+                      {catalogKind === 'models' && (
+                        <>
+                          <option value="image">{t('ai.image')}</option>
+                          <option value="json">{t('ai.json')}</option>
+                        </>
+                      )}
+                      {languages.map((language) => (
+                        <option key={language}>{language}</option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                {items.length > 0 && (
+                  <div className="vm-ai__table">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>{t('ai.name')}</th>
+                          <th>{t('ai.identifier')}</th>
+                          {catalogKind === 'models' ? (
+                            <>
+                              <th>{t('ai.image')}</th>
+                              <th>{t('ai.json')}</th>
+                              <th>{t('ai.context')}</th>
+                            </>
+                          ) : (
+                            <th>{t('ai.languages')}</th>
+                          )}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {filtered.map((item) => (
+                          <tr key={item.id}>
+                            <td>{item.name}</td>
+                            <td>{item.id}</td>
+                            {catalogKind === 'models' ? (
+                              <>
+                                <td>
+                                  {item.image == null ? '—' : t(item.image ? 'ai.yes' : 'ai.no')}
+                                </td>
+                                <td>
+                                  {item.json == null ? '—' : t(item.json ? 'ai.yes' : 'ai.no')}
+                                </td>
+                                <td>{item.context ?? '—'}</td>
+                              </>
+                            ) : (
+                              <td>{item.languages?.join(', ') || '—'}</td>
+                            )}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </>
             )}
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void perform(
-                  () => api.aiRoute(routes),
-                  (value) => {
-                    update(value);
-                    setMessage(t('ai.saved'));
-                  },
-                );
-              }}
-            >
-              <fieldset disabled={busy}>
-                <legend>{t('ai.routes')}</legend>
-                {jobs.map((job) => (
-                  <div className="vm-ai__row" key={job}>
-                    <label>
-                      {t(`ai.jobs.${job}`)}
-                      <select
-                        aria-label={t(`ai.jobs.${job}`)}
-                        value={routes[job]?.provider ?? ''}
-                        onChange={(e) => {
-                          const next = { ...routes };
-                          if (e.target.value) next[job] = { provider: e.target.value, model: '' };
-                          else delete next[job];
-                          setRoutes(next);
-                          if (e.target.value)
-                            void perform(
-                              () => api.aiList(e.target.value, 'models'),
-                              (models) => {
-                                setConfig(
-                                  state.providers.find((p) => p.id === next[job]?.provider) ??
-                                    blank,
-                                );
-                                setKind('models');
-                                setItems(models);
-                                setCapability('');
-                                setKey('');
-                                setClearKey(false);
-                              },
-                            );
-                        }}
-                      >
-                        <option value="">{t('ai.unset')}</option>
-                        {state.providers
-                          .filter((p) => llmVendors.includes(p.vendor))
-                          .map((p) => (
+            {group === 'tasks' && visibleProviders.length > 0 && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void perform(
+                    () => api.aiRoute(routes),
+                    (value) => {
+                      update(value);
+                      setMessage(t('ai.saved'));
+                    },
+                  );
+                }}
+              >
+                <fieldset disabled={busy}>
+                  <legend>{t('ai.routes')}</legend>
+                  {jobs.map((job) => (
+                    <div className="vm-ai__row" key={job}>
+                      <label>
+                        {t(`ai.jobs.${job}`)}
+                        <select
+                          aria-label={t(`ai.jobs.${job}`)}
+                          value={routes[job]?.provider ?? ''}
+                          onChange={(e) => {
+                            const next = { ...routes };
+                            if (e.target.value) next[job] = { provider: e.target.value, model: '' };
+                            else delete next[job];
+                            setRoutes(next);
+                            const provider = e.target.value;
+                            if (provider && !routeModels[provider])
+                              void perform(
+                                () => api.aiList(provider, 'models'),
+                                (models) =>
+                                  setRouteModels((previous) => ({
+                                    ...previous,
+                                    [provider]: models,
+                                  })),
+                              );
+                          }}
+                        >
+                          <option value="">{t('ai.unset')}</option>
+                          {visibleProviders.map((p) => (
                             <option key={p.id} value={p.id}>
                               {p.name}
                             </option>
                           ))}
-                      </select>
-                    </label>
-                    {routes[job] && (
-                      <label>
-                        {t('ai.model')}
-                        <input
-                          required
-                          value={routes[job].model}
-                          list={
-                            routes[job].provider === config.id && catalogKind === 'models'
-                              ? 'ai-models'
-                              : undefined
-                          }
-                          onChange={(e) => {
-                            const route = routes[job];
-                            if (route)
-                              setRoutes({ ...routes, [job]: { ...route, model: e.target.value } });
-                          }}
-                        />
+                        </select>
                       </label>
-                    )}
-                  </div>
-                ))}
-                <datalist id="ai-models">
-                  {catalogKind === 'models' &&
-                    items.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.name}
-                      </option>
-                    ))}
-                </datalist>
-                <button>{t('ai.saveRoutes')}</button>
-              </fieldset>
-            </form>
+                      {routes[job] && (
+                        <label>
+                          {t('ai.model')}
+                          <input
+                            required
+                            value={routes[job].model}
+                            list={`ai-models-${job}`}
+                            onChange={(e) => {
+                              const route = routes[job];
+                              if (route)
+                                setRoutes({
+                                  ...routes,
+                                  [job]: { ...route, model: e.target.value },
+                                });
+                            }}
+                          />
+                        </label>
+                      )}
+                    </div>
+                  ))}
+                  {jobs.map((job) => {
+                    const provider = routes[job]?.provider;
+                    const available = provider
+                      ? (routeModels[provider] ?? (provider === config.id ? items : []))
+                      : [];
+                    return (
+                      <datalist key={job} id={`ai-models-${job}`}>
+                        {available.map((item) => (
+                          <option key={item.id} value={item.id}>
+                            {item.name}
+                          </option>
+                        ))}
+                      </datalist>
+                    );
+                  })}
+                  <button>{t('ai.saveRoutes')}</button>
+                </fieldset>
+              </form>
+            )}
           </>
         ))}
     </section>

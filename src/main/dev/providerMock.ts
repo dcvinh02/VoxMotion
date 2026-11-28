@@ -1,4 +1,5 @@
 import type { MockAdapters } from '../ai-service';
+import { scriptBrief } from '../../core/project/scriptDraft';
 import { narration } from './narration';
 
 export const DEV_ONLY_MARKER = '__VOXMOTION_DEV_ONLY__';
@@ -16,6 +17,44 @@ export const mockAdapters: MockAdapters = {
       return [{ id: 'demo-editorial', name: 'VoxMotion Demo', image: true, json: true }];
     },
     async generate({ prompt, schema }) {
+      if (prompt.startsWith('PICK_ASSETS_JSON')) return { text: '{"choices":[]}', usage: {} };
+      const encoded = prompt.split('\nSCRIPT_BRIEF_JSON\n')[1]?.split('\n')[0];
+      if (encoded) {
+        const { brief: input } = JSON.parse(encoded);
+        const brief = scriptBrief.parse(input);
+        const count = Math.max(2, Math.ceil(brief.seconds / 6));
+        const scenes = Array.from({ length: count }, (_, i) => {
+          const template = i === 0 ? 'hook' : i === count - 1 ? 'closing' : 'list';
+          const english = brief.language === 'en';
+          const narration =
+            template === 'hook'
+              ? english
+                ? 'Why does the same street feel different under a row of trees?'
+                : 'Vì sao cùng một con phố lại mát hơn khi có hàng cây?'
+              : template === 'closing'
+                ? english
+                  ? 'Next time you walk, notice where the shade ends.'
+                  : 'Lần tới khi đi bộ, hãy để ý nơi bóng mát kết thúc.'
+                : english
+                  ? 'Look down at the sidewalk. A canopy keeps sunlight off the pavement.'
+                  : 'Hãy nhìn xuống vỉa hè. Tán cây giữ nắng khỏi mặt đường.';
+          return {
+            title: narration,
+            narration,
+            onScreen: english ? 'Shade changes the street' : 'Bóng mát đổi khác con phố',
+            seconds: Math.floor(brief.seconds / count) + Number(i < brief.seconds % count),
+            template,
+            textStyle: 'ink',
+            effects: [],
+            cues: [],
+            claims: [],
+            requests: [
+              { kind: 'visual', description: 'cây xanh tree', category: 'nature', tags: [] },
+            ],
+          };
+        });
+        return { text: JSON.stringify({ title: brief.topic, scenes }), usage: {} };
+      }
       const script = {
         title: 'Bóng mát đô thị',
         scenes: [

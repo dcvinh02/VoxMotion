@@ -112,6 +112,8 @@ export function createProvider(config: ProviderConfig, key?: string, fetcher = f
       code.type,
       code.status,
       detail.status,
+      detail.code,
+      detail.type,
       ...records(code.details).map((value) => value.reason),
     ];
     if (
@@ -122,6 +124,16 @@ export function createProvider(config: ProviderConfig, key?: string, fetcher = f
       )
     )
       throw new ProviderError('quota');
+    if (
+      vendor === 'elevenlabs' &&
+      (status === 403 ||
+        codes.some((c) =>
+          ['authorization_error', 'missing_permissions', 'insufficient_permissions'].includes(
+            String(c),
+          ),
+        ))
+    )
+      throw new ProviderError('permission');
     if (status === 401 || status === 403 || codes.includes('API_KEY_INVALID'))
       throw new ProviderError('auth');
     const missingResource =
@@ -135,14 +147,17 @@ export function createProvider(config: ProviderConfig, key?: string, fetcher = f
       throw new ProviderError('model');
     throw new ProviderError('response');
   }
-  async function json(path: string, body?: Row) {
+  async function responseJson(path: string, body?: Row): Promise<unknown> {
     try {
       const response: unknown = await (await request(path, body)).json();
       if (key && JSON.stringify(response)?.includes(key)) throw new ProviderError('response');
-      return row(response);
+      return response;
     } catch (error) {
       throw error instanceof ProviderError ? error : new ProviderError('response');
     }
+  }
+  async function json(path: string, body?: Row) {
+    return row(await responseJson(path, body));
   }
   async function pages(
     load: (cursor?: string) => Promise<{ items: CatalogItem[]; next?: string }>,
@@ -437,12 +452,29 @@ export function createProvider(config: ProviderConfig, key?: string, fetcher = f
   return {
     llm,
     tts,
-    check: async () => {
-      if (vendor === 'claude') await json('/models?limit=1');
-      else if (vendor === 'gemini') await json('/models?pageSize=1');
-      else if (vendor === 'elevenlabs') await json('/v2/voices?page_size=1');
-      else if (llm) await json('/models');
-      else await tts?.listVoices();
+    check: async (): Promise<'voicePermission' | undefined> => {
+      if (vendor === 'elevenlabs') {
+        try {
+          if (!Array.isArray((await json('/v2/voices?page_size=1')).voices))
+            throw new ProviderError('response');
+          return;
+        } catch (error) {
+          if (!(error instanceof ProviderError) || error.code !== 'permission') throw error;
+          if (!Array.isArray(await responseJson('/v1/models'))) throw new ProviderError('response');
+          return 'voicePermission';
+        }
+      }
+      const catalog =
+        vendor === 'claude'
+          ? (await json('/models?limit=1')).data
+          : vendor === 'gemini'
+            ? (await json('/models?pageSize=1')).models
+            : vendor === 'google'
+              ? (await json('/voices')).voices
+              : vendor === 'local'
+                ? (await json('/audio/voices')).voices
+                : (await json('/models')).data;
+      if (!Array.isArray(catalog)) throw new ProviderError('response');
     },
   };
 }

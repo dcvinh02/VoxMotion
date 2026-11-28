@@ -194,3 +194,22 @@ it('rejects plain remote HTTP, URL credentials and a remote local TTS host', () 
   ])
     expect(() => providerEndpoint(input)).toThrow('invalid');
 });
+
+it('uses xi-api-key and distinguishes an ElevenLabs voice permission restriction from an invalid key', async () => {
+  const simulate = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(
+      Response.json({ detail: { status: 'missing_permissions' } }, { status: 401 }),
+    )
+    .mockResolvedValueOnce(Response.json([{ model_id: 'example' }]))
+    .mockResolvedValueOnce(
+      Response.json({ detail: { status: 'invalid_api_key' } }, { status: 401 }),
+    );
+  const adapter = createProvider(config('elevenlabs'), key, simulate);
+  await expect(adapter.check()).resolves.toBe('voicePermission');
+  expect(simulate.mock.calls[0]?.[0]).toContain('/v2/voices?page_size=1');
+  expect(simulate.mock.calls[1]?.[0]).toContain('/v1/models');
+  expect(simulate.mock.calls[1]?.[1]?.headers).toMatchObject({ 'xi-api-key': key });
+  await expect(adapter.check()).rejects.toThrow('auth');
+  expect(simulate).toHaveBeenCalledTimes(3);
+});
