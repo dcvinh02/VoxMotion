@@ -41,6 +41,7 @@ export const draftScene = z.object({
 });
 export const draftResponse = z.object({ title: short, scenes: z.array(draftScene).min(2).max(40) });
 export const draftDetails = draftScene.extend({
+  onScreen: z.string().trim().max(300),
   matches: z.array(z.object({ id: z.number().int().positive(), name: short }).nullable()),
   issues: z.array(z.string()),
 });

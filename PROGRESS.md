@@ -1,5 +1,21 @@
 # VoxMotion – Tiến độ
 
+## B3.3 – Sửa và duyệt kịch bản
+
+- **Dự án** mở lại bản nháp đã lưu. Mỗi cảnh sửa được lời đọc, chữ trên màn hình và dẫn nguồn.
+  Có thêm, xóa, đổi thứ tự và ước tính thời lượng, số ký tự cho từng cảnh và toàn kịch bản.
+- Viết lại một cảnh kèm ghi chú giữ nguyên các cảnh khác. Viết lại toàn bộ yêu cầu xác nhận
+  báo giá. Có báo giá và nghe thử một câu bằng giọng đã chọn.
+- Tiến trình chính kiểm tra lại nguồn và lưu trạng thái duyệt trước khi tạo giọng cho cảnh.
+  Âm thanh được lưu theo nội dung lời đọc và cấu hình giọng. Sửa lời đọc một cảnh chỉ tạo lại
+  cảnh đó sau khi duyệt lại. Chỉ đổi chữ trên màn hình hoặc thứ tự cảnh vẫn dùng được âm thanh
+  cũ. Lượt bị gián đoạn giữ các cảnh đã hoàn thành.
+- Lưu tối đa 50 phiên bản. Có so sánh song song, khôi phục và kiểm tra xung đột phiên bản.
+  Audio WAV/MP3 và mốc từ nếu provider trả về được giữ trong dự án để ghép ở batch sau.
+- Kiểm thử backend chặn tạo giọng trước khi duyệt, chặn số liệu thiếu nguồn, chỉ tái tạo cảnh
+  đổi lời đọc và xác nhận lịch sử, khôi phục. Kiểm tra UI Electron với MockProvider đã duyệt và
+  tạo giọng ba cảnh, sửa một cảnh, tạo lại đúng một cảnh rồi khôi phục bản cũ. Không gọi API AI thật.
+
 ## B3.2 – Sinh kịch bản dựa trên dữ kiện và Kho
 
 - **Tạo video mới → Dự án** có form chủ đề, mục đích, khán giả, giọng văn, thời lượng,

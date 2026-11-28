@@ -1,3 +1,4 @@
+import type { EditorCommand, EditorResult } from '../core/project/scriptEditor';
 import type { AiResult } from '../core/ai';
 import type { ScriptBrief, ScriptQuote, ScriptRun } from '../core/project/scriptDraft';
 import type { AiApi } from '../core/ai';
@@ -45,6 +46,8 @@ export type LogExportFormat = 'jsonl' | 'txt';
 
 /** The only bridge between the interface and the main process. */
 export interface VoxMotionApi {
+  scriptProjects(): Promise<AiResult<{ file: string; title: string; date: string }[]>>;
+  scriptEdit(file: string, command: EditorCommand): Promise<AiResult<EditorResult>>;
   scriptQuote(input: ScriptBrief): Promise<AiResult<ScriptQuote>>;
   scriptRun(input: ScriptBrief, approvedUsd: number): Promise<AiResult<ScriptRun>>;
   aiState: AiApi['state'];

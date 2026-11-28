@@ -340,8 +340,19 @@ export class AiService {
     return this.generate(route.provider, { ...request, model: route.model }, maxInputTokens);
   }
 
+  quoteSpeech(provider: string, model: string, chars: number) {
+    const adapters = this.speechAdapter(provider);
+    if (!adapters) throw new ProviderError('invalid');
+    return this.quote(provider, model, { chars });
+  }
+
+  private speechAdapter(provider: string) {
+    if (provider === 'mock' && this.mock) return this.mock.tts;
+    return this.adapters(provider).tts;
+  }
+
   synthesize(provider: string, request: Parameters<TTSProvider['synthesize']>[0]) {
-    const tts = this.adapters(provider).tts;
+    const tts = this.speechAdapter(provider);
     if (!tts) throw new ProviderError('invalid');
     return this.run(provider, request.model, { chars: [...request.text].length }, () =>
       tts.synthesize(request),

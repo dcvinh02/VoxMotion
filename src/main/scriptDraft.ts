@@ -38,8 +38,11 @@ const facts = (text: string) =>
     (m[1] ?? m[2] ?? m[0]).trim().normalize('NFC').toLowerCase(),
   );
 
-export function sourceIssues(scene: ScriptResponse['scenes'][number], brief: ScriptBrief) {
-  const byId = new Map(brief.sources.map((s, i) => [`source-${i + 1}`, s]));
+export function sourceIssues(
+  scene: Pick<ScriptResponse['scenes'][number], 'title' | 'narration' | 'onScreen' | 'claims'>,
+  brief: { sources: { id?: string; title: string; content: string }[] },
+) {
+  const byId = new Map(brief.sources.map((s, i) => [s.id ?? `source-${i + 1}`, s]));
   const supported = new Set<string>();
   const issues: string[] = [];
   for (const { value, sourceId } of scene.claims) {

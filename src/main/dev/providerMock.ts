@@ -17,6 +17,20 @@ export const mockAdapters: MockAdapters = {
       return [{ id: 'demo-editorial', name: 'VoxMotion Demo', image: true, json: true }];
     },
     async generate({ prompt, schema }) {
+      if (prompt.startsWith('SCRIPT_REWRITE_V1')) {
+        const input = JSON.parse(prompt.split('\n').at(-1) ?? '{}');
+        return {
+          text: JSON.stringify({
+            scenes: input.scenes.map((scene: { narration: string }) => ({
+              ...scene,
+              narration:
+                scene.narration +
+                (input.language === 'vi' ? ' Hãy quan sát kỹ hơn.' : ' Take a closer look.'),
+            })),
+          }),
+          usage: {},
+        };
+      }
       if (prompt.startsWith('PICK_ASSETS_JSON')) return { text: '{"choices":[]}', usage: {} };
       const encoded = prompt.split('\nSCRIPT_BRIEF_JSON\n')[1]?.split('\n')[0];
       if (encoded) {

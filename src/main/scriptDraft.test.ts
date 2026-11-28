@@ -88,7 +88,7 @@ it('marks fabricated figures even when a source ID exists and caps repair attemp
   const madeUp = structuredClone(good);
   madeUp.scenes[0]!.onScreen = 'Tree cover is 50%.';
   madeUp.scenes[0]!.claims[0]!.value = '50%';
-  expect(sourceIssues(madeUp.scenes[0]!, { ...brief, language: 'en' })).toContain('50%');
+  expect(sourceIssues(madeUp.scenes[0]!, { sources: brief.sources })).toContain('50%');
   const generateFor = vi.fn().mockResolvedValue(response(madeUp));
   const result = await generateScript(brief, store, { generateFor });
   expect(generateFor).toHaveBeenCalledTimes(3);

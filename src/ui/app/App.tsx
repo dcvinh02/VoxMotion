@@ -161,7 +161,7 @@ function Shell({
   } else if (route === 'home') {
     page = <HomePage appVersion={appVersion} />;
   } else if (route === 'projects') {
-    page = <ScriptPage api={api} />;
+    page = <ScriptPage api={api} mock={mockMode} />;
   } else if (route === 'library') {
     page = <LibraryPage api={api} />;
   } else if (route === 'costs') {

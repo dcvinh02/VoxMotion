@@ -1,0 +1,100 @@
+import { z } from 'zod';
+import { draftDetails, draftScene } from './scriptDraft';
+
+export const editableScene = z.object({
+  id: z.string().min(1).max(120),
+  title: z.string().trim().min(1).max(300),
+  narration: z.string().trim().min(1).max(800),
+  onScreen: z.string().trim().max(300),
+  claims: draftScene.shape.claims,
+});
+export const sceneEdits = z.array(editableScene).min(1).max(40);
+export type EditableScene = z.infer<typeof editableScene>;
+export type SceneEdit = EditableScene & {
+  issues: string[];
+  seconds: number;
+  voiceReady: boolean;
+  assets: Pick<z.infer<typeof draftDetails>, 'requests' | 'matches' | 'template'> | undefined;
+};
+export const voiceChoice = z.object({
+  provider: z.string().min(1).max(120),
+  model: z.string().trim().min(1).max(160),
+  voice: z.string().trim().min(1).max(160),
+  language: z.string().regex(/^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/),
+});
+export type VoiceChoice = z.infer<typeof voiceChoice>;
+export const scriptRevision = z.object({
+  id: z.string().uuid(),
+  date: z.string(),
+  scenes: z
+    .array(editableScene.extend({ draft: draftDetails.optional() }))
+    .min(1)
+    .max(40),
+});
+export const sceneVoice = z.object({
+  sceneId: z.string().max(120),
+  signature: z.string().regex(/^[a-f0-9]{64}$/),
+  file: z.string().regex(/^assets\/voice-[a-f0-9]{64}\.(wav|mp3)$/),
+  words: z
+    .array(
+      z.object({
+        text: z.string(),
+        startMs: z.number().nonnegative(),
+        endMs: z.number().nonnegative(),
+      }),
+    )
+    .optional(),
+});
+const revision = z.string().uuid().optional();
+const approvedUsd = z.number().finite().nonnegative();
+export const editorCommand = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('open') }),
+  z.object({ action: z.literal('save'), revision, scenes: sceneEdits }),
+  z.object({ action: z.literal('restore'), revision, version: z.string().uuid() }),
+  z.object({ action: z.literal('approve'), revision }),
+  z.object({
+    action: z.literal('rewriteQuote'),
+    revision,
+    scene: z.string().max(120).optional(),
+    note: z.string().trim().max(800),
+  }),
+  z.object({
+    action: z.literal('rewrite'),
+    revision,
+    scene: z.string().max(120).optional(),
+    note: z.string().trim().max(800),
+    approvedUsd,
+  }),
+  z.object({
+    action: z.literal('voiceQuote'),
+    revision,
+    voice: voiceChoice,
+    sample: z.string().trim().min(1).max(300).optional(),
+  }),
+  z.object({ action: z.literal('voice'), revision, voice: voiceChoice, approvedUsd }),
+  z.object({
+    action: z.literal('preview'),
+    revision,
+    voice: voiceChoice,
+    sample: z.string().trim().min(1).max(300),
+    approvedUsd,
+  }),
+]);
+export type EditorCommand = z.infer<typeof editorCommand>;
+export type EditorState = {
+  revision?: string;
+  approved: boolean;
+  voiceChoice?: VoiceChoice;
+  title: string;
+  language: 'vi' | 'en';
+  scenes: SceneEdit[];
+  sources: { id: string; title: string }[];
+  versions: z.infer<typeof scriptRevision>[];
+};
+export type EditorResult =
+  | { kind: 'project'; project: EditorState; generated?: number }
+  | { kind: 'quote'; usd: number; characters?: number }
+  | { kind: 'audio'; data: string };
+export function estimateSceneSeconds(text: string) {
+  return Math.max(1, Math.ceil((text.trim().match(/\S+/g)?.length ?? 0) / 2.6));
+}

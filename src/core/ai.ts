@@ -77,6 +77,9 @@ export type Routing = z.infer<typeof routingSchema>;
 export type AiError =
   | 'missingKey'
   | 'auth'
+  | 'unapproved'
+  | 'unsupportedClaims'
+  | 'staleScript'
   | 'permission'
   | 'voicePermission'
   | 'credentialFormat'

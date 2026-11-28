@@ -1,0 +1,622 @@
+import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import {
+  estimateSceneSeconds,
+  sceneEdits,
+  voiceChoice,
+  type EditableScene,
+  type EditorCommand,
+  type EditorResult,
+  type EditorState,
+  type VoiceChoice,
+} from '@core/project/scriptEditor';
+import { providerGroups, type AiError, type AiState, type CatalogItem } from '@core/ai';
+import type { VoxMotionApi } from '../../../preload/api';
+import { Card } from '../../components/Card';
+import { Button } from '../../components/Button';
+import { useRunTask, useTask } from '../../feedback/TaskContext';
+import { TaskProgress } from '../../feedback/TaskProgress';
+import { text } from '../../feedback/types';
+
+type Quote = {
+  usd: number;
+  characters?: number;
+  next: Extract<EditorCommand, { approvedUsd: number }>;
+};
+
+export function ScriptEditor({
+  api,
+  file,
+  mock,
+}: {
+  api: VoxMotionApi;
+  file: string;
+  mock?: boolean;
+}) {
+  const { t, i18n } = useTranslation();
+  const [project, setProject] = useState<EditorState>();
+  const [scenes, setScenes] = useState<EditableScene[]>([]);
+  const [thumbnails, setThumbnails] = useState<Record<number, string>>({});
+  const [error, setError] = useState<AiError>();
+  const [providers, setProviders] = useState<AiState['providers']>([]);
+  const [voices, setVoices] = useState<CatalogItem[]>([]);
+  const [voice, setVoice] = useState<VoiceChoice>({
+    provider: mock ? 'mock' : '',
+    model: mock ? 'demo' : '',
+    voice: mock ? 'demo-vi' : '',
+    language: 'vi-VN',
+  });
+  const [sample, setSample] = useState('');
+  const [audio, setAudio] = useState('');
+  const [version, setVersion] = useState('');
+  const [note, setNote] = useState('');
+  const [quote, setQuote] = useState<Quote>();
+  const [generated, setGenerated] = useState<number>();
+  const [taskId, setTaskId] = useState<string>();
+  const runTask = useRunTask();
+  const task = useTask(taskId);
+  const busy = task?.status === 'running';
+
+  function accept(state: EditorState) {
+    setProject(state);
+    setScenes(state.scenes);
+  }
+  useEffect(() => {
+    let active = true;
+    void api
+      .scriptEdit(file, { action: 'open' })
+      .then((result) => {
+        if (!active) return;
+        if (!result.ok) {
+          setError(result.error);
+          return;
+        }
+        if (result.data.kind === 'project') {
+          const state = result.data.project;
+          accept(state);
+          setVoice(
+            (v) =>
+              (state.voiceChoice?.provider === 'mock' && !mock ? undefined : state.voiceChoice) ?? {
+                ...v,
+                language: state.language === 'vi' ? 'vi-VN' : 'en-US',
+              },
+          );
+        }
+      })
+      .catch(() => {
+        if (active) setError('storage');
+      });
+    void api
+      .aiState()
+      .then((result) => {
+        if (active && result.ok)
+          setProviders(
+            result.data.providers.filter(
+              (p) => p.group !== 'tasks' && providerGroups.speech.some((v) => v === p.vendor),
+            ),
+          );
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [api, file, mock]);
+
+  useEffect(() => {
+    let active = true;
+    const ids = new Set(
+      project?.scenes.flatMap(
+        (scene) => scene.assets?.matches.flatMap((match) => (match ? [match.id] : [])) ?? [],
+      ),
+    );
+    async function load() {
+      for (const id of ids) {
+        if (!active) break;
+        const image = await api.libraryThumbnail(id).catch(() => '');
+        if (active && image) setThumbnails((previous) => ({ ...previous, [id]: image }));
+      }
+    }
+    void load();
+    return () => {
+      active = false;
+    };
+  }, [api, project]);
+
+  const parsed = sceneEdits.safeParse(scenes);
+  const dirty =
+    JSON.stringify(parsed.success ? parsed.data : scenes) !==
+    JSON.stringify(
+      project?.scenes.map(
+        ({ issues: _issues, seconds: _seconds, voiceReady: _ready, assets: _assets, ...scene }) =>
+          scene,
+      ),
+    );
+  const blocked = project?.scenes.some((scene) => scene.issues.length) ?? true;
+  const sameVoice = (['provider', 'model', 'voice', 'language'] as const).every(
+    (key) => voice[key] === project?.voiceChoice?.[key],
+  );
+  const chars = scenes.reduce((total, scene) => total + [...scene.narration].length, 0);
+  const total = scenes.reduce(
+    (seconds, scene) => seconds + estimateSceneSeconds(scene.narration),
+    0,
+  );
+  const before = project?.versions.find((entry) => entry.id === version);
+
+  function change(next: EditableScene[]) {
+    setScenes(next);
+    setQuote(undefined);
+    setGenerated(undefined);
+  }
+  function patch(index: number, value: Partial<EditableScene>) {
+    change(scenes.map((scene, i) => (i === index ? { ...scene, ...value } : scene)));
+  }
+  function move(index: number, delta: number) {
+    const next = [...scenes];
+    const [scene] = next.splice(index, 1);
+    if (!scene) return;
+    next.splice(index + delta, 0, scene);
+    change(next);
+  }
+
+  function perform(command: EditorCommand, done?: (result: EditorResult) => void) {
+    setError(undefined);
+    setGenerated(undefined);
+    const pending = runTask({
+      title: text('scriptEditor.working'),
+      category: 'ai',
+      run: () => api.scriptEdit(file, command),
+    });
+    setTaskId(pending.id);
+    void pending.result.then(
+      (result) => {
+        if (!result.ok) {
+          setError(result.error);
+          return;
+        }
+        if (result.data.kind === 'project') {
+          accept(result.data.project);
+          setGenerated(result.data.generated);
+        }
+        if (result.data.kind === 'audio') setAudio(result.data.data);
+        done?.(result.data);
+      },
+      () => undefined,
+    );
+  }
+
+  function rewrite(scene?: string) {
+    setQuote(undefined);
+    perform({ action: 'rewriteQuote', revision: project?.revision, scene, note }, (result) => {
+      if (result.kind === 'quote')
+        setQuote({
+          ...result,
+          next: {
+            action: 'rewrite',
+            revision: project?.revision,
+            scene,
+            note,
+            approvedUsd: result.usd,
+          },
+        });
+    });
+  }
+  function quoteVoice(preview = false) {
+    const selected = voiceChoice.safeParse(voice);
+    if (!selected.success) {
+      setError('invalid');
+      return;
+    }
+    setQuote(undefined);
+    const revision = project?.revision;
+    const phrase = preview ? sample : undefined;
+    perform({ action: 'voiceQuote', revision, voice: selected.data, sample: phrase }, (result) => {
+      if (result.kind !== 'quote') return;
+      const options = { revision, voice: selected.data, approvedUsd: result.usd };
+      setQuote({
+        ...result,
+        next:
+          phrase !== undefined
+            ? { action: 'preview', ...options, sample: phrase }
+            : { action: 'voice', ...options },
+      });
+    });
+  }
+  function confirm() {
+    if (!quote) return;
+    setQuote(undefined);
+    const command = quote.next;
+    if (command.action === 'voice' && !project?.approved) {
+      perform({ action: 'approve', revision: command.revision }, () => perform(command));
+    } else perform(command);
+  }
+
+  return (
+    <Card>
+      <header className="vm-script__actions">
+        <h2>{project?.title ?? t('scriptEditor.title')}</h2>
+        <Button size="sm" onClick={() => void api.showItemInFolder(file)}>
+          {t('scriptPage.reveal')}
+        </Button>
+      </header>
+      {task?.visible && task.status === 'running' && <TaskProgress task={task} compact />}
+      {error && <p role="alert">{t(`ai.errors.${error}`)}</p>}
+      {project && (
+        <>
+          {dirty && <p role="status">{t('scriptEditor.unsaved')}</p>}
+          <p>
+            {t('scriptEditor.total', { seconds: total, chars })} ·{' '}
+            {t(project.approved && !dirty ? 'scriptEditor.approved' : 'scriptEditor.draft')}
+          </p>
+          <fieldset disabled={busy}>
+            {scenes.map((scene, index) => {
+              const stored = project.scenes.find((row) => row.id === scene.id);
+              const narrationChanged = stored?.narration !== scene.narration;
+              return (
+                <article key={scene.id} className="vm-script__fact">
+                  <div className="vm-script__actions">
+                    <strong>{t('scriptEditor.scene', { number: index + 1 })}</strong>
+                    <span>
+                      {t('scriptEditor.total', {
+                        seconds: estimateSceneSeconds(scene.narration),
+                        chars: [...scene.narration].length,
+                      })}
+                    </span>
+                    <span>
+                      {t(
+                        stored?.voiceReady && sameVoice && !narrationChanged
+                          ? 'scriptEditor.ready'
+                          : 'scriptEditor.needsVoice',
+                      )}
+                    </span>
+                  </div>
+                  <label>
+                    {t('scriptEditor.sceneTitle')}
+                    <input
+                      maxLength={300}
+                      value={scene.title}
+                      onChange={(e) => patch(index, { title: e.target.value })}
+                    />
+                  </label>
+                  <label>
+                    {t('scriptEditor.narration')}
+                    <textarea
+                      aria-label={t('scriptEditor.narration')}
+                      rows={3}
+                      maxLength={800}
+                      value={scene.narration}
+                      onChange={(e) => patch(index, { narration: e.target.value })}
+                    />
+                  </label>
+                  <label>
+                    {t('scriptEditor.onScreen')}
+                    <input
+                      maxLength={300}
+                      value={scene.onScreen}
+                      onChange={(e) => patch(index, { onScreen: e.target.value })}
+                    />
+                  </label>
+                  {stored?.issues.length ? (
+                    <p role="alert">
+                      {t('scriptPage.unsupported', { values: stored.issues.join(', ') })}
+                    </p>
+                  ) : null}
+                  {!!stored?.assets?.requests.length && (
+                    <div className="vm-script__assets">
+                      {stored.assets.requests.map((request, j) => {
+                        const match = stored.assets?.matches[j];
+                        const image = match && thumbnails[match.id];
+                        return (
+                          <figure key={j}>
+                            {image && (
+                              <img src={`data:image/png;base64,${image}`} alt="" loading="lazy" />
+                            )}
+                            <figcaption>
+                              <strong>{match?.name ?? t('scriptPage.missing')}</strong>
+                              <span>{request.description}</span>
+                            </figcaption>
+                          </figure>
+                        );
+                      })}
+                    </div>
+                  )}
+                  {scene.claims.map((claim, claimIndex) => (
+                    <div className="vm-script__actions" key={claimIndex}>
+                      <label>
+                        {t('scriptEditor.claim')}
+                        <input
+                          maxLength={300}
+                          value={claim.value}
+                          onChange={(e) =>
+                            patch(index, {
+                              claims: scene.claims.map((entry, i) =>
+                                i === claimIndex ? { ...entry, value: e.target.value } : entry,
+                              ),
+                            })
+                          }
+                        />
+                      </label>
+                      <label>
+                        {t('scriptEditor.source')}
+                        <select
+                          value={claim.sourceId}
+                          onChange={(e) =>
+                            patch(index, {
+                              claims: scene.claims.map((entry, i) =>
+                                i === claimIndex ? { ...entry, sourceId: e.target.value } : entry,
+                              ),
+                            })
+                          }
+                        >
+                          <option value="">{t('scriptPage.choose')}</option>
+                          {project.sources.map((source) => (
+                            <option key={source.id} value={source.id}>
+                              {source.title}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <Button
+                        size="sm"
+                        onClick={() =>
+                          patch(index, { claims: scene.claims.filter((_, i) => i !== claimIndex) })
+                        }
+                      >
+                        {t('scriptEditor.deleteClaim')}
+                      </Button>
+                    </div>
+                  ))}
+                  <div className="vm-script__actions">
+                    <Button size="sm" disabled={index === 0} onClick={() => move(index, -1)}>
+                      {t('scriptEditor.up')}
+                    </Button>
+                    <Button
+                      size="sm"
+                      disabled={index === scenes.length - 1}
+                      onClick={() => move(index, 1)}
+                    >
+                      {t('scriptEditor.down')}
+                    </Button>
+                    <Button
+                      size="sm"
+                      disabled={scenes.length === 1}
+                      onClick={() => change(scenes.filter((row) => row.id !== scene.id))}
+                    >
+                      {t('scriptEditor.delete')}
+                    </Button>
+                    <Button
+                      size="sm"
+                      disabled={!project.sources.length || scene.claims.length >= 12}
+                      onClick={() =>
+                        patch(index, {
+                          claims: [
+                            ...scene.claims,
+                            { value: '', sourceId: project.sources[0]?.id ?? '' },
+                          ],
+                        })
+                      }
+                    >
+                      {t('scriptEditor.addClaim')}
+                    </Button>
+                    <Button size="sm" disabled={dirty} onClick={() => rewrite(scene.id)}>
+                      {t('scriptEditor.rewriteScene')}
+                    </Button>
+                  </div>
+                </article>
+              );
+            })}
+            <div className="vm-script__actions">
+              <Button
+                disabled={scenes.length >= 40}
+                onClick={() =>
+                  change([
+                    ...scenes,
+                    {
+                      id: crypto.randomUUID(),
+                      title: t('scriptEditor.newScene'),
+                      narration: '',
+                      onScreen: '',
+                      claims: [],
+                    },
+                  ])
+                }
+              >
+                {t('scriptEditor.addScene')}
+              </Button>
+              <Button
+                disabled={!dirty || !parsed.success}
+                onClick={() =>
+                  parsed.success &&
+                  perform({ action: 'save', revision: project.revision, scenes: parsed.data })
+                }
+              >
+                {t('scriptEditor.save')}
+              </Button>
+            </div>
+            <label>
+              {t('scriptEditor.note')}
+              <textarea
+                maxLength={800}
+                rows={2}
+                value={note}
+                onChange={(e) => {
+                  setNote(e.target.value);
+                  setQuote(undefined);
+                }}
+              />
+            </label>
+            <Button disabled={dirty} onClick={() => rewrite()}>
+              {t('scriptEditor.rewriteAll')}
+            </Button>
+
+            <h3>{t('scriptEditor.voice')}</h3>
+            <div className="vm-script__grid">
+              <label>
+                {t('ai.provider')}
+                <select
+                  value={voice.provider}
+                  onChange={(e) => {
+                    setVoice({ ...voice, provider: e.target.value, voice: '', model: '' });
+                    setQuote(undefined);
+                    setVoices([]);
+                  }}
+                >
+                  <option value="">{t('scriptPage.choose')}</option>
+                  {mock && <option value="mock">{t('scriptEditor.mockVoice')}</option>}
+                  {providers.map((provider) => (
+                    <option key={provider.id} value={provider.id}>
+                      {provider.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                {t('ai.model')}
+                <input
+                  value={voice.model}
+                  maxLength={160}
+                  onChange={(e) => {
+                    setVoice({ ...voice, model: e.target.value });
+                    setQuote(undefined);
+                  }}
+                />
+              </label>
+              <label>
+                {t('scriptEditor.voiceId')}
+                <input
+                  list="script-voices"
+                  value={voice.voice}
+                  maxLength={160}
+                  onChange={(e) => {
+                    setVoice({ ...voice, voice: e.target.value });
+                    setQuote(undefined);
+                  }}
+                />
+              </label>
+              <datalist id="script-voices">
+                {voices.map((entry) => (
+                  <option key={entry.id} value={entry.id}>
+                    {entry.name}
+                  </option>
+                ))}
+              </datalist>
+            </div>
+            <div className="vm-script__actions">
+              <Button
+                size="sm"
+                disabled={!voice.provider || voice.provider === 'mock'}
+                onClick={() => {
+                  void api.aiList(voice.provider, 'voices').then(
+                    (result) => (result.ok ? setVoices(result.data) : setError(result.error)),
+                    () => setError('storage'),
+                  );
+                }}
+              >
+                {t('ai.voices')}
+              </Button>
+              <Button
+                disabled={dirty || blocked || !voiceChoice.safeParse(voice).success}
+                onClick={() => quoteVoice()}
+              >
+                {t(project.approved ? 'scriptEditor.generateVoice' : 'scriptEditor.approveVoice')}
+              </Button>
+            </div>
+            {generated !== undefined && (
+              <p role="status">{t('scriptEditor.generated', { count: generated })}</p>
+            )}
+            <label>
+              {t('scriptEditor.sample')}
+              <input
+                maxLength={300}
+                value={sample}
+                onChange={(e) => {
+                  setSample(e.target.value);
+                  setQuote(undefined);
+                }}
+              />
+            </label>
+            <Button
+              size="sm"
+              disabled={dirty || !sample.trim() || !voiceChoice.safeParse(voice).success}
+              onClick={() => quoteVoice(true)}
+            >
+              {t('scriptEditor.preview')}
+            </Button>
+            {audio && <audio controls src={audio} />}
+            {quote && (
+              <div className="vm-script__actions">
+                <p>
+                  {t('scriptEditor.quote', {
+                    usd: quote.usd.toLocaleString(i18n.language, { maximumFractionDigits: 8 }),
+                  })}
+                  {quote.characters !== undefined && (
+                    <> · {t('scriptEditor.characters', { count: quote.characters })}</>
+                  )}
+                </p>
+                <Button disabled={dirty} onClick={confirm}>
+                  {t(
+                    quote.next.action === 'rewrite' && !quote.next.scene
+                      ? 'scriptEditor.confirmAll'
+                      : 'scriptEditor.confirm',
+                  )}
+                </Button>
+                <Button variant="secondary" onClick={() => setQuote(undefined)}>
+                  {t('scriptEditor.cancel')}
+                </Button>
+              </div>
+            )}
+            {!!project.versions.length && (
+              <>
+                <h3>{t('scriptEditor.history')}</h3>
+                <label>
+                  {t('scriptEditor.revision')}
+                  <select
+                    aria-label={t('scriptEditor.revision')}
+                    value={version}
+                    onChange={(e) => setVersion(e.target.value)}
+                  >
+                    <option value="">{t('scriptPage.choose')}</option>
+                    {[...project.versions].reverse().map((entry, index) => (
+                      <option key={entry.id} value={entry.id}>
+                        {project.versions.length - index} ·{' '}
+                        {new Date(entry.date).toLocaleString(i18n.language)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {before && (
+                  <>
+                    <div className="vm-script__grid">
+                      {[
+                        { label: t('scriptEditor.previous'), entries: before.scenes },
+                        { label: t('scriptEditor.current'), entries: scenes },
+                      ].map((column) => (
+                        <section className="vm-script__fact" key={column.label}>
+                          <h4>{column.label}</h4>
+                          {column.entries.map((scene) => (
+                            <div key={scene.id}>
+                              <strong>{scene.title}</strong>
+                              <p>{scene.narration}</p>
+                              <p>{scene.onScreen}</p>
+                            </div>
+                          ))}
+                        </section>
+                      ))}
+                    </div>
+                    <Button
+                      disabled={dirty}
+                      onClick={() =>
+                        perform({ action: 'restore', revision: project.revision, version })
+                      }
+                    >
+                      {t('scriptEditor.restore')}
+                    </Button>
+                  </>
+                )}
+              </>
+            )}
+          </fieldset>
+        </>
+      )}
+    </Card>
+  );
+}

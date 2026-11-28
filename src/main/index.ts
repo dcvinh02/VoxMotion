@@ -1,3 +1,4 @@
+import { editScript, scriptProjects } from './scriptEditor';
 import { generateScript, saveScriptDraft, scriptQuote } from './scriptDraft';
 import { readWavInfo } from '../audio/wav';
 import {
@@ -589,6 +590,17 @@ function registerIpc(): void {
   ipcMain.handle(IPC.libraryModel, () => modelAvailable(dataDir));
   ipcMain.handle(IPC.libraryDownloadModel, () =>
     withLibrary((_store, dir) => downloadLibraryModel(dir)),
+  );
+  ipcMain.handle(IPC.scriptProjects, () => aiResult(() => scriptProjects(dataDir)));
+  ipcMain.handle(IPC.scriptEdit, (_event, path: unknown, input: unknown) =>
+    aiResult(() =>
+      withLibrary(async (_store, dir) => {
+        const file = z.string().max(4096).parse(path);
+        const result = await editScript(dir, file, input, aiService());
+        revealable.add(file);
+        return result;
+      }),
+    ),
   );
   ipcMain.handle(IPC.scriptQuote, (_event, input: unknown) =>
     aiResult(() => scriptQuote(aiService(), input)),
