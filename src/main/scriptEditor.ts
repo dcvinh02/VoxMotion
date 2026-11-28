@@ -1,3 +1,7 @@
+import { inspectFont, listTypography } from './typographyLibrary';
+import type { LibraryStore } from '../library/store';
+import { startAssetServer, type AssetServer } from '../render/assetServer';
+import { textStyleSchema, FONT_ID } from '../core/textStyles';
 import {
   cachedVoice,
   runVoiceQueue,
@@ -10,6 +14,7 @@ import { normalizeSpeech, type NormalizedSpeech } from '../core/speech/normalize
 import { pronunciationLayers, type PronunciationDictionary } from '../core/speech/pronunciation';
 import { createHash, randomUUID } from 'node:crypto';
 import {
+  copyFileSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -20,7 +25,7 @@ import {
   writeFileSync,
   statSync,
 } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, extname } from 'node:path';
 import { z } from 'zod';
 import {
   editorCommand,
@@ -32,7 +37,13 @@ import {
   type VoiceChoice,
 } from '../core/project/scriptEditor';
 import { migrateProject } from '../core/project/migrate';
-import { ProjectSchema, type Project } from '../core/project/schema';
+import {
+  ProjectSchema,
+  AssetSchema,
+  TimelineSchema,
+  timelineProblems,
+  type Project,
+} from '../core/project/schema';
 import { exportFileFor } from './demoProject';
 import { ProviderError } from '../providers';
 import type { AiService } from './ai-service';
@@ -264,6 +275,14 @@ function approve(project: Project) {
 const rewriteShape = z.object({
   scenes: z.array(editableScene).min(1).max(40),
 });
+let preview: { file: string; server: Promise<AssetServer> } | undefined;
+function previewServer(file: string) {
+  if (preview?.file !== file) {
+    if (preview) void preview.server.then((server) => server.close()).catch(() => {});
+    preview = { file, server: startAssetServer(dirname(file), true) };
+  }
+  return preview.server;
+}
 const busyFiles = new Set<string>();
 export async function withApprovedCut<T>(
   dir: string,
@@ -293,18 +312,83 @@ export async function editScript(
   raw: unknown,
   ai: ScriptAi,
   global: PronunciationDictionary = [],
-  runtime: VoiceRuntime & { recording?: string } = {},
+  runtime: VoiceRuntime & { recording?: string; library?: LibraryStore } = {},
 ): Promise<EditorResult> {
   const command = editorCommand.parse(raw);
   if (busyFiles.has(file)) throw new ProviderError('staleScript');
   const project = readScript(dataDir, file);
   const state = () => ({ kind: 'project' as const, project: view(file, project, global) });
   if (command.action === 'open') return state();
+  if (command.action === 'cutOpen')
+    return { kind: 'cut', document: project, base: (await previewServer(file)).baseUrl };
+  if (command.action === 'cutAsset') {
+    if (command.updatedAt !== project.meta.updatedAt) throw new ProviderError('staleScript');
+    const store = runtime.library;
+    const item = store?.get(command.id);
+    if (!store || item?.review !== 'approved') throw new ProviderError('invalid');
+    let path = store.file(item.path);
+    const style =
+      item.kind === 'text-style'
+        ? textStyleSchema.parse(JSON.parse(readFileSync(path, 'utf8')))
+        : undefined;
+    if (style) {
+      if (!FONT_ID.test(style.font))
+        return { kind: 'asset', style, updatedAt: project.meta.updatedAt };
+      const font = listTypography(dataDir).fonts.find((f) => f.id === style.font);
+      if (!font) throw new ProviderError('invalid');
+      path = store.file('fonts/' + font.file);
+    }
+    const isFont = item.kind === 'font' || !!style;
+    const id = isFont ? inspectFont(path).font.id : 'library-' + item.id;
+    let asset = project.assets.find((a) => a.id === id);
+    if (!asset) {
+      const relative = 'assets/' + id + extname(path).toLowerCase();
+      asset = AssetSchema.parse({
+        id,
+        file: relative,
+        name: item.name,
+        source: item.source,
+        license: item.license,
+        libraryAssetId: item.id,
+        type: isFont
+          ? 'font'
+          : ['svg', 'image', 'map'].includes(item.kind)
+            ? extname(path).toLowerCase() === '.svg'
+              ? 'svg'
+              : 'image'
+            : 'audio',
+        audio: { bpm: item.audio?.bpm },
+      });
+      mkdirSync(join(dirname(file), 'assets'), { recursive: true });
+      const dest = join(dirname(file), relative);
+      if (realpathSync(dirname(dest)) !== join(realpathSync(dirname(file)), 'assets'))
+        throw new ProviderError('storage');
+      const temp = join(dirname(dest), randomUUID() + '.tmp');
+      copyFileSync(path, temp);
+      renameSync(temp, dest);
+      project.assets.push(asset);
+      writeProject(file, project);
+    }
+    return { kind: 'asset', asset, style, updatedAt: readScript(dataDir, file).meta.updatedAt };
+  }
   if (command.revision !== project.script.history?.at(-1)?.id)
     throw new ProviderError('staleScript');
   busyFiles.add(file);
   try {
     switch (command.action) {
+      case 'cutSave': {
+        if (project.meta.updatedAt !== command.updatedAt) throw new ProviderError('staleScript');
+        project.timeline = TimelineSchema.parse(command.timeline);
+        project.settings.format = command.format;
+        if (project.script.brief) project.script.brief.format = command.format;
+        if (timelineProblems(project).length) throw new ProviderError('invalid');
+        writeProject(file, project);
+        return {
+          kind: 'cut',
+          document: readScript(dataDir, file),
+          base: (await previewServer(file)).baseUrl,
+        };
+      }
       case 'production':
         if (!project.script.brief) throw new ProviderError('invalid');
         project.settings.format = command.format ?? '9:16';
@@ -533,7 +617,10 @@ export async function editScript(
           const voiceError = error instanceof ProviderError ? error.code : 'response';
           return { ...state(), generated, voiceError };
         }
-        if (!pending.length) {
+        if (
+          !pending.length &&
+          !project.timeline.tracks.some((t) => t.id === 'voice-pipeline-voice')
+        ) {
           syncVoiceTimeline(project);
           writeProject(file, project);
         }

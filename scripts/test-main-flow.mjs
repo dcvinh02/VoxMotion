@@ -1,3 +1,4 @@
+import { editTimeline, compareFrame, benchmarkTimeline } from './test-timeline.mjs';
 // Run against the development app so the release bundle can keep excluding MockProvider.
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
@@ -107,6 +108,7 @@ try {
   await button('flow-confirm').click();
   await expect(button('flow-step-4')).toHaveAttribute('aria-current', 'step');
   expect(await calls()).toBe(voiced);
+  const screenshot = await editTimeline(page, home);
   await button('flow-step-5').click();
   await button('flow-export').click();
   const output = page
@@ -114,6 +116,8 @@ try {
     .filter({ hasText: /[/\\].+\.mp4$/i });
   await expect(output).toBeVisible({ timeout: 180000 });
   const path = await output.innerText();
+  await compareFrame(path, screenshot);
+  await benchmarkTimeline(page);
   expect(path).toMatch(/1x1\.mp4$/);
   expect(readFileSync(path).subarray(4, 8).toString()).toBe('ftyp');
   expect(await calls()).toBe(voiced);

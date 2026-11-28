@@ -1,3 +1,5 @@
+import type { Project, Asset } from './schema';
+import type { TextStyle } from '../textStyles';
 import type { AiError } from '../ai';
 import { pronunciationDictionary, type PronunciationDictionary } from '../speech/pronunciation';
 import { speechSpan } from '../speech/normalize';
@@ -58,6 +60,19 @@ const revision = z.string().uuid().optional();
 const approvedUsd = z.number().finite().nonnegative();
 export const editorCommand = z.discriminatedUnion('action', [
   z.object({ action: z.literal('open') }),
+  z.object({ action: z.literal('cutOpen') }),
+  z.object({
+    action: z.literal('cutAsset'),
+    updatedAt: z.string(),
+    id: z.number().int().positive(),
+  }),
+  z.object({
+    action: z.literal('cutSave'),
+    revision,
+    updatedAt: z.string(),
+    timeline: z.unknown(),
+    format: z.enum(['9:16', '16:9', '1:1', '4:5']),
+  }),
   scriptBrief
     .pick({ format: true, auto: true })
     .extend({ action: z.literal('production'), revision }),
@@ -119,7 +134,9 @@ export type EditorResult =
       voiceError?: AiError;
     }
   | { kind: 'quote'; usd: number; characters?: number }
-  | { kind: 'audio'; data: string };
+  | { kind: 'audio'; data: string }
+  | { kind: 'cut'; document: Project; base: string }
+  | { kind: 'asset'; asset?: Asset; style?: TextStyle; updatedAt: string };
 export function estimateSceneSeconds(text: string) {
   return Math.max(1, Math.ceil((text.trim().match(/\S+/g)?.length ?? 0) / 2.6));
 }

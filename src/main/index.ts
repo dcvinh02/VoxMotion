@@ -648,6 +648,7 @@ function registerIpc(): void {
           aiService(),
           settings.get().pronunciation,
           {
+            library: _store,
             recording,
             binaries: libraryBinaries(),
             progress: (value) => {

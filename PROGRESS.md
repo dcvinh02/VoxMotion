@@ -1,5 +1,18 @@
 # VoxMotion – Tiến độ
 
+## B4.2 – Biên tập trên timeline
+
+- Bước 5 mở tám loại track. Có thể kéo clip, cắt hai mép, tách, nhân bản, khóa, ẩn, tắt tiếng,
+  đổi thứ tự lớp hình, bắt vào cảnh/từ/nhịp và đặt keyframe trực tiếp trên khung xem trước.
+- Nút **+** mở Kho lọc theo track. Chọn hoặc kéo tài nguyên vào track. Chuột phải hoặc **Thay**
+  đổi nội dung clip và giữ thời gian, hiệu ứng, keyframe. **Lưu timeline** ghi bản chỉnh vào dự án.
+- Phím cách phát/dừng, mũi tên đi từng khung, S tách, Delete xóa, Ctrl/Cmd+D nhân bản,
+  Ctrl/Cmd+Z hoàn tác và Ctrl/Cmd+Shift+Z làm lại. Lịch sử giữ trong phiên cho từng dự án.
+- `npm run test:flow` kiểm tra thao tác và hoàn tác trong Electron, đối chiếu khung 15 của
+  trình xem trước với khung giải mã từ MP4 (ngưỡng sai lệch RGB trung bình dưới 10/255).
+  Lần đo trên macOS đạt 6,96/255. Với 300 clip trên sáu loại track, dài 5 phút, lần chậm nhất
+  trong 10 lần nhảy khung là 159,2 ms (ngưỡng 250 ms).
+
 ## B4.1 – Từ ý tưởng đến bản dựng đầu
 
 - Trang Dự án có sáu bước. Đầu vào nhận dữ kiện, khổ video, ảnh PNG/JPEG và ảnh đã duyệt

@@ -10,7 +10,7 @@ Quy tắc: chỉ dùng thư viện và tài nguyên có giấy phép cho phép p
 
 ### Remotion
 
-`remotion`, `@remotion/renderer`, `@remotion/compositor-*` (và `@remotion/bundler` lúc build) dùng
+`remotion`, `@remotion/player`, `@remotion/renderer`, `@remotion/compositor-*` (và `@remotion/bundler` lúc build) dùng
 [Remotion License](https://www.remotion.dev/license), **không** phải MIT: miễn phí cho cá nhân, tổ chức
 phi lợi nhuận và công ty tối đa 3 người; công ty lớn hơn phải mua giấy phép công ty của Remotion.
 VoxMotion không gửi `licenseKey` khi dựng, nên Remotion không gửi dữ liệu sử dụng lên mạng.

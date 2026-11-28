@@ -33,7 +33,7 @@ export function audioPlan(project: Project) {
     return track.clips.flatMap((clip) => {
       const asset = assets.get(clip.assetRef ?? '');
       const gain = track.volume * number(clip.props.volume, 1, 4);
-      if (clip.hidden || !asset || gain === 0) return [];
+      if (clip.hidden || clip.props.muted || !asset || gain === 0) return [];
       return [
         {
           asset,
@@ -55,7 +55,7 @@ export function audioPlan(project: Project) {
     .filter(({ kind }) => kind === 'scenes' || kind === 'visual' || kind === 'text')
     .flatMap((track) =>
       track.clips
-        .filter((clip) => !clip.hidden)
+        .filter((clip) => !clip.hidden && !clip.props.muted)
         .flatMap((clip) =>
           clip.effects.flatMap(({ name, startFrame = 0 }) => {
             const known = motionName(name);

@@ -1,7 +1,10 @@
 import { Dialog } from '../../components/Dialog';
 import type { EditorState } from '@core/project/scriptEditor';
 import { VIDEO_FORMAT_IDS } from '@core/project/formats';
-import { formatElapsed } from '../../feedback/formatDuration';
+import { lazy, Suspense } from 'react';
+const TimelineEditor = lazy(async () => ({
+  default: (await import('./TimelineEditor')).TimelineEditor,
+}));
 import { ScriptEditor } from './ScriptEditor';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -117,7 +120,7 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
   const reviewed = auto || localStorage.getItem(reviewKey) === reviewRevision;
   const ready =
     !!state?.approved && state.scenes.length > 0 && state.scenes.every((s) => s.voiceReady);
-  const cutFrames = Math.max(1, ...(state?.timeline ?? []).map((c) => c.start + c.duration));
+  const [cutDirty, setCutDirty] = useState(false);
   const stages = ['input', 'script', 'assets', 'voice', 'timeline', 'export'] as const;
 
   const [projects, setProjects] = useState<{ file: string; title: string; date: string }[]>([]);
@@ -199,6 +202,7 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
             aria-current={step === i ? 'step' : undefined}
             disabled={
               busy ||
+              cutDirty ||
               (editing && i >= 2) ||
               (i >= 3 && !reviewed) ||
               (i > 0 && !file) ||
@@ -266,36 +270,21 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
       )}
       {step === 4 && state && (
         <Card>
-          <h2>{t('flow.timeline')}</h2>
-          <ol>
-            {state.scenes.map((scene) => (
-              <li key={scene.id}>
-                {scene.title} · {formatElapsed(scene.seconds * 1000, lang)}
-              </li>
-            ))}
-          </ol>
-          {Array.from(new Set(state.timeline?.map((c) => c.track))).map((track) => (
-            <div className="vm-cut-track" key={track}>
-              <strong>{track}</strong>
-              <div>
-                {state.timeline
-                  ?.filter((c) => c.track === track)
-                  .map((clip, i) => (
-                    <span
-                      key={i}
-                      style={{
-                        left: (100 * clip.start) / cutFrames + '%',
-                        width: (100 * clip.duration) / cutFrames + '%',
-                      }}
-                      title={formatElapsed((1000 * clip.duration) / (state.fps ?? 30), lang)}
-                    >
-                      {i + 1}
-                    </span>
-                  ))}
-              </div>
-            </div>
-          ))}
-          <Button onClick={() => go(5)}>{t('flow.next')}</Button>
+          <Suspense fallback={<p>{t('flow.timeline')}</p>}>
+            <TimelineEditor
+              key={file}
+              file={file}
+              api={api}
+              onDirty={setCutDirty}
+              onSave={() => {
+                setOutput('');
+                void api.scriptEdit(file, { action: 'open' }).then((r) => {
+                  if (r.ok && r.data.kind === 'project') accept(r.data.project);
+                });
+              }}
+              next={() => go(5)}
+            />
+          </Suspense>
         </Card>
       )}
       {step === 5 && (

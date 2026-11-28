@@ -1,9 +1,11 @@
-import { createReadStream, statSync } from 'node:fs';
+import { createReadStream, realpathSync, statSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 
 const TYPES: Record<string, string> = {
+  '.flac': 'audio/flac',
+  '.gif': 'image/gif',
   '.wav': 'audio/wav',
   '.mp3': 'audio/mpeg',
   '.m4a': 'audio/mp4',
@@ -32,7 +34,7 @@ export interface AssetServer {
  * Serves one project folder to the renderer over loopback only, behind a random token, so
  * rendering never needs the internet and nothing outside the folder can be read.
  */
-export async function startAssetServer(root: string): Promise<AssetServer> {
+export async function startAssetServer(root: string, mediaOnly = false): Promise<AssetServer> {
   const base = resolve(root);
   const token = randomBytes(16).toString('hex');
   const server: Server = createServer((req, res) => {
@@ -46,6 +48,14 @@ export async function startAssetServer(root: string): Promise<AssetServer> {
       const rel = decodeURIComponent(url.pathname.slice(prefix.length));
       const file = normalize(join(base, rel));
       if (!file.startsWith(base + sep)) {
+        res.writeHead(403).end();
+        return;
+      }
+      if (
+        mediaOnly &&
+        (!TYPES[extname(file).toLowerCase()] ||
+          !realpathSync(file).startsWith(realpathSync(base) + sep))
+      ) {
         res.writeHead(403).end();
         return;
       }

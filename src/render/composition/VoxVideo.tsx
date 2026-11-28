@@ -1,3 +1,4 @@
+import { poseAt } from '../../core/project/timelineEdit';
 import {
   projectSubtitleClips,
   subtitleCueAt,
@@ -135,6 +136,7 @@ function PaperShape({
   delay: number;
 }) {
   const frame = useCurrentFrame();
+  clip = { ...clip, transform: poseAt(clip, frame) };
   const { width, height } = useVideoConfig();
   const unit = Math.min(width, height);
   const size = unit * 0.42 * clip.transform.scale;
@@ -317,6 +319,7 @@ function StyledTitle({
   contentBottom?: number;
 }) {
   const frame = useCurrentFrame();
+  clip = { ...clip, transform: poseAt(clip, frame) };
   const { width, height } = useVideoConfig();
   const family = useProjectFont(style.font, fontUrl);
   const effects = clip.effects.filter(({ name }) => {
@@ -355,6 +358,9 @@ function StyledTitle({
         style={{
           position: 'absolute',
           top: top - safe.y,
+          translate: (clip.transform.x - 0.5) * width + 'px',
+          scale: String(clip.transform.scale),
+          rotate: clip.transform.rotation + 'deg',
           ...motionStyle(motion, width, height),
           opacity: motion.opacity * clip.transform.opacity,
         }}
@@ -383,6 +389,7 @@ function StyledTitle({
 /** Title on a slightly rotated paper label, with a subtitle strip. */
 function PaperTitle({ clip, contentBottom }: { clip: Clip; contentBottom?: number }) {
   const frame = useCurrentFrame();
+  clip = { ...clip, transform: poseAt(clip, frame) };
   const { width, height } = useVideoConfig();
   const unit = Math.min(width, height);
   const hasEntrance = clip.effects.some(({ name }) => {
@@ -412,6 +419,9 @@ function PaperTitle({ clip, contentBottom }: { clip: Clip; contentBottom?: numbe
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
+        translate: (clip.transform.x - 0.5) * width + 'px',
+        scale: String(clip.transform.scale),
+        rotate: clip.transform.rotation + 'deg',
         gap: unit * 0.02,
         fontFamily: FONT_FAMILY,
         ...motionStyle(motion, width, height),
@@ -538,15 +548,25 @@ export function VoxVideo({ project, assetBaseUrl }: VoxVideoProps) {
     () => (rawTemplate === undefined ? undefined : sceneTemplateSchema.safeParse(rawTemplate).data),
     [rawTemplate],
   );
-  const visuals = [...byKind('visual')]
-    .sort((a, b) => a.depth - b.depth)
-    .flatMap((track) =>
-      track.clips.filter((clip) => !clip.hidden).map((clip) => ({ clip, depth: track.depth })),
-    );
-  const delays = entranceDelays(
-    visuals.map(({ clip, depth }) => ({ ...clip, depth })),
-    fps,
+  const visuals = useMemo(
+    () =>
+      tracks
+        .filter((t) => t.kind === 'visual' && !t.muted)
+        .sort((a, b) => a.depth - b.depth)
+        .flatMap((track) =>
+          track.clips.filter((clip) => !clip.hidden).map((clip) => ({ clip, depth: track.depth })),
+        ),
+    [tracks],
   );
+  const delays = useMemo(
+    () =>
+      entranceDelays(
+        visuals.map(({ clip, depth }) => ({ ...clip, depth })),
+        fps,
+      ),
+    [visuals, fps],
+  );
+  const active = (clip: Clip) => clip.start <= frame && frame < clip.start + clip.duration;
   const timedSubtitles = useMemo(() => projectSubtitleClips(project), [project]);
   const safe = sceneSafeRect(project.settings.format, 'auto');
   const captionTop = safe.y + safe.h - Math.min(width, height) * 0.2;
@@ -571,43 +591,59 @@ export function VoxVideo({ project, assetBaseUrl }: VoxVideoProps) {
   background.scale = 1 + 2 * Math.abs(background.x);
   return (
     <AbsoluteFill style={{ backgroundColor: '#F6EBD0', overflow: 'hidden' }}>
-      {!activeTemplate && (
+      {activeScene && activeTemplate && (
+        <TemplateScene
+          key={activeScene.id}
+          scene={activeTemplate}
+          clip={activeScene}
+          project={project}
+          assetBaseUrl={assetBaseUrl}
+          contentBottom={contentBottom(activeScene)}
+        />
+      )}
+      {
         <AbsoluteFill style={motionStyle(camera, width, height)}>
-          {scenes.map((clip) => (
-            <Sequence
-              key={clip.id}
-              from={clip.start}
-              durationInFrames={clip.duration}
-              layout="none"
-            >
-              <AbsoluteFill style={motionStyle(background, width, height)}>
-                <SceneBackground clip={clip} settings={project.settings} />
-              </AbsoluteFill>
-            </Sequence>
-          ))}
-          {visuals.map(({ clip, depth }) => (
-            <Sequence
-              key={clip.id}
-              from={clip.start}
-              durationInFrames={clip.duration}
-              layout="none"
-            >
-              <AbsoluteFill
-                style={motionStyle(sceneCamera(activeScene, frame, depth), width, height)}
+          {!activeTemplate &&
+            scenes.filter(active).map((clip) => (
+              <Sequence
+                key={clip.id}
+                from={clip.start}
+                durationInFrames={clip.duration}
+                layout="none"
               >
-                <PaperShape
-                  clip={clip}
-                  depth={depth}
-                  delay={delays.get(clip.id) ?? 0}
-                  project={project}
-                  base={assetBaseUrl}
-                />
-              </AbsoluteFill>
-            </Sequence>
-          ))}
+                <AbsoluteFill style={motionStyle(background, width, height)}>
+                  <SceneBackground clip={clip} settings={project.settings} />
+                </AbsoluteFill>
+              </Sequence>
+            ))}
+          {visuals
+            .filter(({ clip }) => active(clip) && (!activeTemplate || clip.props.editorLayer))
+            .map(({ clip, depth }) => (
+              <Sequence
+                key={clip.id}
+                from={clip.start}
+                durationInFrames={clip.duration}
+                layout="none"
+              >
+                <AbsoluteFill
+                  style={motionStyle(sceneCamera(activeScene, frame, depth), width, height)}
+                >
+                  <PaperShape
+                    clip={clip}
+                    depth={depth}
+                    delay={delays.get(clip.id) ?? 0}
+                    project={project}
+                    base={assetBaseUrl}
+                  />
+                </AbsoluteFill>
+              </Sequence>
+            ))}
           {byKind('text').flatMap((track) =>
             track.clips
-              .filter((clip) => !clip.hidden)
+              .filter(
+                (clip) =>
+                  active(clip) && !clip.hidden && (!activeTemplate || clip.props.editorLayer),
+              )
               .map((clip) => (
                 <Sequence
                   key={clip.id}
@@ -640,17 +676,7 @@ export function VoxVideo({ project, assetBaseUrl }: VoxVideoProps) {
               )),
           )}
         </AbsoluteFill>
-      )}
-      {activeScene && activeTemplate && (
-        <TemplateScene
-          key={activeScene.id}
-          scene={activeTemplate}
-          clip={activeScene}
-          project={project}
-          assetBaseUrl={assetBaseUrl}
-          contentBottom={contentBottom(activeScene)}
-        />
-      )}
+      }
       {scenes
         .filter(
           (clip, i) =>
