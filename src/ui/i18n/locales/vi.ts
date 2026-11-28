@@ -30,10 +30,21 @@ export const vi = {
     failed: 'Không đọc hoặc lưu được từ điển.',
   },
   scriptEditor: {
+    recording: 'Nhập giọng tự thu',
+    voicePhase: {
+      queued: 'Đang chờ',
+      synthesis: 'Đang chuẩn bị audio',
+      download: 'Đang tải mẫu nhận dạng',
+      alignment: 'Đang căn khớp lời đọc',
+      done: 'Đã xong',
+      skipped: 'Chờ lần thử lại',
+      error: 'Cảnh gặp lỗi',
+    },
     unsaved: 'Lưu thay đổi trước khi dùng AI hoặc duyệt kịch bản.',
     title: 'Sửa kịch bản',
     open: 'Mở kịch bản đã lưu',
     working: 'Đang xử lý kịch bản và giọng đọc',
+    audioLength: 'Thời lượng audio {{seconds}} giây · {{chars}} ký tự',
     total: 'Ước tính {{seconds}} giây · {{chars}} ký tự',
     approved: 'Đã duyệt',
     draft: 'Bản nháp',
@@ -60,6 +71,7 @@ export const vi = {
     mockVoice: 'Giọng giả lập',
     voiceId: 'Mã giọng',
     generateVoice: 'Tạo giọng cho cảnh cần cập nhật',
+    approve: 'Duyệt kịch bản',
     approveVoice: 'Duyệt kịch bản & tạo giọng',
     generated: 'Đã tạo giọng cho {{count}} cảnh.',
     generated_one: 'Đã tạo giọng cho {{count}} cảnh.',
@@ -180,6 +192,10 @@ export const vi = {
     blocked: 'Đã chạm hạn mức tháng. Tăng hạn mức để tiếp tục tác vụ tính phí.',
     openSettings: 'Mở Cài đặt khóa',
     errors: {
+      alignmentRuntime:
+        'Thiếu trình chạy Whisper cục bộ. Cài whisper-cli hoặc đặt VOXMOTION_WHISPER_BIN.',
+      alignmentFailed:
+        'Không căn được lời đọc với kịch bản. Kiểm tra nội dung và ngôn ngữ bản thu.',
       unapproved: 'Hãy duyệt kịch bản trước khi tạo giọng.',
       unsupportedClaims: 'Hãy bổ sung nguồn hoặc sửa số liệu chưa xác minh trước khi duyệt.',
       staleScript: 'Kịch bản đã thay đổi hoặc đang được xử lý. Hãy mở lại bản hiện tại.',

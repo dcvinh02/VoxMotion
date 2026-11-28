@@ -1,3 +1,5 @@
+import { audioDuration, audioPreview } from '../audio/decode';
+import { editorCommand } from '@core/project/scriptEditor';
 import { pronunciationFile } from '../core/speech/pronunciation';
 import { editScript, scriptProjects } from './scriptEditor';
 import { generateScript, saveScriptDraft, scriptQuote } from './scriptDraft';
@@ -20,12 +22,7 @@ import {
   stageImports,
   stagedPreview,
 } from '../library/imports';
-import {
-  audioDuration,
-  audioPreview,
-  captureThumbnail,
-  makeThumbnail,
-} from '../library/thumbnails';
+import { captureThumbnail, makeThumbnail } from '../library/thumbnails';
 import { downloadLibraryModel, modelAvailable, semanticSearch } from '../library/semantic';
 import { libraryQuery } from '@core/library';
 import { isImportAudio, type ImportProgress } from '@core/libraryImport';
@@ -613,16 +610,37 @@ function registerIpc(): void {
     }),
   );
   ipcMain.handle(IPC.scriptProjects, () => aiResult(() => scriptProjects(dataDir)));
-  ipcMain.handle(IPC.scriptEdit, (_event, path: unknown, input: unknown) =>
+  ipcMain.handle(IPC.scriptEdit, (event, path: unknown, input: unknown) =>
     aiResult(() =>
       withLibrary(async (_store, dir) => {
         const file = z.string().max(4096).parse(path);
+        const command = editorCommand.parse(input);
+        let recording: string | undefined;
+        if (command.action === 'recording') {
+          const parent = BrowserWindow.fromWebContents(event.sender);
+          const options = {
+            properties: ['openFile'] as ['openFile'],
+            filters: [{ name: 'Audio', extensions: ['wav', 'mp3', 'm4a', 'aac', 'ogg', 'flac'] }],
+          };
+          const selected = parent
+            ? await dialog.showOpenDialog(parent, options)
+            : await dialog.showOpenDialog(options);
+          if (!selected.canceled) recording = selected.filePaths[0];
+        }
         const result = await editScript(
           dir,
           file,
-          input,
+          command,
           aiService(),
           settings.get().pronunciation,
+          {
+            recording,
+            binaries: libraryBinaries(),
+            progress: (value) => {
+              if (!event.sender.isDestroyed())
+                event.sender.send(IPC.voiceProgress, { file, ...value });
+            },
+          },
         );
         revealable.add(file);
         return result;

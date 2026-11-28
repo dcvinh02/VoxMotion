@@ -2,6 +2,7 @@
 export const IPC = {
   pronunciationExport: 'speech:pronunciationExport',
   scriptProjects: 'script:projects',
+  voiceProgress: 'script:voiceProgress',
   scriptEdit: 'script:edit',
   scriptQuote: 'script:quote',
   scriptRun: 'script:run',

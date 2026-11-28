@@ -1,5 +1,21 @@
 # VoxMotion – Tiến độ
 
+## B3.5 – Tạo giọng và khớp chuyển động
+
+- Tạo giọng tối đa hai cảnh đồng thời. Thử lại một lần khi lỗi mạng. Cache dùng chuỗi đã
+  chuẩn hóa và cấu hình giọng. App báo giá cho phần phải gọi dịch vụ và lưu từng cảnh ngay
+  khi xong để có thể tiếp tục sau lỗi mạng hoặc hết hạn mức. Audio hợp lệ từ B3.4 được dùng lại.
+- Dùng mốc từ của nhà cung cấp khi đủ dữ liệu. Với audio thiếu mốc hoặc file tự thu, app
+  căn khớp trên máy bằng Whisper base đa ngôn ngữ. Model MIT khoảng 148 MB tải theo nhu cầu,
+  hiển thị phần trăm và kiểm tra SHA-256. Trình chạy `whisper-cli` cài riêng, xem hướng dẫn README.
+- Timeline lấy độ dài thực của audio, dùng chữ gốc cho phụ đề đã căn và đặt cue ở khung
+  gần nhất với lúc từ khóa bắt đầu. Cue chưa nhận ra giữ nguyên trong kịch bản để căn lại.
+- Có test MockProvider có và thiếu mốc, cache trúng và trượt, giới hạn song song, nhập bản thu,
+  giữ phần đã hoàn thành khi hết hạn mức, nâng cấp audio B3.4 và cue đúng khung hình.
+  `npm run check` đạt 1.026 ca, Electron E2E đạt 25 ca và bộ dựng MP4 đạt 5 ca với Chrome
+  hệ thống. Đã tải model và căn bản thu tiếng Việt, tiếng Anh trên macOS bằng `whisper-cli`.
+  Mốc ASR phụ thuộc vào độ rõ của bản thu. Các ca TTS dùng MockProvider.
+
 ## B3.4 – Chuẩn hóa giọng đọc
 
 - Chuẩn hóa tiếng Việt và tiếng Anh trước khi báo giá, nghe thử và tạo giọng. Có quy

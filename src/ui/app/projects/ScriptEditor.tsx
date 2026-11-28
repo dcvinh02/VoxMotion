@@ -1,3 +1,4 @@
+import type { VoiceProgress } from '../../../core/project/scriptEditor';
 import { PronunciationEditor } from '../settings/PronunciationCard';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -53,6 +54,15 @@ export function ScriptEditor({
   const [note, setNote] = useState('');
   const [quote, setQuote] = useState<Quote>();
   const [generated, setGenerated] = useState<number>();
+  const [voiceProgress, setVoiceProgress] = useState<Record<string, VoiceProgress>>({});
+  useEffect(
+    () =>
+      api.onVoiceProgress((event) => {
+        if (event.file === file)
+          setVoiceProgress((previous) => ({ ...previous, [event.sceneId]: event }));
+      }),
+    [api, file],
+  );
   const [taskId, setTaskId] = useState<string>();
   const runTask = useRunTask();
   const task = useTask(taskId);
@@ -77,7 +87,10 @@ export function ScriptEditor({
           accept(state);
           setVoice(
             (v) =>
-              (state.voiceChoice?.provider === 'mock' && !mock ? undefined : state.voiceChoice) ?? {
+              (state.voiceChoice?.provider === 'recorded' ||
+              (state.voiceChoice?.provider === 'mock' && !mock)
+                ? undefined
+                : state.voiceChoice) ?? {
                 ...v,
                 language: state.language === 'vi' ? 'vi-VN' : 'en-US',
               },
@@ -128,8 +141,14 @@ export function ScriptEditor({
     JSON.stringify(parsed.success ? parsed.data : scenes) !==
     JSON.stringify(
       project?.scenes.map(
-        ({ issues: _issues, seconds: _seconds, voiceReady: _ready, assets: _assets, ...scene }) =>
-          scene,
+        ({
+          issues: _issues,
+          seconds: _seconds,
+          voiceReady: _ready,
+          voiceRecorded: _recorded,
+          assets: _assets,
+          ...scene
+        }) => scene,
       ),
     );
   const blocked = project?.scenes.some((scene) => scene.issues.length) ?? true;
@@ -137,16 +156,27 @@ export function ScriptEditor({
     (key) => voice[key] === project?.voiceChoice?.[key],
   );
   const chars = scenes.reduce((total, scene) => total + [...scene.narration].length, 0);
-  const total = scenes.reduce(
-    (seconds, scene) => seconds + estimateSceneSeconds(scene.narration),
-    0,
-  );
+  const timings = new Map(project?.scenes.map((scene) => [scene.id, scene]));
+  const secondsFor = (scene: EditableScene) => {
+    const saved = timings.get(scene.id);
+    return saved?.narration === scene.narration
+      ? saved.seconds
+      : estimateSceneSeconds(scene.narration);
+  };
+  const total = Math.round(scenes.reduce((sum, scene) => sum + secondsFor(scene), 0) * 10) / 10;
+  const hasAudioForAll =
+    scenes.length > 0 &&
+    scenes.every((scene) => {
+      const saved = timings.get(scene.id);
+      return saved?.narration === scene.narration && saved.voiceReady;
+    });
   const before = project?.versions.find((entry) => entry.id === version);
 
   function change(next: EditableScene[]) {
     setScenes(next);
     setQuote(undefined);
     setGenerated(undefined);
+    setVoiceProgress({});
   }
   function patch(index: number, value: Partial<EditableScene>) {
     change(scenes.map((scene, i) => (i === index ? { ...scene, ...value } : scene)));
@@ -162,6 +192,7 @@ export function ScriptEditor({
   function perform(command: EditorCommand, done?: (result: EditorResult) => void) {
     setError(undefined);
     setGenerated(undefined);
+    if (command.action === 'voice' || command.action === 'recording') setVoiceProgress({});
     const pending = runTask({
       title: text('scriptEditor.working'),
       category: 'ai',
@@ -177,6 +208,7 @@ export function ScriptEditor({
         if (result.data.kind === 'project') {
           accept(result.data.project);
           setGenerated(result.data.generated);
+          setError(result.data.voiceError);
         }
         if (result.data.kind === 'audio') setAudio(result.data.data);
         done?.(result.data);
@@ -245,8 +277,11 @@ export function ScriptEditor({
         <>
           {dirty && <p role="status">{t('scriptEditor.unsaved')}</p>}
           <p>
-            {t('scriptEditor.total', { seconds: total, chars })} ·{' '}
-            {t(project.approved && !dirty ? 'scriptEditor.approved' : 'scriptEditor.draft')}
+            {t(hasAudioForAll ? 'scriptEditor.audioLength' : 'scriptEditor.total', {
+              seconds: new Intl.NumberFormat(i18n.language).format(total),
+              chars,
+            })}{' '}
+            · {t(project.approved && !dirty ? 'scriptEditor.approved' : 'scriptEditor.draft')}
           </p>
           <fieldset disabled={busy}>
             {scenes.map((scene, index) => {
@@ -257,14 +292,21 @@ export function ScriptEditor({
                   <div className="vm-script__actions">
                     <strong>{t('scriptEditor.scene', { number: index + 1 })}</strong>
                     <span>
-                      {t('scriptEditor.total', {
-                        seconds: estimateSceneSeconds(scene.narration),
-                        chars: [...scene.narration].length,
-                      })}
+                      {t(
+                        stored?.voiceReady && !narrationChanged
+                          ? 'scriptEditor.audioLength'
+                          : 'scriptEditor.total',
+                        {
+                          seconds: new Intl.NumberFormat(i18n.language).format(secondsFor(scene)),
+                          chars: [...scene.narration].length,
+                        },
+                      )}
                     </span>
                     <span>
                       {t(
-                        stored?.voiceReady && sameVoice && !narrationChanged
+                        stored?.voiceReady &&
+                          (sameVoice || stored.voiceRecorded) &&
+                          !narrationChanged
                           ? 'scriptEditor.ready'
                           : 'scriptEditor.needsVoice',
                       )}
@@ -320,6 +362,27 @@ export function ScriptEditor({
                       })}
                     </div>
                   )}
+                  {voiceProgress[scene.id] && (
+                    <p role="status">
+                      {t(`scriptEditor.voicePhase.${voiceProgress[scene.id]!.phase}`)}
+                      {voiceProgress[scene.id]!.phase === 'download' && (
+                        <> · {Math.round((voiceProgress[scene.id]!.fraction ?? 0) * 100)}%</>
+                      )}
+                    </p>
+                  )}
+                  <Button
+                    size="sm"
+                    disabled={dirty || !project.approved || blocked}
+                    onClick={() => {
+                      perform({
+                        action: 'recording',
+                        revision: project.revision,
+                        sceneId: scene.id,
+                      });
+                    }}
+                  >
+                    {t('scriptEditor.recording')}
+                  </Button>
                   {scene.claims.map((claim, claimIndex) => (
                     <div className="vm-script__actions" key={claimIndex}>
                       <label>
@@ -519,6 +582,15 @@ export function ScriptEditor({
               </datalist>
             </div>
             <div className="vm-script__actions">
+              {!project.approved && (
+                <Button
+                  size="sm"
+                  disabled={dirty || blocked}
+                  onClick={() => perform({ action: 'approve', revision: project.revision })}
+                >
+                  {t('scriptEditor.approve')}
+                </Button>
+              )}
               <Button
                 size="sm"
                 disabled={!voice.provider || voice.provider === 'mock'}

@@ -1,3 +1,4 @@
+import type { AiError } from '../ai';
 import { pronunciationDictionary, type PronunciationDictionary } from '../speech/pronunciation';
 import { speechSpan } from '../speech/normalize';
 import { z } from 'zod';
@@ -16,6 +17,7 @@ export type SceneEdit = EditableScene & {
   issues: string[];
   seconds: number;
   voiceReady: boolean;
+  voiceRecorded?: boolean;
   assets: Pick<z.infer<typeof draftDetails>, 'requests' | 'matches' | 'template'> | undefined;
 };
 export const voiceChoice = z.object({
@@ -37,6 +39,8 @@ export const sceneVoice = z.object({
   sceneId: z.string().max(120),
   signature: z.string().regex(/^[a-f0-9]{64}$/),
   file: z.string().regex(/^assets\/voice-[a-f0-9]{64}\.(wav|mp3)$/),
+  durationMs: z.number().int().positive().optional(),
+  recorded: z.boolean().optional(),
   normalization: z
     .object({ original: z.string(), spoken: z.string(), spans: z.array(speechSpan) })
     .optional(),
@@ -78,6 +82,7 @@ export const editorCommand = z.discriminatedUnion('action', [
     sample: z.string().trim().min(1).max(300).optional(),
   }),
   z.object({ action: z.literal('voice'), revision, voice: voiceChoice, approvedUsd }),
+  z.object({ action: z.literal('recording'), revision, sceneId: z.string().max(120) }),
   z.object({
     action: z.literal('preview'),
     revision,
@@ -100,9 +105,20 @@ export type EditorState = {
   versions: z.infer<typeof scriptRevision>[];
 };
 export type EditorResult =
-  | { kind: 'project'; project: EditorState; generated?: number }
+  | {
+      kind: 'project';
+      project: EditorState;
+      generated?: number;
+      voiceError?: AiError;
+    }
   | { kind: 'quote'; usd: number; characters?: number }
   | { kind: 'audio'; data: string };
 export function estimateSceneSeconds(text: string) {
   return Math.max(1, Math.ceil((text.trim().match(/\S+/g)?.length ?? 0) / 2.6));
 }
+
+export type VoiceProgress = {
+  sceneId: string;
+  phase: 'queued' | 'synthesis' | 'download' | 'alignment' | 'done' | 'error' | 'skipped';
+  fraction?: number;
+};

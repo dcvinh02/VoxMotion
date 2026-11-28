@@ -11,6 +11,7 @@ function subscribe<T>(channel: string, listener: (payload: T) => void): () => vo
 const api: VoxMotionApi = {
   pronunciationExport: (entries) => ipcRenderer.invoke(IPC.pronunciationExport, entries),
   scriptProjects: () => ipcRenderer.invoke(IPC.scriptProjects),
+  onVoiceProgress: (listener) => subscribe(IPC.voiceProgress, listener),
   scriptEdit: (file, command) => ipcRenderer.invoke(IPC.scriptEdit, file, command),
   scriptQuote: (input) => ipcRenderer.invoke(IPC.scriptQuote, input),
   scriptRun: (input, approvedUsd) => ipcRenderer.invoke(IPC.scriptRun, input, approvedUsd),

@@ -224,8 +224,18 @@ export function clipMotion(
   for (const effect of clip.effects) {
     const name = motionName(effect.name);
     if (!name) continue;
-    const motion = evaluateMotion(name, frame, effect.params, {
-      duration: clip.duration,
+    const start = effect.startFrame ?? 0;
+    if (frame < start && MOTIONS[name].group !== 'enter') continue;
+    const remaining = Math.max(1, clip.duration - start);
+    const duration =
+      effect.startFrame !== undefined && MOTIONS[name].group === 'exit'
+        ? Math.min(
+            remaining,
+            motionParam(name, 'frames', 0, effect.params.frames, clip.keyframes) + 1,
+          )
+        : remaining;
+    const motion = evaluateMotion(name, frame - start, effect.params, {
+      duration,
       delay,
       keyframes: clip.keyframes,
     });

@@ -1,6 +1,14 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { clipMotion } from '../core/motion';
+import { audioPlan } from '../core/project/audio';
+import { migrateProject } from '../core/project/migrate';
+import { projectSubtitleClips } from '../core/project/subtitles';
+import { normalizeSpeech } from '../core/speech/normalize';
+import { ProviderError } from '../providers';
+import { runVoiceQueue, sceneAudio } from './voicePipeline';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { LibraryStore } from '../library/store';
 import type { EditorResult, VoiceChoice } from '../core/project/scriptEditor';
@@ -184,4 +192,187 @@ it('normalizes the exact quoted speech and invalidates only scenes affected by a
       spans: expect.arrayContaining([expect.objectContaining({ changed: true })]),
     },
   });
+});
+
+it('keeps a completed scene on quota exhaustion, and retries only the missing scene', async () => {
+  await editScript(data, file, { action: 'approve' }, ai);
+  const progress = vi.fn();
+  synthesize.mockRejectedValueOnce(new ProviderError('quota'));
+  const failed = await editScript(data, file, { action: 'voice', voice, approvedUsd: 0 }, ai, [], {
+    progress,
+  });
+  expect(failed).toMatchObject({ generated: 1, voiceError: 'quota' });
+  expect(project(failed).scenes.map((scene) => scene.voiceReady)).toEqual([false, true]);
+  const persisted = migrateProject(JSON.parse(readFileSync(file, 'utf8')));
+  expect(persisted.script.voices).toHaveLength(1);
+  expect(audioPlan(persisted).clips.filter((clip) => clip.kind === 'voice')).toHaveLength(1);
+  expect(progress.mock.calls.map(([item]) => item.phase)).toEqual([
+    'queued',
+    'queued',
+    'synthesis',
+    'synthesis',
+    'error',
+    'done',
+  ]);
+  await expect(
+    editScript(data, file, { action: 'voice', voice, approvedUsd: 0 }, ai),
+  ).resolves.toMatchObject({ generated: 1 });
+  expect(synthesize).toHaveBeenCalledTimes(3);
+});
+
+it('uses provider timings for subtitles and delays the real scene effect until the word frame', async () => {
+  const raw = migrateProject(JSON.parse(readFileSync(file, 'utf8')));
+  const scene = raw.script.scenes[0]!;
+  const keyword = scene.narration.split(/\s+/u)[2]!;
+  scene.draft!.cues = [{ label: keyword, at: 0.1 }];
+  scene.draft!.effects = ['popIn'];
+  writeFileSync(file, JSON.stringify(raw));
+  await editScript(data, file, { action: 'approve' }, ai);
+  const align = vi.fn();
+  await expect(
+    editScript(data, file, { action: 'voice', voice, approvedUsd: 0 }, ai, [], { align }),
+  ).resolves.toMatchObject({ generated: 2 });
+  expect(align).not.toHaveBeenCalled();
+  const updated = migrateProject(JSON.parse(readFileSync(file, 'utf8')));
+  const [sceneClip, second] = updated.timeline.tracks.find(({ kind }) => kind === 'scenes')!.clips;
+  const timing = updated.script.voices!.find(({ sceneId }) => sceneId === scene.id)!;
+  const onset = timing.words![2]!.startMs;
+  const frame = Math.round((onset * updated.timeline.fps) / 1000);
+  expect(frame).toBeGreaterThan(0);
+  expect(sceneClip!.effects).toEqual([{ name: 'popIn', startFrame: frame, params: {} }]);
+  expect(clipMotion(sceneClip!, frame - 1).opacity).toBe(0);
+  expect(clipMotion(sceneClip!, frame).opacity).toBe(0);
+  expect(clipMotion(sceneClip!, frame + 1).opacity).toBeGreaterThan(0);
+  expect(second!.start).toBe(Math.ceil((timing.durationMs! * updated.timeline.fps) / 1000));
+  expect(projectSubtitleClips(updated)[0]?.subtitle.words[2]?.text).toBe(keyword);
+});
+
+it('imports a selected recording without charging or calling a voice provider', async () => {
+  const approved = project(await editScript(data, file, { action: 'approve' }, ai));
+  const scene = approved.scenes[0]!;
+  const spoken = normalizeSpeech(scene.narration, 'vi').spoken;
+  const speech = await mockAdapters.tts.synthesize({ ...voice, text: spoken });
+  const recording = join(data, 'recording.mp3');
+  writeFileSync(recording, speech.audio);
+  const align = vi.fn(async () => speech.words!);
+  await expect(
+    editScript(data, file, { action: 'recording', sceneId: scene.id }, ai, [], {
+      align,
+      recording,
+    }),
+  ).resolves.toMatchObject({ generated: 1 });
+  expect(align).toHaveBeenCalledTimes(1);
+  expect(synthesize).not.toHaveBeenCalled();
+  const updated = migrateProject(JSON.parse(readFileSync(file, 'utf8')));
+  expect(updated.script.voices?.[0]).toMatchObject({
+    recorded: true,
+    file: expect.stringMatching(/\.wav$/),
+  });
+  expect(audioPlan(updated).clips[0]?.asset.source).toBe('recorded');
+});
+
+it('aligns a response without timings, shares the cache for equal spoken text and misses on voice changes', async () => {
+  const speech = await mockAdapters.tts.synthesize({ ...voice, text: 'five billion dollars' });
+  const synth = vi.fn(async () => ({ ...speech, words: undefined }));
+  const align = vi.fn(
+    async (
+      _file: string,
+      _lang: string,
+      _seconds: number,
+      progress: (fraction: number) => void,
+    ) => {
+      progress(0.5);
+      progress(1);
+      return [
+        { text: 'five', startMs: 137, endMs: 300 },
+        { text: 'billion', startMs: 300, endMs: 500 },
+        { text: 'dollars', startMs: 500, endMs: 800 },
+      ];
+    },
+  );
+  const progress = vi.fn();
+  const folder = dirname(file);
+  mkdirSync(join(folder, 'assets'), { recursive: true });
+  const options = {
+    dataDir: data,
+    id: 'test',
+    folder,
+    voice: { ...voice, language: 'en' },
+    ai: { synthesize: synth },
+    runtime: { align, progress },
+  };
+  const first = await sceneAudio({ ...options, text: normalizeSpeech('5 billion dollars', 'en') });
+  expect(first.words.map(({ text }) => text)).toEqual(['5', 'billion', 'dollars']);
+  expect(progress).toHaveBeenCalledWith({ sceneId: 'test', phase: 'download', fraction: 0.5 });
+  const second = await sceneAudio({
+    ...options,
+    text: normalizeSpeech('five billion dollars', 'en'),
+  });
+  expect(first.file).toBe(second.file);
+  expect(second.words[0]).toEqual({ text: 'five', startMs: 137, endMs: 300 });
+  expect(synth).toHaveBeenCalledTimes(1);
+  expect(align).toHaveBeenCalledTimes(1);
+  await sceneAudio({
+    ...options,
+    voice: { ...options.voice, voice: 'other' },
+    text: normalizeSpeech('five billion dollars', 'en'),
+  });
+  expect(synth).toHaveBeenCalledTimes(2);
+  expect(align).toHaveBeenCalledTimes(2);
+});
+
+it('limits concurrent scene jobs and stops scheduling after a failure', async () => {
+  const active: number[] = [];
+  const releases = new Map<number, () => void>();
+  const queue = runVoiceQueue([1, 2, 3], async (id) => {
+    active.push(id);
+    await new Promise<void>((resolve) => releases.set(id, resolve));
+    if (id === 1) throw new ProviderError('quota');
+  });
+  expect(active).toEqual([1, 2]);
+  const rejected = expect(queue).rejects.toThrow('quota');
+  releases.get(1)!();
+  await Promise.resolve();
+  releases.get(2)!();
+  await rejected;
+  expect(active).toEqual([1, 2]);
+});
+
+it('upgrades existing B3.4 audio without synthesizing it again', async () => {
+  const raw = migrateProject(JSON.parse(readFileSync(file, 'utf8')));
+  raw.schemaVersion = 4 as typeof raw.schemaVersion;
+  const scene = raw.script.scenes[0]!;
+  const text = normalizeSpeech(scene.narration, voice.language);
+  const previous = createHash('sha256')
+    .update(
+      JSON.stringify(
+        text.original === text.spoken
+          ? [text.original, voice]
+          : [text.original, voice, text.spoken],
+      ),
+    )
+    .digest('hex');
+  const speech = await mockAdapters.tts.synthesize({ ...voice, text: text.spoken });
+  const audio = 'assets/voice-' + previous + '.mp3';
+  writeFileSync(join(dirname(file), audio), speech.audio);
+  raw.script.voiceChoice = voice;
+  raw.script.voices = [
+    {
+      sceneId: scene.id,
+      signature: previous,
+      file: audio,
+      words: speech.words,
+      normalization: text,
+    },
+  ];
+  raw.script.status = 'approved';
+  writeFileSync(file, JSON.stringify(raw));
+  await expect(
+    editScript(data, file, { action: 'voice', voice, approvedUsd: 0 }, ai),
+  ).resolves.toMatchObject({ generated: 2 });
+  expect(synthesize).toHaveBeenCalledTimes(1);
+  const saved = migrateProject(JSON.parse(readFileSync(file, 'utf8')));
+  expect(saved.script.voices?.find((row) => row.sceneId === scene.id)?.durationMs).toBeGreaterThan(
+    0,
+  );
 });

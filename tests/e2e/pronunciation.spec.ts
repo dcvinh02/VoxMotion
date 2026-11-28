@@ -91,9 +91,14 @@ test('saves a project pronunciation override without changing the app dictionary
     await editor.getByRole('button', { name: 'Save dictionary' }).click();
     await expect(editor.getByText('Dictionary saved.')).toBeVisible();
     expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({
-      schemaVersion: 4,
+      schemaVersion: 5,
       script: { pronunciation: [{ ...before[0], spoken: 'Win' }] },
     });
+    const recording = page.getByRole('button', { name: 'Import recorded narration' });
+    await expect(recording).toBeDisabled();
+    await page.getByRole('button', { name: 'Approve script', exact: true }).click();
+    await expect(recording).toBeEnabled();
+    expect(JSON.parse(readFileSync(file, 'utf8')).script.status).toBe('approved');
     const bootstrap = await page.evaluate(() => window.voxmotion.getBootstrap());
     expect(bootstrap.settings.pronunciation).toEqual(before);
   } finally {

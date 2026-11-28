@@ -29,10 +29,21 @@ export const en: Messages = {
     failed: 'Could not read or save the dictionary.',
   },
   scriptEditor: {
+    recording: 'Import recorded narration',
+    voicePhase: {
+      queued: 'Queued',
+      synthesis: 'Preparing audio',
+      download: 'Downloading speech model',
+      alignment: 'Aligning narration',
+      done: 'Done',
+      skipped: 'Waiting for retry',
+      error: 'Scene failed',
+    },
     unsaved: 'Save edits before using AI or approving the script.',
     title: 'Script editor',
     open: 'Open saved script',
     working: 'Working on script and narration',
+    audioLength: 'Audio length {{seconds}} s · {{chars}} characters',
     total: 'Estimated {{seconds}} seconds · {{chars}} characters',
     approved: 'Approved',
     draft: 'Draft',
@@ -59,6 +70,7 @@ export const en: Messages = {
     mockVoice: 'Mock voice',
     voiceId: 'Voice ID',
     generateVoice: 'Generate pending narration',
+    approve: 'Approve script',
     approveVoice: 'Approve script & generate narration',
     generated: 'Generated narration for {{count}} scenes.',
     generated_one: 'Generated narration for {{count}} scene.',
@@ -174,6 +186,10 @@ export const en: Messages = {
     blocked: 'Monthly cap reached. Raise it to resume paid tasks.',
     openSettings: 'Open credential settings',
     errors: {
+      alignmentRuntime:
+        'Local Whisper is unavailable. Install whisper-cli or set VOXMOTION_WHISPER_BIN.',
+      alignmentFailed:
+        'Could not align the narration with the script. Check the recording and its language.',
       unapproved: 'Approve the script before generating narration.',
       unsupportedClaims: 'Resolve unsupported claims before approval.',
       staleScript: 'The script changed or is busy. Reopen the current version.',

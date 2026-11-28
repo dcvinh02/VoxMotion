@@ -1,3 +1,11 @@
+import {
+  cachedVoice,
+  runVoiceQueue,
+  sceneAudio,
+  syncVoiceTimeline,
+  voiceHash,
+  type VoiceRuntime,
+} from './voicePipeline';
 import { normalizeSpeech, type NormalizedSpeech } from '../core/speech/normalize';
 import { pronunciationLayers, type PronunciationDictionary } from '../core/speech/pronunciation';
 import { createHash, randomUUID } from 'node:crypto';
@@ -10,6 +18,7 @@ import {
   realpathSync,
   renameSync,
   writeFileSync,
+  statSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
@@ -97,17 +106,6 @@ function normalized(
     pronunciationLayers(global, project.script.pronunciation ?? []),
   );
 }
-const signature = (speech: NormalizedSpeech, voice: VoiceChoice) =>
-  createHash('sha256')
-    .update(
-      JSON.stringify(
-        speech.original === speech.spoken
-          ? [speech.original, voice]
-          : [speech.original, voice, speech.spoken],
-      ),
-      'utf8',
-    )
-    .digest('hex');
 function hasVoice(
   file: string,
   project: Project,
@@ -117,7 +115,11 @@ function hasVoice(
 ) {
   const entry = project.script.voices?.find((record) => record.sceneId === id);
   return (
-    entry?.signature === signature(speech, voice) && existsSync(join(dirname(file), entry.file))
+    entry?.durationMs &&
+    entry.normalization?.original === speech.original &&
+    entry.normalization.spoken === speech.spoken &&
+    (entry.recorded || entry.signature === voiceHash(speech.spoken, voice)) &&
+    existsSync(join(dirname(file), entry.file))
   );
 }
 function view(file: string, project: Project, global: PronunciationDictionary): EditorState {
@@ -132,20 +134,26 @@ function view(file: string, project: Project, global: PronunciationDictionary): 
     language: project.meta.language,
     scenes: edits(project).map((scene, index) => {
       const draft = project.script.scenes[index]?.draft;
+      const ready = Boolean(
+        voice &&
+        hasVoice(
+          file,
+          project,
+          scene.id,
+          normalized(project, scene.narration, voice, global),
+          voice,
+        ),
+      );
+      const saved = ready
+        ? project.script.voices?.find((entry) => entry.sceneId === scene.id)
+        : undefined;
+      const duration = saved?.durationMs;
       return {
         ...scene,
         issues: sourceIssues(scene, project),
-        seconds: estimateSceneSeconds(scene.narration),
-        voiceReady: Boolean(
-          voice &&
-          hasVoice(
-            file,
-            project,
-            scene.id,
-            normalized(project, scene.narration, voice, global),
-            voice,
-          ),
-        ),
+        seconds: duration ? Math.round(duration / 100) / 10 : estimateSceneSeconds(scene.narration),
+        voiceReady: ready,
+        voiceRecorded: saved?.recorded,
         assets: draft
           ? { requests: draft.requests, matches: draft.matches, template: draft.template }
           : undefined,
@@ -202,7 +210,7 @@ function updateScenes(
         template: original?.template ?? 'list',
         textStyle: original?.textStyle ?? 'ink',
         effects: original?.effects ?? [],
-        cues: original?.cues.filter((c) => c.at < seconds) ?? [],
+        cues: original?.cues ?? [],
         requests: original?.requests ?? [],
         matches: original?.matches ?? [],
         issues,
@@ -213,7 +221,9 @@ function updateScenes(
     ...versions,
     { id: randomUUID(), date: now, scenes: snapshot(project) },
   ].slice(-50);
-  if (!project.timeline.tracks.some((track) => track.clips.length))
+  if (project.timeline.tracks.some((track) => track.id === 'voice-pipeline-voice'))
+    syncVoiceTimeline(project);
+  else if (!project.timeline.tracks.some((track) => track.clips.length))
     project.timeline.durationInFrames =
       next.reduce((sum, scene) => sum + estimateSceneSeconds(scene.narration), 0) *
       project.timeline.fps;
@@ -237,6 +247,7 @@ export async function editScript(
   raw: unknown,
   ai: ScriptAi,
   global: PronunciationDictionary = [],
+  runtime: VoiceRuntime & { recording?: string } = {},
 ): Promise<EditorResult> {
   const command = editorCommand.parse(raw);
   if (busyFiles.has(file)) throw new ProviderError('staleScript');
@@ -250,6 +261,24 @@ export async function editScript(
     switch (command.action) {
       case 'pronunciation':
         project.script.pronunciation = command.entries;
+        if (project.script.voiceChoice) {
+          const selected = project.script.voiceChoice;
+          project.script.voices = project.script.voices?.filter((row) => {
+            const scene = edits(project).find((item) => item.id === row.sceneId);
+            return (
+              row.recorded ||
+              (scene &&
+                hasVoice(
+                  file,
+                  project,
+                  scene.id,
+                  normalized(project, scene.narration, selected, global),
+                  selected,
+                ))
+            );
+          });
+          syncVoiceTimeline(project);
+        }
         writeProject(file, project);
         return state();
       case 'save':
@@ -314,11 +343,29 @@ export async function editScript(
         return state();
       }
       case 'voiceQuote':
+      case 'recording':
       case 'voice':
       case 'preview': {
-        const voice = command.voice;
-        const sample = command.action === 'voice' ? undefined : command.sample;
-        if (command.action === 'voice') {
+        const recording = command.action === 'recording' ? runtime.recording : undefined;
+        if (command.action === 'recording' && !recording) return state();
+        if (
+          recording &&
+          (!/\.(wav|mp3|m4a|aac|ogg|flac)$/i.test(recording) ||
+            statSync(recording).size > 32_000_000)
+        )
+          throw new ProviderError('invalid');
+        const voice =
+          command.action === 'recording'
+            ? (project.script.voiceChoice ?? {
+                provider: 'recorded',
+                model: 'recorded',
+                voice: 'recorded',
+                language: project.meta.language,
+              })
+            : command.voice;
+        const sample =
+          command.action === 'voice' || command.action === 'recording' ? undefined : command.sample;
+        if (command.action === 'voice' || command.action === 'recording') {
           if (project.script.status !== 'approved') throw new ProviderError('unapproved');
           if (edits(project).some((scene) => sourceIssues(scene, project).length))
             throw new ProviderError('unsupportedClaims');
@@ -331,13 +378,56 @@ export async function editScript(
                 id: scene.id,
                 text: normalized(project, scene.narration, voice, global),
               }))
-              .filter((scene) => !hasVoice(file, project, scene.id, scene.text, voice));
+              .filter((scene) =>
+                command.action === 'recording'
+                  ? scene.id === command.sceneId
+                  : !hasVoice(file, project, scene.id, scene.text, voice),
+              )
+              .map((scene) => {
+                const existing = project.script.voices?.find((row) => row.sceneId === scene.id);
+                const previousFile = existing ? join(dirname(file), existing.file) : undefined;
+                const available =
+                  previousFile && existsSync(previousFile) ? previousFile : undefined;
+                const legacyKey = createHash('sha256')
+                  .update(
+                    JSON.stringify(
+                      scene.text.original === scene.text.spoken
+                        ? [scene.text.original, voice]
+                        : [scene.text.original, voice, scene.text.spoken],
+                    ),
+                  )
+                  .digest('hex');
+                return {
+                  ...scene,
+                  recording: recording ?? (existing?.recorded ? available : undefined),
+                  legacy:
+                    available &&
+                    existing &&
+                    !existing.durationMs &&
+                    existing.signature === legacyKey
+                      ? { file: available, words: existing.words }
+                      : undefined,
+                };
+              });
+        if (command.action === 'recording' && !pending.length) throw new ProviderError('invalid');
         const characters = preview
           ? [...preview.spoken].length
-          : pending.reduce((total, scene) => total + [...scene.text.spoken].length, 0);
+          : [
+              ...new Map(
+                pending
+                  .filter(
+                    (scene) =>
+                      !scene.recording &&
+                      !scene.legacy &&
+                      !cachedVoice(dataDir, voiceHash(scene.text.spoken, voice)),
+                  )
+                  .map((scene) => [voiceHash(scene.text.spoken, voice), scene.text.spoken]),
+              ).values(),
+            ].reduce((total, spoken) => total + [...spoken].length, 0);
         const usd = characters ? ai.quoteSpeech(voice.provider, voice.model, characters) : 0;
         if (command.action === 'voiceQuote') return { kind: 'quote', usd, characters };
-        if (usd > command.approvedUsd) throw new ProviderError('price');
+        if (command.action !== 'recording' && usd > command.approvedUsd)
+          throw new ProviderError('price');
         if (preview) {
           const speech = await ai.synthesize(voice.provider, { ...voice, text: preview.spoken });
           return {
@@ -349,29 +439,52 @@ export async function editScript(
         mkdirSync(dir, { recursive: true });
         if (lstatSync(dir).isSymbolicLink()) throw new ProviderError('storage');
         project.script.voiceChoice = voice;
-        for (const scene of pending) {
-          const speech = await ai.synthesize(voice.provider, { ...voice, text: scene.text.spoken });
-          const hash = signature(scene.text, voice);
-          const path = `assets/voice-${hash}.${speech.format}` as const;
-          const destination = join(dirname(file), path);
-          const temporary = join(dir, `.voice-${randomUUID()}.tmp`);
-          writeFileSync(temporary, speech.audio, { flag: 'wx' });
-          renameSync(temporary, destination);
-          const existing = project.script.voices ?? [];
-          project.script.voices = [
-            ...existing.filter((entry) => entry.sceneId !== scene.id),
-            {
-              sceneId: scene.id,
-              signature: hash,
-              file: path,
-              words: speech.words,
-              normalization: scene.text,
-            },
-          ];
+        project.script.voices = project.script.voices?.filter((row) => {
+          const next = pending.find((scene) => scene.id === row.sceneId);
+          return !next || !!next.legacy || !!row.recorded || command.action === 'recording';
+        });
+        for (const scene of pending) runtime.progress?.({ sceneId: scene.id, phase: 'queued' });
+        let generated = 0;
+        const started = new Set<string>();
+        try {
+          await runVoiceQueue(pending, async (scene) => {
+            started.add(scene.id);
+            try {
+              const result = await sceneAudio({
+                dataDir,
+                folder: dirname(file),
+                id: scene.id,
+                text: scene.text,
+                voice,
+                ai,
+                runtime,
+                recording: scene.recording,
+                legacy: scene.legacy,
+              });
+              project.script.voices = [
+                ...(project.script.voices ?? []).filter((row) => row.sceneId !== scene.id),
+                result,
+              ];
+              syncVoiceTimeline(project);
+              writeProject(file, project);
+              generated++;
+              runtime.progress?.({ sceneId: scene.id, phase: 'done', fraction: 1 });
+            } catch (error) {
+              runtime.progress?.({ sceneId: scene.id, phase: 'error' });
+              throw error;
+            }
+          });
+        } catch (error) {
+          for (const scene of pending)
+            if (!started.has(scene.id)) runtime.progress?.({ sceneId: scene.id, phase: 'skipped' });
+          const voiceError = error instanceof ProviderError ? error.code : 'response';
+          return { ...state(), generated, voiceError };
+        }
+        if (!pending.length) {
+          syncVoiceTimeline(project);
           writeProject(file, project);
         }
-        if (!pending.length) writeProject(file, project);
-        return { ...state(), generated: pending.length };
+        return { ...state(), generated };
       }
     }
   } finally {

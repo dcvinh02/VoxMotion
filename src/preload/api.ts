@@ -1,3 +1,4 @@
+import type { VoiceProgress } from '../core/project/scriptEditor';
 import type { PronunciationDictionary } from '../core/speech/pronunciation';
 import type { EditorCommand, EditorResult } from '../core/project/scriptEditor';
 import type { AiResult } from '../core/ai';
@@ -49,6 +50,7 @@ export type LogExportFormat = 'jsonl' | 'txt';
 export interface VoxMotionApi {
   pronunciationExport(entries: PronunciationDictionary): Promise<AiResult<boolean>>;
   scriptProjects(): Promise<AiResult<{ file: string; title: string; date: string }[]>>;
+  onVoiceProgress(listener: (value: VoiceProgress & { file: string }) => void): () => void;
   scriptEdit(file: string, command: EditorCommand): Promise<AiResult<EditorResult>>;
   scriptQuote(input: ScriptBrief): Promise<AiResult<ScriptQuote>>;
   scriptRun(input: ScriptBrief, approvedUsd: number): Promise<AiResult<ScriptRun>>;

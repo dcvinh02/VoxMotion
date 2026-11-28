@@ -41,6 +41,14 @@ export const draftScene = z.object({
 });
 export const draftResponse = z.object({ title: short, scenes: z.array(draftScene).min(2).max(40) });
 export const draftDetails = draftScene.extend({
+  cues: z
+    .array(
+      draftScene.shape.cues.element.extend({
+        keyword: short.optional(),
+        effect: z.enum(Object.keys(MOTIONS) as [keyof typeof MOTIONS]).optional(),
+      }),
+    )
+    .max(6),
   onScreen: z.string().trim().max(300),
   matches: z.array(z.object({ id: z.number().int().positive(), name: short }).nullable()),
   issues: z.array(z.string()),

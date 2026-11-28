@@ -57,7 +57,7 @@ export function audioPlan(project: Project) {
       track.clips
         .filter((clip) => !clip.hidden)
         .flatMap((clip) =>
-          clip.effects.flatMap(({ name }) => {
+          clip.effects.flatMap(({ name, startFrame = 0 }) => {
             const known = motionName(name);
             if (!known) return [];
             const group = MOTIONS[known].group;
@@ -71,7 +71,9 @@ export function audioPlan(project: Project) {
                       ? 'pop'
                       : 'whoosh'
                     : null;
-            return sfx ? [{ at: clip.start / fps, sfx }] : [];
+            return sfx && startFrame < clip.duration
+              ? [{ at: (clip.start + startFrame) / fps, sfx }]
+              : [];
           }),
         ),
     )

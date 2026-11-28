@@ -23,6 +23,15 @@ và hình ảnh; AI giúp viết kịch bản; bạn sửa và duyệt; ứng d�
 
 Bản cài đặt sẽ được đăng ở mục **Releases** của kho này khi có phiên bản đầu tiên.
 
+### Căn giọng cục bộ
+
+Khi nhập bản thu hoặc nhà cung cấp thiếu mốc từng từ, VoxMotion dùng `whisper-cli` để
+căn lời đọc. Trên macOS, cài bằng `brew install whisper.cpp`. Trên Windows, thêm
+`whisper-cli.exe` vào PATH hoặc đặt `VOXMOTION_WHISPER_BIN` thành đường dẫn đầy đủ đến
+trình chạy. Hướng dẫn biên dịch trình chạy có trong [whisper.cpp](https://github.com/ggml-org/whisper.cpp#building).
+
+Lần căn đầu, app tải model đa ngôn ngữ khoảng 148 MB kèm tiến trình. Audio được xử lý trên máy.
+
 ## Chạy từ mã nguồn (nhà phát triển)
 
 Cần: [Node.js](https://nodejs.org) 22 trở lên (khuyên dùng 24 LTS), [Git](https://git-scm.com).

@@ -11,6 +11,7 @@ const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
   1: (raw) => ({ ...raw, schemaVersion: 2 }),
   2: (raw) => ({ ...raw, schemaVersion: 3 }),
   3: (raw) => ({ ...raw, schemaVersion: 4 }),
+  4: (raw) => ({ ...raw, schemaVersion: 5 }),
   // 0 → 1: pre-release files had no schemaVersion and stored the length in seconds.
   0: (raw) => {
     const timeline = (raw.timeline ?? {}) as Raw;

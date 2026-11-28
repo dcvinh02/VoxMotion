@@ -73,8 +73,10 @@ function SceneTransition({ clip, intensity }: { clip: Clip; intensity: number })
   for (const effect of clip.effects) {
     const name = motionName(effect.name);
     if (!name || MOTIONS[name].group !== 'transition') continue;
-    const motion = evaluateMotion(name, frame, effect.params, {
-      duration: clip.duration,
+    const start = effect.startFrame ?? 0;
+    if (frame < start) continue;
+    const motion = evaluateMotion(name, frame - start, effect.params, {
+      duration: Math.max(1, clip.duration - start),
       keyframes: clip.keyframes,
     });
     if (motion.opacity === 0 || motion.scaleX === 0 || Math.abs(motion.x) >= 1.2) return null;
@@ -466,6 +468,18 @@ function TemplateScene({
   assetBaseUrl: string;
   contentBottom?: number;
 }) {
+  const frame = useCurrentFrame() - clip.start;
+  const { width, height } = useVideoConfig();
+  const motion = clipMotion(
+    {
+      ...clip,
+      effects: clip.effects.filter((effect) => {
+        const name = motionName(effect.name);
+        return name && MOTIONS[name].group !== 'transition';
+      }),
+    },
+    frame,
+  );
   const [mapAspect, setMapAspect] = useState(scene.mapAspect);
   const reference = sceneTemplateMediaRef(scene, clip.assetRef);
   const asset = project.assets.find(
@@ -474,35 +488,37 @@ function TemplateScene({
   );
   const src = asset ? assetUrl(project, assetBaseUrl, asset.id) : null;
   return (
-    <SceneTemplateView
-      scene={scene.id === 'map' ? { ...scene, mapAspect } : scene}
-      format={project.settings.format}
-      locale={project.meta.language}
-      contentBottom={contentBottom}
-      paperIntensity={project.settings.paperIntensity}
-      image={
-        src ? (
-          <Img
-            src={src}
-            alt={asset?.name || scene.title}
-            style={{
-              width: '100%',
-              height: '100%',
-              display: 'block',
-              objectFit: scene.id === 'map' ? 'contain' : 'cover',
-            }}
-            onLoad={
-              scene.id === 'map'
-                ? (event) => {
-                    const { naturalWidth, naturalHeight } = event.currentTarget;
-                    if (naturalWidth && naturalHeight) setMapAspect(naturalWidth / naturalHeight);
-                  }
-                : undefined
-            }
-          />
-        ) : undefined
-      }
-    />
+    <AbsoluteFill style={motionStyle(motion, width, height)}>
+      <SceneTemplateView
+        scene={scene.id === 'map' ? { ...scene, mapAspect } : scene}
+        format={project.settings.format}
+        locale={project.meta.language}
+        contentBottom={contentBottom}
+        paperIntensity={project.settings.paperIntensity}
+        image={
+          src ? (
+            <Img
+              src={src}
+              alt={asset?.name || scene.title}
+              style={{
+                width: '100%',
+                height: '100%',
+                display: 'block',
+                objectFit: scene.id === 'map' ? 'contain' : 'cover',
+              }}
+              onLoad={
+                scene.id === 'map'
+                  ? (event) => {
+                      const { naturalWidth, naturalHeight } = event.currentTarget;
+                      if (naturalWidth && naturalHeight) setMapAspect(naturalWidth / naturalHeight);
+                    }
+                  : undefined
+              }
+            />
+          ) : undefined
+        }
+      />
+    </AbsoluteFill>
   );
 }
 
@@ -635,11 +651,20 @@ export function VoxVideo({ project, assetBaseUrl }: VoxVideoProps) {
           contentBottom={contentBottom(activeScene)}
         />
       )}
-      {scenes.slice(1).map((clip) => (
-        <Sequence key={clip.id} from={clip.start} durationInFrames={clip.duration} layout="none">
-          <SceneTransition clip={clip} intensity={project.settings.paperIntensity} />
-        </Sequence>
-      ))}
+      {scenes
+        .filter(
+          (clip, i) =>
+            i > 0 ||
+            clip.effects.some(
+              ({ name, startFrame }) =>
+                startFrame !== undefined && MOTIONS[motionName(name)!]?.group === 'transition',
+            ),
+        )
+        .map((clip) => (
+          <Sequence key={clip.id} from={clip.start} durationInFrames={clip.duration} layout="none">
+            <SceneTransition clip={clip} intensity={project.settings.paperIntensity} />
+          </Sequence>
+        ))}
       {activeSubtitle && (
         <ActiveSubtitle
           key={activeSubtitle.clip.id}
