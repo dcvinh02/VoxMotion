@@ -7,6 +7,14 @@ export const en: Messages = {
     tagline: 'Paper cut-out videos on any topic',
     version: 'Version {{version}}',
   },
+  artwork: {
+    title: 'Generate artwork',
+    description: 'Image description',
+    note: 'Revision notes',
+    quote: 'Estimate',
+    draw: 'Generate version',
+    select: 'Send to review',
+  },
   pronunciation: {
     title: 'Speech normalization',
     global: 'App pronunciation dictionary',
@@ -188,6 +196,8 @@ export const en: Messages = {
     errors: {
       alignmentRuntime:
         'Local Whisper is unavailable. Install whisper-cli or set VOXMOTION_WHISPER_BIN.',
+      artworkQuality:
+        'The artwork still falls below the quality threshold after three attempts. Revise the description or notes.',
       alignmentFailed:
         'Could not align the narration with the script. Check the recording and its language.',
       unapproved: 'Approve the script before generating narration.',

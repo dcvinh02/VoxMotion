@@ -78,6 +78,7 @@ export type AiError =
   | 'missingKey'
   | 'auth'
   | 'alignmentRuntime'
+  | 'artworkQuality'
   | 'alignmentFailed'
   | 'unapproved'
   | 'unsupportedClaims'
@@ -100,7 +101,7 @@ export type AiState = {
   routes: Routing;
   budget: Budget;
   spent: number;
-  history: { provider: string; model: string; usd: number; date: string }[];
+  history: { provider: string; model: string; usd: number; date: string; artworkId?: string }[];
 };
 export type AiApi = {
   state(): Promise<AiResult<AiState>>;

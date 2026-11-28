@@ -19,6 +19,7 @@ import { Input } from '../../components/Input';
 import { useRunTask } from '../../feedback/TaskContext';
 import { text } from '../../feedback/types';
 import { ImportReview } from './ImportReview';
+import { ArtworkPanel } from './ArtworkPanel';
 import './LibraryPage.css';
 
 const PAGE = 96;
@@ -415,6 +416,7 @@ export function LibraryPage({ api }: { api: VoxMotionApi }) {
           </Button>
         ))}
       </nav>
+      {tab === 'image' && <ArtworkPanel api={api} />}
       {(tab === 'audio' || tab === 'text') && (
         <div className="vm-settings__actions">
           <Button

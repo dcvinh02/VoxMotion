@@ -1,5 +1,16 @@
 # VoxMotion – Tiến độ
 
+## B3.6 – Sinh hình SVG
+
+- Kho hình cho phép nhập mô tả, báo giá cho tối đa ba lượt, vẽ lại từ phiên bản đã chọn
+  kèm ghi chú, so sánh thumbnail và đưa hình vào hàng chờ duyệt qua Import.
+- Kiểm tra cấu trúc SVG bằng danh sách cho phép, quy màu về bảng editorial, kiểm tra part,
+  tông màu và độ phủ sau raster hóa. Model chấm hình có khả năng thị giác nhận PNG.
+- Prompt ưu tiên mẫu đã duyệt trong kho, bổ sung hình mẫu máy ảnh và hải đăng khi thiếu.
+  Nhật ký chi phí gắn từng lượt vẽ và chấm với ID phiên bản.
+- Kiểm thử Mock chặn SVG độc hại và SVG quá thô, kiểm tra ghi chú, phản hồi và giới hạn hai
+  lần vẽ lại. Chạy thử trong Electron tạo hai phiên bản, dựng PNG và chọn hình qua Import.
+
 ## B3.5 – Tạo giọng và khớp chuyển động
 
 - Tạo giọng tối đa hai cảnh đồng thời. Thử lại một lần khi lỗi mạng. Cache dùng chuỗi đã

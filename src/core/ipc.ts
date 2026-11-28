@@ -4,6 +4,7 @@ export const IPC = {
   scriptProjects: 'script:projects',
   voiceProgress: 'script:voiceProgress',
   scriptEdit: 'script:edit',
+  artwork: 'artwork:edit',
   scriptQuote: 'script:quote',
   scriptRun: 'script:run',
   aiState: 'ai:state',

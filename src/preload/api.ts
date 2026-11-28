@@ -52,6 +52,18 @@ export interface VoxMotionApi {
   scriptProjects(): Promise<AiResult<{ file: string; title: string; date: string }[]>>;
   onVoiceProgress(listener: (value: VoiceProgress & { file: string }) => void): () => void;
   scriptEdit(file: string, command: EditorCommand): Promise<AiResult<EditorResult>>;
+  artwork(command: {
+    action: 'list' | 'quote' | 'draw' | 'select';
+    description?: string;
+    note?: string;
+    id?: string;
+    approvedUsd?: number;
+  }): Promise<
+    AiResult<{
+      usd: number;
+      versions: { id: string; png: string; note?: string; costUsd?: number; description: string }[];
+    }>
+  >;
   scriptQuote(input: ScriptBrief): Promise<AiResult<ScriptQuote>>;
   scriptRun(input: ScriptBrief, approvedUsd: number): Promise<AiResult<ScriptRun>>;
   aiState: AiApi['state'];

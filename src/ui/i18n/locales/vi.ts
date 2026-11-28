@@ -8,6 +8,14 @@ export const vi = {
     tagline: 'Làm video giấy cắt cho mọi chủ đề',
     version: 'Bản {{version}}',
   },
+  artwork: {
+    title: 'Vẽ hình bằng AI',
+    description: 'Mô tả hình',
+    note: 'Ghi chú vẽ lại',
+    quote: 'Báo giá',
+    draw: 'Tạo lại',
+    select: 'Chọn vào hàng chờ duyệt',
+  },
   pronunciation: {
     title: 'Chuẩn hóa giọng đọc',
     global: 'Từ điển phát âm toàn app',
@@ -194,6 +202,8 @@ export const vi = {
     errors: {
       alignmentRuntime:
         'Thiếu trình chạy Whisper cục bộ. Cài whisper-cli hoặc đặt VOXMOTION_WHISPER_BIN.',
+      artworkQuality:
+        'Hình vẫn dưới ngưỡng chất lượng sau ba lượt vẽ. Hãy chỉnh mô tả hoặc ghi chú.',
       alignmentFailed:
         'Không căn được lời đọc với kịch bản. Kiểm tra nội dung và ngôn ngữ bản thu.',
       unapproved: 'Hãy duyệt kịch bản trước khi tạo giọng.',

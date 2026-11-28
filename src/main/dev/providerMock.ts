@@ -12,6 +12,30 @@ export const mockAdapters: MockAdapters = {
       return [{ id: 'demo-editorial', name: 'VoxMotion Demo', image: true, json: true }];
     },
     async generate({ prompt, schema }) {
+      if (prompt.startsWith('ARTWORK_GRADE'))
+        return {
+          text: '{"score":88,"feedback":"Layered silhouette and distinct shading."}',
+          usage: {},
+        };
+      if (prompt.startsWith('ARTWORK_V1'))
+        return {
+          text: svg
+            .replace(
+              '<path fill="#927158"',
+              '<path fill="#dfbca6" d="M94 156l3-65 2 1-2 64z"/><path fill="#927158"',
+            )
+            .replace(
+              '</svg>',
+              prompt.includes('Previous version to revise:')
+                ? '<g id="part-leaf-2"><path fill="#394737" d="M106 89q20-32 55-16-9 29-47 29z"/><path fill="#657259" d="M111 88q16-22 43-14-9 17-38 21z"/><path fill="#cecfb9" d="M118 85q12-12 29-10-12 3-24 12z"/></g></svg>'
+                : '</svg>',
+            )
+            .replace(
+              '</svg>',
+              '<g id="part-branch-1"><path fill="#514239" d="M97 112l31-28-28 35z"/><path fill="#88624f" d="M99 110l28-25-26 28z"/><path fill="#dfbca6" d="M102 107l19-17-17 18z"/></g></svg>',
+            ),
+          usage: {},
+        };
       if (prompt.startsWith('SCRIPT_REWRITE_V1')) {
         const input = JSON.parse(prompt.split('\n').at(-1) ?? '{}');
         return {

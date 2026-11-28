@@ -1,3 +1,7 @@
+import lighthouseExample from '../library/artwork-examples/lighthouse.svg?raw';
+import cameraExample from '../library/artwork-examples/camera.svg?raw';
+import { randomUUID } from 'node:crypto';
+import { cleanArtwork, drawArtwork, gradeSchema } from './artwork';
 import { audioDuration, audioPreview } from '../audio/decode';
 import { editorCommand } from '@core/project/scriptEditor';
 import { pronunciationFile } from '../core/speech/pronunciation';
@@ -28,7 +32,16 @@ import { libraryQuery } from '@core/library';
 import { isImportAudio, type ImportProgress } from '@core/libraryImport';
 import { FONT_EXTENSIONS } from '@core/textStyles';
 import { importFonts, listTypography, readFont, saveTextStyle } from './typographyLibrary';
-import { copyFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  statSync,
+  rmSync,
+  copyFileSync,
+  existsSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import { dirname, extname, join, resolve } from 'node:path';
 import {
   BrowserWindow,
@@ -644,6 +657,158 @@ function registerIpc(): void {
         );
         revealable.add(file);
         return result;
+      }),
+    ),
+  );
+  ipcMain.handle(IPC.artwork, (_event, raw: unknown) =>
+    aiResult(() =>
+      withLibrary(async (store, dir) => {
+        const cmd = z
+          .object({
+            action: z.enum(['list', 'quote', 'draw', 'select']),
+            description: z.string().trim().min(1).max(1200).optional(),
+            note: z.string().max(800).default(''),
+            id: z.string().uuid().optional(),
+            approvedUsd: z.number().nonnegative().optional(),
+          })
+          .parse(raw);
+        const folder = join(dir, 'artwork-versions');
+        mkdirSync(folder, { recursive: true });
+        const versions = () =>
+          readdirSync(folder)
+            .filter((n) => n.endsWith('.json'))
+            .sort()
+            .map(
+              (n) =>
+                JSON.parse(readFileSync(join(folder, n), 'utf8')) as {
+                  id: string;
+                  description: string;
+                  png: string;
+                },
+            );
+        const thumbnail = (file: string, kind: Parameters<typeof captureThumbnail>[1]) =>
+          captureThumbnail(file, kind, dir, libraryBinaries());
+        if (cmd.action === 'select' && cmd.id) {
+          const metadata = z
+            .object({ description: z.string() })
+            .parse(JSON.parse(readFileSync(join(folder, cmd.id + '.json'), 'utf8')));
+          const staging = join(folder, randomUUID());
+          mkdirSync(staging);
+          try {
+            const name =
+              (metadata.description.match(/[\p{L}\p{N}]+/gu) ?? [])
+                .slice(0, 8)
+                .join('-')
+                .slice(0, 70) || 'artwork';
+            const selected = join(staging, name + '.svg');
+            copyFileSync(join(folder, cmd.id + '.svg'), selected);
+            const result = await stageImports(store, [selected], thumbnail, {
+              signal: new AbortController().signal,
+              progress: () => {},
+            });
+            if (!result.count) throw new ProviderError('invalid');
+          } finally {
+            rmSync(staging, { recursive: true, force: true });
+          }
+        }
+        if (cmd.action === 'list' || cmd.action === 'select')
+          return { usd: 0, versions: versions() };
+        const ai = aiService();
+        const route = ai.state().routes.grade;
+        const vision = route
+          ? (await ai.list(route.provider, 'models')).some((m) => m.id === route.model && m.image)
+          : mockMode;
+        const drawInput = 32000 + (cmd.id ? statSync(join(folder, cmd.id + '.svg')).size : 0);
+        const usd =
+          3 *
+          (ai.quoteScript(drawInput, 6000, 'draw').usd +
+            (vision ? ai.quoteScript(4000, 300, 'grade').usd : 0));
+        if (cmd.action === 'quote') return { usd, versions: [] };
+        if (cmd.approvedUsd === undefined || usd > cmd.approvedUsd || !cmd.description)
+          throw new ProviderError('price');
+        const examples: string[] = [];
+        for (const item of store.search({ kinds: ['svg'], review: 'approved', limit: 100 }).items) {
+          try {
+            const path = store.file(item.path);
+            if (statSync(path).size > 8000) continue;
+            examples.push(cleanArtwork(readFileSync(path, 'utf8')));
+          } catch {
+            continue;
+          }
+          if (examples.length === 3) break;
+        }
+        for (const sample of [lighthouseExample, cameraExample])
+          if (examples.length < 2) examples.push(cleanArtwork(sample));
+        const previous = cmd.id ? readFileSync(join(folder, cmd.id + '.svg'), 'utf8') : '';
+        const id = randomUUID(),
+          file = join(folder, id + '.svg');
+        try {
+          const art = await drawArtwork(
+            cmd.description,
+            cmd.note,
+            examples,
+            async (prompt) =>
+              (
+                await ai.generateFor(
+                  'draw',
+                  {
+                    prompt: prompt + (previous ? '\nPrevious version to revise:\n' + previous : ''),
+                    maxTokens: 6000,
+                  },
+                  drawInput,
+                  id,
+                )
+              ).text,
+            async (svg) => {
+              writeFileSync(file, svg);
+              let coverage = 0;
+              const png = await captureThumbnail(file, 'svg', dir, libraryBinaries(), (pixels) => {
+                coverage =
+                  pixels.rgba.filter((v, i) => i % 4 === 3 && v > 64).length / pixels.size ** 2;
+              });
+              return coverage >= 0.08 ? png.toString('base64') : '';
+            },
+            vision
+              ? async (png) =>
+                  gradeSchema.parse(
+                    JSON.parse(
+                      (
+                        await ai.generateFor(
+                          'grade',
+                          {
+                            prompt:
+                              'ARTWORK_GRADE Rate visible detail, recognizable silhouette, layered light and shadow from 0 to 100. Return score and actionable feedback.',
+                            schema: z.toJSONSchema(gradeSchema),
+                            maxTokens: 300,
+                            media: { mime: 'image/png', base64: png },
+                          },
+                          4000,
+                          id,
+                        )
+                      ).text,
+                    ),
+                  )
+              : undefined,
+          );
+          writeFileSync(
+            join(folder, id + '.json'),
+            JSON.stringify({
+              id,
+              png: art.png,
+              description: cmd.description,
+              note: cmd.note,
+              parent: cmd.id,
+              costUsd: ai
+                .state()
+                .history.filter((row) => row.artworkId === id)
+                .reduce((sum, row) => sum + row.usd, 0),
+            }),
+          );
+        } catch (e) {
+          rmSync(file, { force: true });
+          throw e;
+        }
+        return { usd, versions: versions() };
       }),
     ),
   );

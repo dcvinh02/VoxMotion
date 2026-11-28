@@ -31,6 +31,7 @@ type Vault = {
 const historySchema = z.object({
   provider: z.string(),
   model: z.string(),
+  artworkId: z.string().uuid().optional(),
   usd: z.number().nonnegative(),
   date: z.iso.datetime(),
 });
@@ -235,6 +236,7 @@ export class AiService {
     model: string,
     maximum: Usage,
     invoke: () => Promise<T>,
+    artworkId?: string,
   ) {
     const started = Date.now();
     const data = { provider, model };
@@ -265,7 +267,10 @@ export class AiService {
         (result.usage.chars ?? maximum.chars ?? 0) * chars;
       this.persist({
         ...this.data,
-        history: [...this.data.history, { provider, model, usd, date: new Date().toISOString() }],
+        history: [
+          ...this.data.history,
+          { provider, model, usd, artworkId, date: new Date().toISOString() },
+        ],
       });
       this.log?.({
         category: 'ai',
@@ -299,6 +304,7 @@ export class AiService {
     provider: string,
     request: Parameters<LLMProvider['generate']>[0],
     maxInputTokens: number,
+    artworkId?: string,
   ) {
     const llm = this.adapters(provider).llm;
     if (!llm) throw new ProviderError('invalid');
@@ -307,11 +313,12 @@ export class AiService {
       request.model,
       { input: maxInputTokens, output: request.maxTokens },
       () => llm.generate(request),
+      artworkId,
     );
   }
 
-  quoteScript(maxInputTokens: number, maxTokens: number) {
-    const route = this.data.routes.script;
+  quoteScript(maxInputTokens: number, maxTokens: number, job: keyof Routing = 'script') {
+    const route = this.data.routes[job];
     if (!route && !this.mock) throw new ProviderError('missingKey');
     return {
       usd: route
@@ -328,16 +335,26 @@ export class AiService {
     job: keyof Routing,
     request: Omit<Parameters<LLMProvider['generate']>[0], 'model'>,
     maxInputTokens: number,
+    artworkId?: string,
   ) {
     const route = this.data.routes[job];
     if (!route && this.mock) {
       const { llm } = this.mock;
-      return this.run('mock', 'demo-editorial', {}, () =>
-        llm.generate({ ...request, model: 'demo-editorial' }),
+      return this.run(
+        'mock',
+        'demo-editorial',
+        {},
+        () => llm.generate({ ...request, model: 'demo-editorial' }),
+        artworkId,
       );
     }
     if (!route) throw new ProviderError('missingKey');
-    return this.generate(route.provider, { ...request, model: route.model }, maxInputTokens);
+    return this.generate(
+      route.provider,
+      { ...request, model: route.model },
+      maxInputTokens,
+      artworkId,
+    );
   }
 
   quoteSpeech(provider: string, model: string, chars: number) {

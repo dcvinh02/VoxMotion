@@ -303,3 +303,28 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.vm-artwork {
+  background: var(--vm-color-surface);
+  border: 1px solid var(--vm-color-border);
+  border-radius: var(--vm-radius-md);
+  padding: var(--vm-space-3);
+}
+.vm-artwork summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.vm-artwork label {
+  display: grid;
+  gap: var(--vm-space-1);
+  margin: var(--vm-space-3) 0;
+}
+.vm-artwork figure {
+  display: grid;
+  gap: var(--vm-space-2);
+  margin: 0;
+  width: 180px;
+}
+.vm-artwork small {
+  display: block;
+}

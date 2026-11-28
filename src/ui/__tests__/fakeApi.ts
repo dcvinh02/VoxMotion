@@ -13,6 +13,7 @@ export function fakeApi(bootstrap: BootstrapInfo, events: LogEvent[] = []): Fake
     pronunciationExport: vi.fn(async () => ({ ok: true as const, data: false })),
     scriptProjects: vi.fn(async () => ({ ok: true as const, data: [] })),
     scriptEdit: vi.fn(async () => ({ ok: false, error: 'invalid' }) as const),
+    artwork: vi.fn(async () => ({ ok: true as const, data: { usd: 0, versions: [] } })),
     scriptQuote: vi.fn(async () => ({ ok: false, error: 'missingKey' }) as const),
     scriptRun: vi.fn(async () => ({ ok: false, error: 'missingKey' }) as const),
     aiState: vi.fn<VoxMotionApi['aiState']>(async () => ({
