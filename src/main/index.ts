@@ -1,3 +1,4 @@
+import { pronunciationFile } from '../core/speech/pronunciation';
 import { editScript, scriptProjects } from './scriptEditor';
 import { generateScript, saveScriptDraft, scriptQuote } from './scriptDraft';
 import { readWavInfo } from '../audio/wav';
@@ -30,7 +31,7 @@ import { libraryQuery } from '@core/library';
 import { isImportAudio, type ImportProgress } from '@core/libraryImport';
 import { FONT_EXTENSIONS } from '@core/textStyles';
 import { importFonts, listTypography, readFont, saveTextStyle } from './typographyLibrary';
-import { copyFileSync, existsSync, readdirSync, readFileSync } from 'node:fs';
+import { copyFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, extname, join, resolve } from 'node:path';
 import {
   BrowserWindow,
@@ -591,12 +592,38 @@ function registerIpc(): void {
   ipcMain.handle(IPC.libraryDownloadModel, () =>
     withLibrary((_store, dir) => downloadLibraryModel(dir)),
   );
+  ipcMain.handle(IPC.pronunciationExport, (event, input: unknown) =>
+    aiResult(async () => {
+      const dictionary = pronunciationFile.parse({ version: 1, entries: input });
+      const parent = BrowserWindow.fromWebContents(event.sender);
+      const options = {
+        defaultPath: 'pronunciation.json',
+        filters: [{ name: 'JSON', extensions: ['json'] }],
+      };
+      const selected = parent
+        ? await dialog.showSaveDialog(parent, options)
+        : await dialog.showSaveDialog(options);
+      if (!selected.filePath || selected.canceled) return false;
+      try {
+        writeFileSync(selected.filePath, JSON.stringify(dictionary, null, 2) + '\n', 'utf8');
+      } catch {
+        throw new ProviderError('storage');
+      }
+      return true;
+    }),
+  );
   ipcMain.handle(IPC.scriptProjects, () => aiResult(() => scriptProjects(dataDir)));
   ipcMain.handle(IPC.scriptEdit, (_event, path: unknown, input: unknown) =>
     aiResult(() =>
       withLibrary(async (_store, dir) => {
         const file = z.string().max(4096).parse(path);
-        const result = await editScript(dir, file, input, aiService());
+        const result = await editScript(
+          dir,
+          file,
+          input,
+          aiService(),
+          settings.get().pronunciation,
+        );
         revealable.add(file);
         return result;
       }),

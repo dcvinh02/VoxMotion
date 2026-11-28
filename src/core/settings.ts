@@ -1,3 +1,4 @@
+import { pronunciationDictionary, type PronunciationDictionary } from './speech/pronunciation';
 import { DEFAULT_LUFS, loudnessSchema } from './project/audio';
 import { subtitlePreferenceSchema, type SubtitlePreference } from './project/subtitles';
 import {
@@ -34,6 +35,7 @@ export interface AppSettings {
   sceneSuggestions: SceneSuggestion[];
   subtitlePreference: SubtitlePreference | null;
   loudness: number;
+  pronunciation: PronunciationDictionary;
 }
 
 export type SettingsPatch = Partial<Omit<AppSettings, 'version'>>;
@@ -50,6 +52,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   sceneSuggestions: DEFAULT_SCENE_SUGGESTIONS,
   subtitlePreference: null,
   loudness: DEFAULT_LUFS,
+  pronunciation: [],
 };
 
 export function isThemePreference(value: unknown): value is ThemePreference {
@@ -62,6 +65,7 @@ export function normalizeSettings(raw: unknown): AppSettings {
   const customPapers = customPapersSchema.safeParse(source.customPapers).data ?? [];
   return {
     customPapers,
+    pronunciation: pronunciationDictionary.safeParse(source.pronunciation).data ?? [],
     loudness: loudnessSchema.safeParse(source.loudness).data ?? DEFAULT_LUFS,
     subtitlePreference:
       subtitlePreferenceSchema.nullable().safeParse(source.subtitlePreference).data ?? null,
@@ -102,6 +106,8 @@ export function applySettingsPatch(current: AppSettings, patch: unknown): AppSet
   if (suggestions.success) next.sceneSuggestions = suggestions.data;
   if (hasPaper(source.paper, next.customPapers)) next.paper = source.paper;
   if (!hasPaper(next.paper, next.customPapers)) next.paper = DEFAULT_SETTINGS.paper;
+  const dictionary = pronunciationDictionary.safeParse(source.pronunciation);
+  if (dictionary.success) next.pronunciation = dictionary.data;
   const loudness = loudnessSchema.safeParse(source.loudness);
   if (loudness.success) next.loudness = loudness.data;
   return next;

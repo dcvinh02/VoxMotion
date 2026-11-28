@@ -1,3 +1,4 @@
+import { PronunciationEditor } from '../settings/PronunciationCard';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -448,6 +449,23 @@ export function ScriptEditor({
               {t('scriptEditor.rewriteAll')}
             </Button>
 
+            <PronunciationEditor
+              api={api}
+              entries={project.pronunciation}
+              global={project.globalPronunciation}
+              disabled={busy}
+              save={async (entries) => {
+                const response = await api.scriptEdit(file, {
+                  action: 'pronunciation',
+                  revision: project.revision,
+                  entries,
+                });
+                if (!response.ok || response.data.kind !== 'project')
+                  throw new Error('Could not save pronunciation');
+                setProject(response.data.project);
+                setQuote(undefined);
+              }}
+            />
             <h3>{t('scriptEditor.voice')}</h3>
             <div className="vm-script__grid">
               <label>

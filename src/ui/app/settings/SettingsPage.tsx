@@ -1,3 +1,4 @@
+import { PronunciationCard } from './PronunciationCard';
 import { Slider } from '../../components/Slider';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -230,6 +231,7 @@ export function SettingsPage({ api, preferences, platform }: SettingsPageProps) 
         </ul>
       </Card>
       <AiSettings api={api} />
+      <PronunciationCard api={api} />
 
       <ConfirmDialog
         open={target !== null}

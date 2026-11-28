@@ -153,3 +153,35 @@ it('quotes an optional sentence and previews it without approving or saving a sc
   expect(state.approved).toBe(false);
   expect(state.scenes.some((scene) => scene.voiceReady)).toBe(false);
 });
+
+it('normalizes the exact quoted speech and invalidates only scenes affected by a project dictionary', async () => {
+  const app = [{ written: 'phố', spoken: 'thành phố', language: 'vi' as const }];
+  const entries = [{ written: 'phố', spoken: 'đường đô thị', language: 'vi' as const }];
+  await editScript(data, file, { action: 'approve' }, ai, app);
+  await editScript(data, file, { action: 'voice', voice, approvedUsd: 0 }, ai, app);
+  const state = project(
+    await editScript(data, file, { action: 'pronunciation', entries }, ai, app),
+  );
+  expect(state.scenes.map((scene) => scene.voiceReady)).toEqual([false, true]);
+  expect(state.approved).toBe(true);
+  expect(state.pronunciation).toEqual(entries);
+  const original = state.scenes[0]!.narration;
+  const expected = original.replace('phố', 'đường đô thị');
+  await expect(
+    editScript(data, file, { action: 'voiceQuote', voice }, ai, app),
+  ).resolves.toMatchObject({ characters: [...expected].length });
+  await expect(
+    editScript(data, file, { action: 'voice', voice, approvedUsd: 0 }, ai, app),
+  ).resolves.toMatchObject({ generated: 1 });
+  expect(synthesize.mock.calls.at(-1)?.[1].text).toBe(expected);
+  const persisted = JSON.parse(readFileSync(file, 'utf8'));
+  expect(
+    persisted.script.voices.find((row: { sceneId: string }) => row.sceneId === state.scenes[0]?.id),
+  ).toMatchObject({
+    normalization: {
+      original,
+      spoken: expected,
+      spans: expect.arrayContaining([expect.objectContaining({ changed: true })]),
+    },
+  });
+});

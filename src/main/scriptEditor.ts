@@ -1,3 +1,5 @@
+import { normalizeSpeech, type NormalizedSpeech } from '../core/speech/normalize';
+import { pronunciationLayers, type PronunciationDictionary } from '../core/speech/pronunciation';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   existsSync,
@@ -83,21 +85,48 @@ const edits = (project: Project): EditableScene[] =>
     onScreen: scene.draft?.onScreen ?? '',
     claims: scene.draft?.claims ?? [],
   }));
-const signature = (scene: EditableScene, voice: VoiceChoice) =>
-  createHash('sha256')
-    .update(JSON.stringify([scene.narration, voice]), 'utf8')
-    .digest('hex');
-function hasVoice(file: string, project: Project, scene: EditableScene, voice: VoiceChoice) {
-  const entry = project.script.voices?.find((record) => record.sceneId === scene.id);
-  return (
-    entry?.signature === signature(scene, voice) && existsSync(join(dirname(file), entry.file))
+function normalized(
+  project: Project,
+  original: string,
+  voice: VoiceChoice,
+  global: PronunciationDictionary,
+) {
+  return normalizeSpeech(
+    original,
+    voice.language,
+    pronunciationLayers(global, project.script.pronunciation ?? []),
   );
 }
-function view(file: string, project: Project): EditorState {
+const signature = (speech: NormalizedSpeech, voice: VoiceChoice) =>
+  createHash('sha256')
+    .update(
+      JSON.stringify(
+        speech.original === speech.spoken
+          ? [speech.original, voice]
+          : [speech.original, voice, speech.spoken],
+      ),
+      'utf8',
+    )
+    .digest('hex');
+function hasVoice(
+  file: string,
+  project: Project,
+  id: string,
+  speech: NormalizedSpeech,
+  voice: VoiceChoice,
+) {
+  const entry = project.script.voices?.find((record) => record.sceneId === id);
+  return (
+    entry?.signature === signature(speech, voice) && existsSync(join(dirname(file), entry.file))
+  );
+}
+function view(file: string, project: Project, global: PronunciationDictionary): EditorState {
   const voice = project.script.voiceChoice;
   return {
     revision: project.script.history?.at(-1)?.id,
     approved: project.script.status === 'approved',
+    pronunciation: project.script.pronunciation ?? [],
+    globalPronunciation: global,
     voiceChoice: voice,
     title: project.meta.title,
     language: project.meta.language,
@@ -107,7 +136,16 @@ function view(file: string, project: Project): EditorState {
         ...scene,
         issues: sourceIssues(scene, project),
         seconds: estimateSceneSeconds(scene.narration),
-        voiceReady: Boolean(voice && hasVoice(file, project, scene, voice)),
+        voiceReady: Boolean(
+          voice &&
+          hasVoice(
+            file,
+            project,
+            scene.id,
+            normalized(project, scene.narration, voice, global),
+            voice,
+          ),
+        ),
         assets: draft
           ? { requests: draft.requests, matches: draft.matches, template: draft.template }
           : undefined,
@@ -198,17 +236,22 @@ export async function editScript(
   file: string,
   raw: unknown,
   ai: ScriptAi,
+  global: PronunciationDictionary = [],
 ): Promise<EditorResult> {
   const command = editorCommand.parse(raw);
   if (busyFiles.has(file)) throw new ProviderError('staleScript');
   const project = readScript(dataDir, file);
-  const state = () => ({ kind: 'project' as const, project: view(file, project) });
+  const state = () => ({ kind: 'project' as const, project: view(file, project, global) });
   if (command.action === 'open') return state();
   if (command.revision !== project.script.history?.at(-1)?.id)
     throw new ProviderError('staleScript');
   busyFiles.add(file);
   try {
     switch (command.action) {
+      case 'pronunciation':
+        project.script.pronunciation = command.entries;
+        writeProject(file, project);
+        return state();
       case 'save':
         if (updateScenes(project, command.scenes)) writeProject(file, project);
         return state();
@@ -280,17 +323,23 @@ export async function editScript(
           if (edits(project).some((scene) => sourceIssues(scene, project).length))
             throw new ProviderError('unsupportedClaims');
         }
-        const pending = sample
+        const preview = sample ? normalized(project, sample, voice, global) : undefined;
+        const pending = preview
           ? []
-          : edits(project).filter((scene) => !hasVoice(file, project, scene, voice));
-        const characters = sample
-          ? [...sample].length
-          : pending.reduce((total, scene) => total + [...scene.narration].length, 0);
+          : edits(project)
+              .map((scene) => ({
+                id: scene.id,
+                text: normalized(project, scene.narration, voice, global),
+              }))
+              .filter((scene) => !hasVoice(file, project, scene.id, scene.text, voice));
+        const characters = preview
+          ? [...preview.spoken].length
+          : pending.reduce((total, scene) => total + [...scene.text.spoken].length, 0);
         const usd = characters ? ai.quoteSpeech(voice.provider, voice.model, characters) : 0;
         if (command.action === 'voiceQuote') return { kind: 'quote', usd, characters };
         if (usd > command.approvedUsd) throw new ProviderError('price');
-        if (sample) {
-          const speech = await ai.synthesize(voice.provider, { ...voice, text: sample });
+        if (preview) {
+          const speech = await ai.synthesize(voice.provider, { ...voice, text: preview.spoken });
           return {
             kind: 'audio',
             data: `data:audio/${speech.format === 'mp3' ? 'mpeg' : 'wav'};base64,${speech.audio.toString('base64')}`,
@@ -301,8 +350,8 @@ export async function editScript(
         if (lstatSync(dir).isSymbolicLink()) throw new ProviderError('storage');
         project.script.voiceChoice = voice;
         for (const scene of pending) {
-          const speech = await ai.synthesize(voice.provider, { ...voice, text: scene.narration });
-          const hash = signature(scene, voice);
+          const speech = await ai.synthesize(voice.provider, { ...voice, text: scene.text.spoken });
+          const hash = signature(scene.text, voice);
           const path = `assets/voice-${hash}.${speech.format}` as const;
           const destination = join(dirname(file), path);
           const temporary = join(dir, `.voice-${randomUUID()}.tmp`);
@@ -311,7 +360,13 @@ export async function editScript(
           const existing = project.script.voices ?? [];
           project.script.voices = [
             ...existing.filter((entry) => entry.sceneId !== scene.id),
-            { sceneId: scene.id, signature: hash, file: path, words: speech.words },
+            {
+              sceneId: scene.id,
+              signature: hash,
+              file: path,
+              words: speech.words,
+              normalization: scene.text,
+            },
           ];
           writeProject(file, project);
         }

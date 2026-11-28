@@ -1,3 +1,5 @@
+import { pronunciationDictionary, type PronunciationDictionary } from '../speech/pronunciation';
+import { speechSpan } from '../speech/normalize';
 import { z } from 'zod';
 import { draftDetails, draftScene } from './scriptDraft';
 
@@ -35,6 +37,9 @@ export const sceneVoice = z.object({
   sceneId: z.string().max(120),
   signature: z.string().regex(/^[a-f0-9]{64}$/),
   file: z.string().regex(/^assets\/voice-[a-f0-9]{64}\.(wav|mp3)$/),
+  normalization: z
+    .object({ original: z.string(), spoken: z.string(), spans: z.array(speechSpan) })
+    .optional(),
   words: z
     .array(
       z.object({
@@ -49,6 +54,7 @@ const revision = z.string().uuid().optional();
 const approvedUsd = z.number().finite().nonnegative();
 export const editorCommand = z.discriminatedUnion('action', [
   z.object({ action: z.literal('open') }),
+  z.object({ action: z.literal('pronunciation'), revision, entries: pronunciationDictionary }),
   z.object({ action: z.literal('save'), revision, scenes: sceneEdits }),
   z.object({ action: z.literal('restore'), revision, version: z.string().uuid() }),
   z.object({ action: z.literal('approve'), revision }),
@@ -84,6 +90,8 @@ export type EditorCommand = z.infer<typeof editorCommand>;
 export type EditorState = {
   revision?: string;
   approved: boolean;
+  pronunciation: PronunciationDictionary;
+  globalPronunciation: PronunciationDictionary;
   voiceChoice?: VoiceChoice;
   title: string;
   language: 'vi' | 'en';

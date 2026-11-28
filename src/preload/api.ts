@@ -1,3 +1,4 @@
+import type { PronunciationDictionary } from '../core/speech/pronunciation';
 import type { EditorCommand, EditorResult } from '../core/project/scriptEditor';
 import type { AiResult } from '../core/ai';
 import type { ScriptBrief, ScriptQuote, ScriptRun } from '../core/project/scriptDraft';
@@ -46,6 +47,7 @@ export type LogExportFormat = 'jsonl' | 'txt';
 
 /** The only bridge between the interface and the main process. */
 export interface VoxMotionApi {
+  pronunciationExport(entries: PronunciationDictionary): Promise<AiResult<boolean>>;
   scriptProjects(): Promise<AiResult<{ file: string; title: string; date: string }[]>>;
   scriptEdit(file: string, command: EditorCommand): Promise<AiResult<EditorResult>>;
   scriptQuote(input: ScriptBrief): Promise<AiResult<ScriptQuote>>;

@@ -1,5 +1,6 @@
 /** Names of IPC channels shared by the main process and the preload bridge. */
 export const IPC = {
+  pronunciationExport: 'speech:pronunciationExport',
   scriptProjects: 'script:projects',
   scriptEdit: 'script:edit',
   scriptQuote: 'script:quote',

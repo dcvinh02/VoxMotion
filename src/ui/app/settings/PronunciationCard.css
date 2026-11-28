@@ -1,0 +1,39 @@
+.vm-pronunciation summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+.vm-pronunciation fieldset {
+  border: 0;
+  padding: 0;
+  margin: 10px 0 0;
+  min-width: 0;
+  display: grid;
+  gap: 10px;
+}
+.vm-pronunciation legend {
+  margin-bottom: 8px;
+  color: var(--vm-color-text-muted);
+}
+.vm-pronunciation__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+}
+.vm-pronunciation label {
+  display: grid;
+  gap: 4px;
+}
+.vm-pronunciation input,
+.vm-pronunciation select {
+  color: inherit;
+  background: var(--vm-color-surface-sunken);
+  border: 1px solid var(--vm-color-border-strong);
+  border-radius: 8px;
+  padding: 6px;
+  font: inherit;
+}
+.vm-pronunciation output {
+  display: block;
+  overflow-wrap: anywhere;
+}

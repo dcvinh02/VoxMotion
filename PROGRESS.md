@@ -1,5 +1,20 @@
 # VoxMotion – Tiến độ
 
+## B3.4 – Chuẩn hóa giọng đọc
+
+- Chuẩn hóa tiếng Việt và tiếng Anh trước khi báo giá, nghe thử và tạo giọng. Có quy
+  tắc theo ngôn ngữ cho số, thập phân, tiền tệ, phần trăm, đơn vị đo, ngày giờ, khoảng,
+  số điện thoại, viết tắt, ký hiệu và các tên riêng thông dụng.
+- Từ điển phát âm có ở **Cài đặt** và trong **Dự án**. Sửa và xem trước cách đọc tại chỗ,
+  nhập/xuất JSON có phiên bản. Mục ở dự án ưu tiên hơn mục toàn app khi trùng chữ.
+- Giữ lời đọc gốc trong kịch bản. Bản giọng mới lưu chuỗi đã chuẩn hóa và các đoạn ánh
+  xạ UTF-16 hai chiều cho phụ đề. Đổi từ điển chỉ đánh dấu lại các cảnh có chuỗi gửi
+  tới TTS thay đổi. Dự án cũ vẫn mở qua migration.
+- Kiểm thử 255 cặp tiếng Việt, 252 cặp tiếng Anh và ánh xạ hai chiều, gồm Unicode
+  và cụm số mở rộng. Kiểm thử tích hợp xác nhận số ký tự tính giá khớp chuỗi gửi TTS
+  và từ điển dự án chỉ làm cũ cảnh bị ảnh hưởng. Electron xác nhận nhập, xuất, lưu lại
+  và ưu tiên đúng cấp dự án. Không gọi dịch vụ TTS thật.
+
 ## B3.3 – Sửa và duyệt kịch bản
 
 - **Dự án** mở lại bản nháp đã lưu. Mỗi cảnh sửa được lời đọc, chữ trên màn hình và dẫn nguồn.

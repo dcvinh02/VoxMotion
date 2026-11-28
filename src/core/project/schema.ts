@@ -1,3 +1,4 @@
+import { pronunciationDictionary } from '../speech/pronunciation';
 import { audioAssetSchema, DEFAULT_LUFS, loudnessSchema } from './audio';
 import { subtitleSchema } from './subtitles';
 import { FONT_ID, textStyleSchema } from '../textStyles';
@@ -12,7 +13,7 @@ import { VIDEO_FORMAT_IDS, type VideoFormat } from './formats';
  * Project file (project.json) — SPEC 3. Every change to this shape bumps PROJECT_SCHEMA_VERSION
  * and adds a migration in migrate.ts, so older projects keep opening.
  */
-export const PROJECT_SCHEMA_VERSION = 3;
+export const PROJECT_SCHEMA_VERSION = 4;
 
 const id = z.string().min(1).max(120);
 const frames = z.number().int().nonnegative();
@@ -111,6 +112,7 @@ export const ScriptSchema = z.object({
   history: z.array(scriptRevision).max(50).optional(),
   voices: z.array(sceneVoice).max(40).optional(),
   voiceChoice: voiceChoice.optional(),
+  pronunciation: pronunciationDictionary.optional(),
 });
 
 export const AssetSchema = z.object({
