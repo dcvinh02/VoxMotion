@@ -1,6 +1,7 @@
+import { Dialog } from '../../components/Dialog';
 import type { VoiceProgress } from '../../../core/project/scriptEditor';
 import { PronunciationEditor } from '../settings/PronunciationCard';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   estimateSceneSeconds,
@@ -30,10 +31,22 @@ export function ScriptEditor({
   api,
   file,
   mock,
+  voiceStep = false,
+  onState,
+  onApproved,
+  onEditing,
+  auto = false,
+  onVoiced,
 }: {
   api: VoxMotionApi;
   file: string;
   mock?: boolean;
+  voiceStep?: boolean;
+  onState?: (state: EditorState) => void;
+  onApproved?: () => void;
+  onEditing?: (value: boolean) => void;
+  auto?: boolean;
+  onVoiced?: () => void;
 }) {
   const { t, i18n } = useTranslation();
   const [project, setProject] = useState<EditorState>();
@@ -68,10 +81,14 @@ export function ScriptEditor({
   const task = useTask(taskId);
   const busy = task?.status === 'running';
 
-  function accept(state: EditorState) {
-    setProject(state);
-    setScenes(state.scenes);
-  }
+  const accept = useCallback(
+    (state: EditorState) => {
+      setProject(state);
+      onState?.(state);
+      setScenes(state.scenes);
+    },
+    [onState],
+  );
   useEffect(() => {
     let active = true;
     void api
@@ -85,6 +102,16 @@ export function ScriptEditor({
         if (result.data.kind === 'project') {
           const state = result.data.project;
           accept(state);
+          try {
+            const raw = localStorage.getItem('flow-scenes:' + file);
+            if (raw) {
+              const draft = JSON.parse(raw);
+              const saved = sceneEdits.safeParse(draft.scenes);
+              if (saved.success && draft.revision === state.revision) setScenes(saved.data);
+            }
+          } catch {
+            /* Use the last saved scenes. */
+          }
           setVoice(
             (v) =>
               (state.voiceChoice?.provider === 'recorded' ||
@@ -114,7 +141,7 @@ export function ScriptEditor({
     return () => {
       active = false;
     };
-  }, [api, file, mock]);
+  }, [api, file, mock, accept]);
 
   useEffect(() => {
     let active = true;
@@ -151,6 +178,7 @@ export function ScriptEditor({
         }) => scene,
       ),
     );
+  useEffect(() => onEditing?.(dirty || busy), [dirty, busy, onEditing]);
   const blocked = project?.scenes.some((scene) => scene.issues.length) ?? true;
   const sameVoice = (['provider', 'model', 'voice', 'language'] as const).every(
     (key) => voice[key] === project?.voiceChoice?.[key],
@@ -174,6 +202,10 @@ export function ScriptEditor({
 
   function change(next: EditableScene[]) {
     setScenes(next);
+    localStorage.setItem(
+      'flow-scenes:' + file,
+      JSON.stringify({ revision: project?.revision, scenes: next }),
+    );
     setQuote(undefined);
     setGenerated(undefined);
     setVoiceProgress({});
@@ -206,9 +238,20 @@ export function ScriptEditor({
           return;
         }
         if (result.data.kind === 'project') {
+          localStorage.removeItem('flow-scenes:' + file);
           accept(result.data.project);
           setGenerated(result.data.generated);
           setError(result.data.voiceError);
+          if (command.action === 'approve') {
+            onApproved?.();
+            if (auto && voiceChoice.safeParse(voice).success) quoteVoice();
+          }
+          if (
+            command.action === 'voice' &&
+            !result.data.voiceError &&
+            result.data.project.scenes.every((s) => s.voiceReady)
+          )
+            onVoiced?.();
         }
         if (result.data.kind === 'audio') setAudio(result.data.data);
         done?.(result.data);
@@ -284,308 +327,338 @@ export function ScriptEditor({
             · {t(project.approved && !dirty ? 'scriptEditor.approved' : 'scriptEditor.draft')}
           </p>
           <fieldset disabled={busy}>
-            {scenes.map((scene, index) => {
-              const stored = project.scenes.find((row) => row.id === scene.id);
-              const narrationChanged = stored?.narration !== scene.narration;
-              return (
-                <article key={scene.id} className="vm-script__fact">
-                  <div className="vm-script__actions">
-                    <strong>{t('scriptEditor.scene', { number: index + 1 })}</strong>
-                    <span>
-                      {t(
-                        stored?.voiceReady && !narrationChanged
-                          ? 'scriptEditor.audioLength'
-                          : 'scriptEditor.total',
-                        {
-                          seconds: new Intl.NumberFormat(i18n.language).format(secondsFor(scene)),
-                          chars: [...scene.narration].length,
-                        },
-                      )}
-                    </span>
-                    <span>
-                      {t(
-                        stored?.voiceReady &&
-                          (sameVoice || stored.voiceRecorded) &&
-                          !narrationChanged
-                          ? 'scriptEditor.ready'
-                          : 'scriptEditor.needsVoice',
-                      )}
-                    </span>
-                  </div>
-                  <label>
-                    {t('scriptEditor.sceneTitle')}
-                    <input
-                      maxLength={300}
-                      value={scene.title}
-                      onChange={(e) => patch(index, { title: e.target.value })}
-                    />
-                  </label>
-                  <label>
-                    {t('scriptEditor.narration')}
-                    <textarea
-                      aria-label={t('scriptEditor.narration')}
-                      rows={3}
-                      maxLength={800}
-                      value={scene.narration}
-                      onChange={(e) => patch(index, { narration: e.target.value })}
-                    />
-                  </label>
-                  <label>
-                    {t('scriptEditor.onScreen')}
-                    <input
-                      maxLength={300}
-                      value={scene.onScreen}
-                      onChange={(e) => patch(index, { onScreen: e.target.value })}
-                    />
-                  </label>
-                  {stored?.issues.length ? (
-                    <p role="alert">
-                      {t('scriptPage.unsupported', { values: stored.issues.join(', ') })}
-                    </p>
-                  ) : null}
-                  {!!stored?.assets?.requests.length && (
-                    <div className="vm-script__assets">
-                      {stored.assets.requests.map((request, j) => {
-                        const match = stored.assets?.matches[j];
-                        const image = match && thumbnails[match.id];
-                        return (
-                          <figure key={j}>
-                            {image && (
-                              <img src={`data:image/png;base64,${image}`} alt="" loading="lazy" />
-                            )}
-                            <figcaption>
-                              <strong>{match?.name ?? t('scriptPage.missing')}</strong>
-                              <span>{request.description}</span>
-                            </figcaption>
-                          </figure>
-                        );
-                      })}
+            <div hidden={voiceStep}>
+              {scenes.map((scene, index) => {
+                const stored = project.scenes.find((row) => row.id === scene.id);
+                const narrationChanged = stored?.narration !== scene.narration;
+                return (
+                  <article key={scene.id} className="vm-script__fact">
+                    <div className="vm-script__actions">
+                      <strong>{t('scriptEditor.scene', { number: index + 1 })}</strong>
+                      <span>
+                        {t(
+                          stored?.voiceReady && !narrationChanged
+                            ? 'scriptEditor.audioLength'
+                            : 'scriptEditor.total',
+                          {
+                            seconds: new Intl.NumberFormat(i18n.language).format(secondsFor(scene)),
+                            chars: [...scene.narration].length,
+                          },
+                        )}
+                      </span>
+                      <span>
+                        {t(
+                          stored?.voiceReady &&
+                            (sameVoice || stored.voiceRecorded) &&
+                            !narrationChanged
+                            ? 'scriptEditor.ready'
+                            : 'scriptEditor.needsVoice',
+                        )}
+                      </span>
                     </div>
-                  )}
-                  {voiceProgress[scene.id] && (
-                    <p role="status">
-                      {t(`scriptEditor.voicePhase.${voiceProgress[scene.id]!.phase}`)}
-                      {voiceProgress[scene.id]!.phase === 'download' && (
-                        <> · {Math.round((voiceProgress[scene.id]!.fraction ?? 0) * 100)}%</>
-                      )}
-                    </p>
-                  )}
-                  <Button
-                    size="sm"
-                    disabled={dirty || !project.approved || blocked}
-                    onClick={() => {
-                      perform({
-                        action: 'recording',
-                        revision: project.revision,
-                        sceneId: scene.id,
-                      });
-                    }}
-                  >
-                    {t('scriptEditor.recording')}
-                  </Button>
-                  {scene.claims.map((claim, claimIndex) => (
-                    <div className="vm-script__actions" key={claimIndex}>
-                      <label>
-                        {t('scriptEditor.claim')}
-                        <input
-                          maxLength={300}
-                          value={claim.value}
-                          onChange={(e) =>
+                    <label>
+                      {t('scriptEditor.sceneTitle')}
+                      <input
+                        maxLength={300}
+                        value={scene.title}
+                        onChange={(e) => patch(index, { title: e.target.value })}
+                      />
+                    </label>
+                    <label>
+                      {t('scriptEditor.narration')}
+                      <textarea
+                        aria-label={t('scriptEditor.narration')}
+                        rows={3}
+                        maxLength={800}
+                        value={scene.narration}
+                        onChange={(e) => patch(index, { narration: e.target.value })}
+                      />
+                    </label>
+                    <label>
+                      {t('scriptEditor.onScreen')}
+                      <input
+                        maxLength={300}
+                        value={scene.onScreen}
+                        onChange={(e) => patch(index, { onScreen: e.target.value })}
+                      />
+                    </label>
+                    {stored?.issues.length ? (
+                      <p role="alert">
+                        {t('scriptPage.unsupported', { values: stored.issues.join(', ') })}
+                      </p>
+                    ) : null}
+                    {!!stored?.assets?.requests.length && (
+                      <div className="vm-script__assets">
+                        {stored.assets.requests.map((request, j) => {
+                          const match = stored.assets?.matches[j];
+                          const image = match && thumbnails[match.id];
+                          return (
+                            <figure key={j}>
+                              {image && (
+                                <img src={`data:image/png;base64,${image}`} alt="" loading="lazy" />
+                              )}
+                              <figcaption>
+                                <strong>{match?.name ?? t('scriptPage.missing')}</strong>
+                                <span>{request.description}</span>
+                              </figcaption>
+                            </figure>
+                          );
+                        })}
+                      </div>
+                    )}
+                    {voiceProgress[scene.id] && (
+                      <p role="status">
+                        {t(`scriptEditor.voicePhase.${voiceProgress[scene.id]!.phase}`)}
+                        {voiceProgress[scene.id]!.phase === 'download' && (
+                          <> · {Math.round((voiceProgress[scene.id]!.fraction ?? 0) * 100)}%</>
+                        )}
+                      </p>
+                    )}
+                    <Button
+                      size="sm"
+                      disabled={dirty || !project.approved || blocked}
+                      onClick={() => {
+                        perform({
+                          action: 'recording',
+                          revision: project.revision,
+                          sceneId: scene.id,
+                        });
+                      }}
+                    >
+                      {t('scriptEditor.recording')}
+                    </Button>
+                    {scene.claims.map((claim, claimIndex) => (
+                      <div className="vm-script__actions" key={claimIndex}>
+                        <label>
+                          {t('scriptEditor.claim')}
+                          <input
+                            maxLength={300}
+                            value={claim.value}
+                            onChange={(e) =>
+                              patch(index, {
+                                claims: scene.claims.map((entry, i) =>
+                                  i === claimIndex ? { ...entry, value: e.target.value } : entry,
+                                ),
+                              })
+                            }
+                          />
+                        </label>
+                        <label>
+                          {t('scriptEditor.source')}
+                          <select
+                            value={claim.sourceId}
+                            onChange={(e) =>
+                              patch(index, {
+                                claims: scene.claims.map((entry, i) =>
+                                  i === claimIndex ? { ...entry, sourceId: e.target.value } : entry,
+                                ),
+                              })
+                            }
+                          >
+                            <option value="">{t('scriptPage.choose')}</option>
+                            {project.sources.map((source) => (
+                              <option key={source.id} value={source.id}>
+                                {source.title}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <Button
+                          size="sm"
+                          onClick={() =>
                             patch(index, {
-                              claims: scene.claims.map((entry, i) =>
-                                i === claimIndex ? { ...entry, value: e.target.value } : entry,
-                              ),
-                            })
-                          }
-                        />
-                      </label>
-                      <label>
-                        {t('scriptEditor.source')}
-                        <select
-                          value={claim.sourceId}
-                          onChange={(e) =>
-                            patch(index, {
-                              claims: scene.claims.map((entry, i) =>
-                                i === claimIndex ? { ...entry, sourceId: e.target.value } : entry,
-                              ),
+                              claims: scene.claims.filter((_, i) => i !== claimIndex),
                             })
                           }
                         >
-                          <option value="">{t('scriptPage.choose')}</option>
-                          {project.sources.map((source) => (
-                            <option key={source.id} value={source.id}>
-                              {source.title}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
+                          {t('scriptEditor.deleteClaim')}
+                        </Button>
+                      </div>
+                    ))}
+                    <div className="vm-script__actions">
+                      <Button size="sm" disabled={index === 0} onClick={() => move(index, -1)}>
+                        {t('scriptEditor.up')}
+                      </Button>
                       <Button
                         size="sm"
+                        disabled={index === scenes.length - 1}
+                        onClick={() => move(index, 1)}
+                      >
+                        {t('scriptEditor.down')}
+                      </Button>
+                      <Button
+                        size="sm"
+                        disabled={scenes.length === 1}
+                        onClick={() => change(scenes.filter((row) => row.id !== scene.id))}
+                      >
+                        {t('scriptEditor.delete')}
+                      </Button>
+                      <Button
+                        size="sm"
+                        disabled={!project.sources.length || scene.claims.length >= 12}
                         onClick={() =>
-                          patch(index, { claims: scene.claims.filter((_, i) => i !== claimIndex) })
+                          patch(index, {
+                            claims: [
+                              ...scene.claims,
+                              { value: '', sourceId: project.sources[0]?.id ?? '' },
+                            ],
+                          })
                         }
                       >
-                        {t('scriptEditor.deleteClaim')}
+                        {t('scriptEditor.addClaim')}
+                      </Button>
+                      <Button size="sm" disabled={dirty} onClick={() => rewrite(scene.id)}>
+                        {t('scriptEditor.rewriteScene')}
                       </Button>
                     </div>
-                  ))}
-                  <div className="vm-script__actions">
-                    <Button size="sm" disabled={index === 0} onClick={() => move(index, -1)}>
-                      {t('scriptEditor.up')}
-                    </Button>
-                    <Button
-                      size="sm"
-                      disabled={index === scenes.length - 1}
-                      onClick={() => move(index, 1)}
-                    >
-                      {t('scriptEditor.down')}
-                    </Button>
-                    <Button
-                      size="sm"
-                      disabled={scenes.length === 1}
-                      onClick={() => change(scenes.filter((row) => row.id !== scene.id))}
-                    >
-                      {t('scriptEditor.delete')}
-                    </Button>
-                    <Button
-                      size="sm"
-                      disabled={!project.sources.length || scene.claims.length >= 12}
-                      onClick={() =>
-                        patch(index, {
-                          claims: [
-                            ...scene.claims,
-                            { value: '', sourceId: project.sources[0]?.id ?? '' },
-                          ],
-                        })
-                      }
-                    >
-                      {t('scriptEditor.addClaim')}
-                    </Button>
-                    <Button size="sm" disabled={dirty} onClick={() => rewrite(scene.id)}>
-                      {t('scriptEditor.rewriteScene')}
-                    </Button>
-                  </div>
-                </article>
-              );
-            })}
-            <div className="vm-script__actions">
-              <Button
-                disabled={scenes.length >= 40}
-                onClick={() =>
-                  change([
-                    ...scenes,
-                    {
-                      id: crypto.randomUUID(),
-                      title: t('scriptEditor.newScene'),
-                      narration: '',
-                      onScreen: '',
-                      claims: [],
-                    },
-                  ])
-                }
-              >
-                {t('scriptEditor.addScene')}
+                  </article>
+                );
+              })}
+              <div className="vm-script__actions">
+                <Button
+                  disabled={scenes.length >= 40}
+                  onClick={() =>
+                    change([
+                      ...scenes,
+                      {
+                        id: crypto.randomUUID(),
+                        title: t('scriptEditor.newScene'),
+                        narration: '',
+                        onScreen: '',
+                        claims: [],
+                      },
+                    ])
+                  }
+                >
+                  {t('scriptEditor.addScene')}
+                </Button>
+                <Button
+                  disabled={!dirty || !parsed.success}
+                  onClick={() =>
+                    parsed.success &&
+                    perform({ action: 'save', revision: project.revision, scenes: parsed.data })
+                  }
+                >
+                  {t('scriptEditor.save')}
+                </Button>
+              </div>
+              <label>
+                {t('scriptEditor.note')}
+                <textarea
+                  maxLength={800}
+                  rows={2}
+                  value={note}
+                  onChange={(e) => {
+                    setNote(e.target.value);
+                    setQuote(undefined);
+                  }}
+                />
+              </label>
+              <Button disabled={dirty} onClick={() => rewrite()}>
+                {t('scriptEditor.rewriteAll')}
               </Button>
-              <Button
-                disabled={!dirty || !parsed.success}
-                onClick={() =>
-                  parsed.success &&
-                  perform({ action: 'save', revision: project.revision, scenes: parsed.data })
-                }
-              >
-                {t('scriptEditor.save')}
-              </Button>
-            </div>
-            <label>
-              {t('scriptEditor.note')}
-              <textarea
-                maxLength={800}
-                rows={2}
-                value={note}
-                onChange={(e) => {
-                  setNote(e.target.value);
+
+              <PronunciationEditor
+                api={api}
+                entries={project.pronunciation}
+                global={project.globalPronunciation}
+                disabled={busy}
+                save={async (entries) => {
+                  const response = await api.scriptEdit(file, {
+                    action: 'pronunciation',
+                    revision: project.revision,
+                    entries,
+                  });
+                  if (!response.ok || response.data.kind !== 'project')
+                    throw new Error('Could not save pronunciation');
+                  setProject(response.data.project);
                   setQuote(undefined);
                 }}
               />
-            </label>
-            <Button disabled={dirty} onClick={() => rewrite()}>
-              {t('scriptEditor.rewriteAll')}
-            </Button>
-
-            <PronunciationEditor
-              api={api}
-              entries={project.pronunciation}
-              global={project.globalPronunciation}
-              disabled={busy}
-              save={async (entries) => {
-                const response = await api.scriptEdit(file, {
-                  action: 'pronunciation',
-                  revision: project.revision,
-                  entries,
-                });
-                if (!response.ok || response.data.kind !== 'project')
-                  throw new Error('Could not save pronunciation');
-                setProject(response.data.project);
-                setQuote(undefined);
-              }}
-            />
-            <h3>{t('scriptEditor.voice')}</h3>
-            <div className="vm-script__grid">
-              <label>
-                {t('ai.provider')}
-                <select
-                  value={voice.provider}
-                  onChange={(e) => {
-                    setVoice({ ...voice, provider: e.target.value, voice: '', model: '' });
-                    setQuote(undefined);
-                    setVoices([]);
-                  }}
-                >
-                  <option value="">{t('scriptPage.choose')}</option>
-                  {mock && <option value="mock">{t('scriptEditor.mockVoice')}</option>}
-                  {providers.map((provider) => (
-                    <option key={provider.id} value={provider.id}>
-                      {provider.name}
+            </div>
+            <h3 hidden={!voiceStep}>{t('scriptEditor.voice')}</h3>
+            <div hidden={!voiceStep}>
+              <div className="vm-script__grid">
+                <label>
+                  {t('ai.provider')}
+                  <select
+                    value={voice.provider}
+                    onChange={(e) => {
+                      setVoice({ ...voice, provider: e.target.value, voice: '', model: '' });
+                      setQuote(undefined);
+                      setVoices([]);
+                    }}
+                  >
+                    <option value="">{t('scriptPage.choose')}</option>
+                    {mock && <option value="mock">{t('scriptEditor.mockVoice')}</option>}
+                    {providers.map((provider) => (
+                      <option key={provider.id} value={provider.id}>
+                        {provider.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  {t('ai.model')}
+                  <input
+                    value={voice.model}
+                    maxLength={160}
+                    onChange={(e) => {
+                      setVoice({ ...voice, model: e.target.value });
+                      setQuote(undefined);
+                    }}
+                  />
+                </label>
+                <label>
+                  {t('scriptEditor.voiceId')}
+                  <input
+                    list="script-voices"
+                    value={voice.voice}
+                    maxLength={160}
+                    onChange={(e) => {
+                      setVoice({ ...voice, voice: e.target.value });
+                      setQuote(undefined);
+                    }}
+                  />
+                </label>
+                <datalist id="script-voices">
+                  {voices.map((entry) => (
+                    <option key={entry.id} value={entry.id}>
+                      {entry.name}
                     </option>
                   ))}
-                </select>
-              </label>
-              <label>
-                {t('ai.model')}
-                <input
-                  value={voice.model}
-                  maxLength={160}
-                  onChange={(e) => {
-                    setVoice({ ...voice, model: e.target.value });
-                    setQuote(undefined);
-                  }}
-                />
-              </label>
-              <label>
-                {t('scriptEditor.voiceId')}
-                <input
-                  list="script-voices"
-                  value={voice.voice}
-                  maxLength={160}
-                  onChange={(e) => {
-                    setVoice({ ...voice, voice: e.target.value });
-                    setQuote(undefined);
-                  }}
-                />
-              </label>
-              <datalist id="script-voices">
-                {voices.map((entry) => (
-                  <option key={entry.id} value={entry.id}>
-                    {entry.name}
-                  </option>
+                </datalist>
+              </div>
+              <ol>
+                {project.scenes.map((scene) => (
+                  <li key={scene.id}>
+                    {scene.title} ·{' '}
+                    {voiceProgress[scene.id]
+                      ? t(`scriptEditor.voicePhase.${voiceProgress[scene.id]!.phase}`)
+                      : t(scene.voiceReady ? 'scriptEditor.ready' : 'scriptEditor.needsVoice')}{' '}
+                    <Button
+                      size="sm"
+                      disabled={dirty || !project.approved}
+                      onClick={() =>
+                        perform({
+                          action: 'recording',
+                          sceneId: scene.id,
+                          revision: project.revision,
+                        })
+                      }
+                    >
+                      {t('scriptEditor.recording')}
+                    </Button>
+                  </li>
                 ))}
-              </datalist>
+              </ol>
             </div>
             <div className="vm-script__actions">
               {!project.approved && (
                 <Button
                   size="sm"
                   disabled={dirty || blocked}
+                  data-testid="flow-approve"
                   onClick={() => perform({ action: 'approve', revision: project.revision })}
                 >
                   {t('scriptEditor.approve')}
@@ -593,6 +666,7 @@ export function ScriptEditor({
               )}
               <Button
                 size="sm"
+                hidden={!voiceStep}
                 disabled={!voice.provider || voice.provider === 'mock'}
                 onClick={() => {
                   void api.aiList(voice.provider, 'voices').then(
@@ -604,36 +678,43 @@ export function ScriptEditor({
                 {t('ai.voices')}
               </Button>
               <Button
-                disabled={dirty || blocked || !voiceChoice.safeParse(voice).success}
+                hidden={!voiceStep}
+                disabled={
+                  dirty || blocked || !project.approved || !voiceChoice.safeParse(voice).success
+                }
+                data-testid="flow-voice"
                 onClick={() => quoteVoice()}
               >
                 {t(project.approved ? 'scriptEditor.generateVoice' : 'scriptEditor.approveVoice')}
               </Button>
             </div>
-            {generated !== undefined && (
-              <p role="status">{t('scriptEditor.generated', { count: generated })}</p>
-            )}
-            <label>
-              {t('scriptEditor.sample')}
-              <input
-                maxLength={300}
-                value={sample}
-                onChange={(e) => {
-                  setSample(e.target.value);
-                  setQuote(undefined);
-                }}
-              />
-            </label>
-            <Button
-              size="sm"
-              disabled={dirty || !sample.trim() || !voiceChoice.safeParse(voice).success}
-              onClick={() => quoteVoice(true)}
-            >
-              {t('scriptEditor.preview')}
-            </Button>
-            {audio && <audio controls src={audio} />}
+            <div hidden={!voiceStep}>
+              {generated !== undefined && (
+                <p role="status">{t('scriptEditor.generated', { count: generated })}</p>
+              )}
+              <label>
+                {t('scriptEditor.sample')}
+                <input
+                  maxLength={300}
+                  value={sample}
+                  onChange={(e) => {
+                    setSample(e.target.value);
+                    setQuote(undefined);
+                  }}
+                />
+              </label>
+              <Button
+                size="sm"
+                disabled={dirty || !sample.trim() || !voiceChoice.safeParse(voice).success}
+                onClick={() => quoteVoice(true)}
+              >
+                {t('scriptEditor.preview')}
+              </Button>
+              {audio && <audio controls src={audio} />}
+            </div>
             {quote && (
-              <div className="vm-script__actions">
+              <Dialog open onClose={() => setQuote(undefined)} title={t('flow.estimate')}>
+                <p>{t('flow.time', { seconds: Math.max(5, scenes.length * 4) })}</p>
                 <p>
                   {t('scriptEditor.quote', {
                     usd: quote.usd.toLocaleString(i18n.language, { maximumFractionDigits: 8 }),
@@ -642,7 +723,7 @@ export function ScriptEditor({
                     <> · {t('scriptEditor.characters', { count: quote.characters })}</>
                   )}
                 </p>
-                <Button disabled={dirty} onClick={confirm}>
+                <Button data-testid="flow-confirm" disabled={dirty} onClick={confirm}>
                   {t(
                     quote.next.action === 'rewrite' && !quote.next.scene
                       ? 'scriptEditor.confirmAll'
@@ -652,7 +733,7 @@ export function ScriptEditor({
                 <Button variant="secondary" onClick={() => setQuote(undefined)}>
                   {t('scriptEditor.cancel')}
                 </Button>
-              </div>
+              </Dialog>
             )}
             {!!project.versions.length && (
               <>

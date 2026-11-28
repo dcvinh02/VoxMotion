@@ -4,6 +4,13 @@ import { SCENE_TEMPLATE_IDS } from './sceneTemplates';
 
 const short = z.string().trim().min(1).max(300);
 export const scriptBrief = z.object({
+  format: z.enum(['9:16', '16:9', '1:1', '4:5']).optional(),
+  auto: z.boolean().optional(),
+  attachments: z
+    .array(z.object({ id: z.string().regex(/^[a-f0-9]{64}$/), name: z.string().min(1).max(200) }))
+    .max(40)
+    .optional(),
+  imageIds: z.array(z.number().int().positive()).max(40).optional(),
   topic: short,
   purpose: short,
   audience: short,

@@ -1,5 +1,19 @@
 # VoxMotion – Tiến độ
 
+## B4.1 – Từ ý tưởng đến bản dựng đầu
+
+- Trang Dự án có sáu bước. Đầu vào nhận dữ kiện, khổ video, ảnh PNG/JPEG và ảnh đã duyệt
+  trong kho. Ảnh đính kèm được sao chép vào dự án. Các trường nâng cao nằm trong Thêm tùy chọn.
+- Duyệt kịch bản trước khi tạo giọng. Chế độ thủ công có bước xác nhận tài nguyên. Tự động hết
+  bỏ qua bước đó và bắt đầu xuất sau khi người dùng xác nhận chi phí giọng. Hộp báo giá hiển thị
+  ước tính thời gian. Xuất dùng tiến trình B0.2, hỗ trợ hủy và lưu MP4 trong thư mục exports của dự án.
+- Ghi nhớ bước và dữ liệu nhập trong hồ sơ ứng dụng. Dùng lại kịch bản, giọng và mốc từ đã lưu.
+  Đổi khổ hoặc chế độ tự động dùng lại kịch bản. Timeline bản dựng đầu hiển thị các lớp theo thời gian.
+- `npm run test:flow` mở Electron với MockProvider trong hồ sơ tạm, kiểm tra quay lại, mở lại
+  giữa luồng, số lượt gọi AI và dựng MP4 ở cả chế độ thủ công lẫn tự động.
+- Đã kiểm tra 1.030 test tự động, 25 E2E Electron và 5 test render. Trên máy phát triển,
+  phép thử xuất MP4 dùng Chrome hệ thống qua biến môi trường `VOXMOTION_RENDER_CHROME`.
+
 ## B3.6 – Sinh hình SVG
 
 - Kho hình cho phép nhập mô tả, báo giá cho tối đa ba lượt, vẽ lại từ phiên bản đã chọn

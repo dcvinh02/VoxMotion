@@ -91,6 +91,8 @@ export function fakeApi(bootstrap: BootstrapInfo, events: LogEvent[] = []): Fake
     typographyImport: vi.fn(async () => ({ imported: [], skipped: 0, rejected: [] })),
     typographyFont: vi.fn(async () => ''),
     typographySave: vi.fn(async (id, style) => ({ id: id ?? 'custom', style })),
+    pickFlowImages: vi.fn<VoxMotionApi['pickFlowImages']>(),
+    renderScript: vi.fn<VoxMotionApi['renderScript']>(),
     renderDemo: vi.fn(async () => ({
       ok: true as const,
       value: {

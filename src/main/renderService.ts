@@ -60,6 +60,7 @@ export class RenderService {
   async renderDemo(
     format: VideoFormat,
     settings: AppSettings,
+    existing?: ReturnType<typeof prepareDemoProject>,
   ): Promise<IpcResult<DemoRenderResult>> {
     if (this.current) return failure(new AppError('unknown', 'A render is already running'));
     const log = this.options.log.child({ category: 'render' });
@@ -75,13 +76,15 @@ export class RenderService {
           `Render runtime incomplete: ${runtime.missing.join(', ')}`,
         );
       }
-      folder = prepareDemoProject(
-        this.options.dataDir(),
-        format,
-        new Date(),
-        settings,
-        this.options.mockMode,
-      );
+      folder =
+        existing ??
+        prepareDemoProject(
+          this.options.dataDir(),
+          format,
+          new Date(),
+          settings,
+          this.options.mockMode,
+        );
       log.event({
         category: 'render',
         message: 'render started',

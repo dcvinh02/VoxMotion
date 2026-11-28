@@ -1,11 +1,11 @@
 import lighthouseExample from '../library/artwork-examples/lighthouse.svg?raw';
 import cameraExample from '../library/artwork-examples/camera.svg?raw';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { cleanArtwork, drawArtwork, gradeSchema } from './artwork';
 import { audioDuration, audioPreview } from '../audio/decode';
 import { editorCommand } from '@core/project/scriptEditor';
 import { pronunciationFile } from '../core/speech/pronunciation';
-import { editScript, scriptProjects } from './scriptEditor';
+import { editScript, withApprovedCut, scriptProjects } from './scriptEditor';
 import { generateScript, saveScriptDraft, scriptQuote } from './scriptDraft';
 import { readWavInfo } from '../audio/wav';
 import {
@@ -42,8 +42,9 @@ import {
   readFileSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname, extname, join, resolve } from 'node:path';
+import { basename, dirname, extname, join, resolve } from 'node:path';
 import {
+  nativeImage,
   BrowserWindow,
   app,
   clipboard,
@@ -656,6 +657,8 @@ function registerIpc(): void {
           },
         );
         revealable.add(file);
+        if (result.kind === 'project' && result.project.output)
+          revealable.add(result.project.output);
         return result;
       }),
     ),
@@ -873,6 +876,48 @@ function registerIpc(): void {
     return importFonts(dataDir, files);
   });
 
+  ipcMain.handle(IPC.pickFlowImages, () =>
+    aiResult(async () => {
+      const picked = await dialog.showOpenDialog({
+        properties: ['openFile', 'multiSelections'],
+        filters: [{ name: 'PNG / JPEG', extensions: ['png', 'jpg', 'jpeg'] }],
+      });
+      if (picked.canceled) return [];
+      if (picked.filePaths.length > 40) throw new ProviderError('invalid');
+      const cache = join(dataDir, 'cache', 'brief-images');
+      mkdirSync(cache, { recursive: true });
+      return picked.filePaths.map((path) => {
+        if (statSync(path).size > 32_000_000) throw new ProviderError('invalid');
+        const image = nativeImage.createFromPath(path);
+        if (image.isEmpty()) throw new ProviderError('invalid');
+        const { width, height } = image.getSize();
+        const scaled =
+          Math.max(width, height) > 1920
+            ? image.resize(width >= height ? { width: 1920 } : { height: 1920 })
+            : image;
+        const png = scaled.toPNG();
+        const id = createHash('sha256').update(png).digest('hex');
+        writeFileSync(join(cache, id + '.png'), png);
+        return { id, name: basename(path).slice(0, 200) };
+      });
+    }),
+  );
+  ipcMain.handle(IPC.renderScript, async (_event, raw: unknown) => {
+    try {
+      const file = z.string().max(4096).parse(raw);
+      const result = await withApprovedCut(dataDir, file, settings.get().pronunciation, (project) =>
+        renders.renderDemo(project.settings.format, settings.get(), {
+          dir: dirname(file),
+          projectFile: file,
+          project,
+        }),
+      );
+      if (result.ok) revealable.add(result.value.output);
+      return result;
+    } catch (error) {
+      return asError(error);
+    }
+  });
   ipcMain.handle(IPC.renderDemo, async (_event, format: unknown) => {
     if (!VIDEO_FORMAT_IDS.includes(format as VideoFormat))
       return asError(new Error('Unknown format'));

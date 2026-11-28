@@ -237,9 +237,13 @@ export function syncVoiceTimeline(project: Project) {
       return [{ name, params: {}, startFrame: cue?.frame }];
     });
     const media = draft?.matches.find((match, i) => match && draft.requests[i]?.kind === 'visual');
-    const visual = media
-      ? project.assets.find((asset) => asset.id === 'library-' + media.id)
+    const supplied = script.brief?.attachments;
+    const attached = supplied?.length
+      ? project.assets.find((a) => a.id === 'input-' + supplied[index % supplied.length]!.id)
       : undefined;
+    const visual =
+      attached ??
+      (media ? project.assets.find((asset) => asset.id === 'library-' + media.id) : undefined);
     scenes.clips.push(
       ClipSchema.parse({
         id: id + '-scene',
@@ -249,7 +253,13 @@ export function syncVoiceTimeline(project: Project) {
         assetRef: visual?.id,
         effects,
         props: {
-          template: { id: draft?.template ?? 'list', title: draft?.onScreen || scene.title },
+          template: {
+            id:
+              attached || (media && visual && script.brief?.imageIds?.includes(media.id))
+                ? 'photo'
+                : (draft?.template ?? 'list'),
+            title: draft?.onScreen || scene.title,
+          },
           voiceCues: cues,
         },
       }),

@@ -132,6 +132,8 @@ export interface VoxMotionApi {
   typographyImport(folder: boolean, title: string): Promise<FontImportReport>;
   typographyFont(id: string): Promise<string>;
   typographySave(id: string | null, style: TextStyle): Promise<SavedTextStyle>;
+  pickFlowImages(): Promise<AiResult<{ id: string; name: string }[]>>;
+  renderScript(file: string): Promise<IpcResult<DemoRenderResult>>;
   renderDemo(format: VideoFormat): Promise<IpcResult<DemoRenderResult>>;
   cancelRender(): Promise<void>;
   onRenderProgress(listener: (progress: RenderProgress) => void): () => void;

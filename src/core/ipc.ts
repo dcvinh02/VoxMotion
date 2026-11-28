@@ -56,6 +56,8 @@ export const IPC = {
   typographyImport: 'typography:import',
   typographyFont: 'typography:font',
   typographySave: 'typography:save',
+  pickFlowImages: 'script:pick-images',
+  renderScript: 'render:script',
   renderDemo: 'render:demo',
   cancelRender: 'render:cancel',
   /** main → renderer */

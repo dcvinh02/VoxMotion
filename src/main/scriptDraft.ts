@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { copyFileSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, copyFileSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { z } from 'zod';
 import { MOTIONS } from '../core/motion';
@@ -129,9 +129,19 @@ export async function generateScript(
   ai: Pick<AiService, 'generateFor'>,
 ) {
   const brief = scriptBrief.parse(input);
+  const images = (brief.imageIds ?? []).map((id) => store.get(id));
+  if (images.some((a) => a.review !== 'approved' || !['svg', 'image'].includes(a.kind)))
+    throw new ProviderError('invalid');
+  if (
+    brief.attachments?.some(
+      (a) => !existsSync(join(store.root, '..', 'cache', 'brief-images', a.id + '.png')),
+    )
+  )
+    throw new ProviderError('invalid');
   const sourceData = brief.sources.map((s, i) => ({ ...s, id: `source-${i + 1}` }));
   const data = JSON.stringify({
     brief: { ...brief, sources: sourceData },
+    suppliedImages: images.map(({ id, name }) => ({ id, name: name.slice(0, 100) })),
     templates: SCENE_TEMPLATE_IDS,
     suggestedTemplates: DEFAULT_SCENE_SUGGESTIONS.find((pack) => pack.id === brief.field)
       ?.templates,
@@ -177,9 +187,11 @@ export async function generateScript(
       JSON.stringify(issues.flat()).slice(0, 2500);
   }
   if (!latest) throw new ProviderError('response');
+  let visualIndex = 0;
   const slots = new Map<string, LibraryAsset[]>();
   const selected = latest.scenes.map((scene, i) =>
     scene.requests.map((request, j) => {
+      if (request.kind === 'visual' && images.length) return images[visualIndex++ % images.length];
       const ranked = candidatesFor(store, request)
         .map((asset) => ({ asset, score: score(request, asset) }))
         .sort((a, b) => b.score - a.score);
@@ -239,7 +251,7 @@ export async function generateScript(
     brief,
     title: latest.title,
     scenes,
-    assets: selected.flat().filter((a): a is LibraryAsset => Boolean(a)),
+    assets: [...images, ...selected.flat().filter((a): a is LibraryAsset => Boolean(a))],
   };
 }
 
@@ -293,7 +305,7 @@ export function saveScriptDraft(
       })),
     },
     timeline: { fps: 30, durationInFrames: brief.seconds * 30, tracks: [] },
-    settings: { format: '9:16' },
+    settings: { format: brief.format ?? '9:16' },
     assets: [...unique.values()].map((asset) => ({
       id: `library-${asset.id}`,
       type:
@@ -308,12 +320,26 @@ export function saveScriptDraft(
       license: asset.license,
     })),
   });
+  for (const attachment of brief.attachments ?? [])
+    project.assets.push({
+      id: 'input-' + attachment.id,
+      type: 'image',
+      name: attachment.name,
+      file: 'assets/' + attachment.id + '.png',
+      source: 'user',
+      license: '',
+    });
   const staging = folder + '.partial';
   try {
     mkdirSync(join(staging, 'assets'), { recursive: true });
     for (const asset of project.assets) {
       const original = unique.get(Number(asset.id.slice(8)));
-      if (original) copyFileSync(join(store.root, original.path), join(staging, asset.file));
+      if (asset.id.startsWith('input-'))
+        copyFileSync(
+          join(dataDir, 'cache', 'brief-images', basename(asset.file)),
+          join(staging, asset.file),
+        );
+      else if (original) copyFileSync(join(store.root, original.path), join(staging, asset.file));
     }
     writeFileSync(join(staging, 'project.json'), JSON.stringify(project, null, 2), { flag: 'wx' });
     writeFileSync(

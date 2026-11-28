@@ -33,6 +33,7 @@ import {
 } from '../core/project/scriptEditor';
 import { migrateProject } from '../core/project/migrate';
 import { ProjectSchema, type Project } from '../core/project/schema';
+import { exportFileFor } from './demoProject';
 import { ProviderError } from '../providers';
 import type { AiService } from './ai-service';
 import { sourceIssues } from './scriptDraft';
@@ -124,7 +125,30 @@ function hasVoice(
 }
 function view(file: string, project: Project, global: PronunciationDictionary): EditorState {
   const voice = project.script.voiceChoice;
+  const lastExport = project.exports.find(
+    (e) => e.format === project.settings.format && e.createdAt === project.meta.updatedAt,
+  );
+  const output = exportFileFor(dirname(file), project.settings.format);
   return {
+    output: lastExport && existsSync(output) ? output : undefined,
+    brief: project.script.brief
+      ? {
+          ...project.script.brief,
+          sources: project.sources.map((s) => ({
+            title: s.title,
+            content: s.content,
+            source: s.url ?? '',
+          })),
+        }
+      : undefined,
+    timeline: project.timeline.tracks.flatMap((track) =>
+      track.clips.map((clip) => ({
+        track: track.kind,
+        start: clip.start,
+        duration: clip.duration,
+      })),
+    ),
+    fps: project.timeline.fps,
     revision: project.script.history?.at(-1)?.id,
     approved: project.script.status === 'approved',
     pronunciation: project.script.pronunciation ?? [],
@@ -241,6 +265,28 @@ const rewriteShape = z.object({
   scenes: z.array(editableScene).min(1).max(40),
 });
 const busyFiles = new Set<string>();
+export async function withApprovedCut<T>(
+  dir: string,
+  file: string,
+  dictionary: PronunciationDictionary,
+  render: (project: Project) => Promise<T>,
+) {
+  if (busyFiles.has(file)) throw new ProviderError('staleScript');
+  const project = readScript(dir, file);
+  const state = view(file, project, dictionary);
+  if (
+    !state.approved ||
+    !state.scenes.length ||
+    state.scenes.some((scene) => scene.issues.length || !scene.voiceReady)
+  )
+    throw new ProviderError('unapproved');
+  busyFiles.add(file);
+  try {
+    return await render(project);
+  } finally {
+    busyFiles.delete(file);
+  }
+}
 export async function editScript(
   dataDir: string,
   file: string,
@@ -259,6 +305,13 @@ export async function editScript(
   busyFiles.add(file);
   try {
     switch (command.action) {
+      case 'production':
+        if (!project.script.brief) throw new ProviderError('invalid');
+        project.settings.format = command.format ?? '9:16';
+        project.script.brief.format = command.format;
+        project.script.brief.auto = command.auto;
+        writeProject(file, project);
+        return state();
       case 'pronunciation':
         project.script.pronunciation = command.entries;
         if (project.script.voiceChoice) {

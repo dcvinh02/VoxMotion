@@ -1,8 +1,6 @@
-import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PaperScene } from '../../art/PaperScene';
 import { Button } from '../../components/Button';
-import { Dialog } from '../../components/Dialog';
 import { Icon, type IconName } from '../../components/Icon';
 import { HelpButton } from '../../feedback/HelpButton';
 import { ThemeScope } from '../../theme/ThemeContext';
@@ -25,7 +23,6 @@ const STEPS: readonly { id: 'idea' | 'script' | 'review' | 'render'; icon: IconN
 
 export function HomePage({ appVersion }: { appVersion: string }) {
   const { t } = useTranslation();
-  const [comingOpen, setComingOpen] = useState(false);
 
   return (
     <div className="vm-page vm-home" data-testid="page-home">
@@ -45,6 +42,11 @@ export function HomePage({ appVersion }: { appVersion: string }) {
               size="lg"
               icon={<Icon name="plus" size={20} />}
               onClick={() => {
+                if (localStorage.getItem('flow-file')) {
+                  localStorage.removeItem('flow-file');
+                  localStorage.removeItem('flow-input');
+                  localStorage.removeItem('flow-step:');
+                }
                 window.location.hash = '#/projects';
               }}
               data-testid="home-create"
@@ -55,24 +57,15 @@ export function HomePage({ appVersion }: { appVersion: string }) {
               variant="secondary"
               size="lg"
               icon={<Icon name="folder" size={18} />}
-              onClick={() => setComingOpen(true)}
+              onClick={() => {
+                window.location.hash = '#/projects';
+              }}
             >
               {t('home.openProject')}
             </Button>
           </div>
         </div>
         <StagePreview />
-        <Dialog
-          open={comingOpen}
-          onClose={() => setComingOpen(false)}
-          title={t('home.comingTitle')}
-          description={t('home.comingBody')}
-          footer={
-            <Button variant="primary" onClick={() => setComingOpen(false)}>
-              {t('home.comingAction')}
-            </Button>
-          }
-        />
       </ThemeScope>
 
       <section className="vm-home__section" aria-labelledby="vm-home-formats">

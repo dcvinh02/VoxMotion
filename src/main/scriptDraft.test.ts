@@ -135,3 +135,28 @@ it('asks once for genuine ties and rejects IDs outside the bounded list', async 
   expect(shortlist.flatMap((item: { options: unknown[] }) => item.options)).toHaveLength(12);
   expect(result.scenes[0]?.matches[0]?.id).not.toBe(999);
 });
+
+it('copies an attached image into the chosen format and rejects missing attachments before charging', async () => {
+  const id = 'a'.repeat(64);
+  const input = { ...brief, format: '16:9', auto: true, attachments: [{ id, name: 'Tree.png' }] };
+  const generateFor = vi.fn().mockResolvedValue(response(good));
+  await expect(generateScript(input, store, { generateFor })).rejects.toThrow('invalid');
+  expect(generateFor).not.toHaveBeenCalled();
+  const folder = join(dir, 'cache', 'brief-images');
+  mkdirSync(folder, { recursive: true });
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+Vr5cAAAAASUVORK5CYII=',
+    'base64',
+  );
+  writeFileSync(join(folder, id + '.png'), png);
+  const saved = saveScriptDraft(
+    dir,
+    store,
+    await generateScript(input, store, { generateFor }),
+    true,
+  );
+  const project = JSON.parse(readFileSync(saved.projectFile, 'utf8'));
+  expect(project.settings.format).toBe('16:9');
+  expect(project.script.brief.auto).toBe(true);
+  expect(readFileSync(join(saved.folder, project.assets[0].file))).toEqual(png);
+});

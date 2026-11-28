@@ -1,5 +1,9 @@
+import { Dialog } from '../../components/Dialog';
+import type { EditorState } from '@core/project/scriptEditor';
+import { VIDEO_FORMAT_IDS } from '@core/project/formats';
+import { formatElapsed } from '../../feedback/formatDuration';
 import { ScriptEditor } from './ScriptEditor';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { scriptBrief, type ScriptBrief, type ScriptQuote } from '@core/project/scriptDraft';
 import { DEFAULT_SCENE_SUGGESTIONS } from '@core/project/sceneTemplates';
@@ -19,17 +23,103 @@ const fields = ['topic', 'purpose', 'audience', 'tone'] as const;
 export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language.startsWith('vi') ? 'vi' : 'en';
-  const [brief, setBrief] = useState<ScriptBrief>({
-    topic: '',
-    purpose: '',
-    audience: '',
-    tone: '',
-    seconds: 18,
-    language: lang,
-    sources: [],
+  const [brief, setBrief] = useState<ScriptBrief>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('flow-input') ?? 'null');
+      if (saved && typeof saved.topic === 'string' && Array.isArray(saved.sources)) return saved;
+    } catch {
+      /* Incomplete draft storage is recoverable. */
+    }
+    return {
+      topic: '',
+      purpose: t('flow.purpose'),
+      audience: t('flow.audience'),
+      tone: t('flow.tone'),
+      seconds: 18,
+      language: lang,
+      sources: [],
+    };
   });
   const [quote, setQuote] = useState<ScriptQuote>();
-  const [file, setFile] = useState('');
+  const [file, setFile] = useState(() => localStorage.getItem('flow-file') ?? '');
+  const [step, setStep] = useState(() =>
+    Math.max(0, Math.min(5, Number(localStorage.getItem('flow-step:' + file)) || 0)),
+  );
+  const [state, setState] = useState<EditorState>();
+  const [output, setOutput] = useState('');
+  const restored = useRef('');
+  const accept = useCallback(
+    (next: EditorState) => {
+      setState(next);
+      setOutput(next.output ?? '');
+      if (restored.current !== file) {
+        restored.current = file;
+        if (next.brief) {
+          let input = next.brief;
+          try {
+            const raw = localStorage.getItem('flow-input:' + file);
+            if (raw) input = scriptBrief.parse(JSON.parse(raw));
+          } catch {
+            /* Use the saved project brief. */
+          }
+          setBrief(input);
+        }
+      }
+    },
+    [file],
+  );
+  const [images, setImages] = useState<{ id: number; name: string }[]>([]);
+  const [exportError, setExportError] = useState('');
+  function go(n: number, f = file) {
+    setStep(n);
+    localStorage.setItem('flow-step:' + f, String(n));
+  }
+  function open(f: string) {
+    setFile(f);
+    setOutput('');
+    setState(undefined);
+    localStorage.setItem('flow-file', f);
+    go(f ? Number(localStorage.getItem('flow-step:' + f) ?? 1) : 0, f);
+  }
+  useEffect(() => {
+    void api.librarySearch({ review: 'approved', kinds: ['image', 'svg'], limit: 100 }).then(
+      (r) => setImages(r.items),
+      () => {},
+    );
+  }, [api]);
+  function exportVideo() {
+    setExportError('');
+    const op = runTask({
+      title: text('flow.export'),
+      category: 'render',
+      run: async (ctx) => {
+        const stop = api.onRenderProgress((p) => ctx.report({ progress: p.progress }));
+        const cancel = () => void api.cancelRender();
+        ctx.signal.addEventListener('abort', cancel);
+        try {
+          return await api.renderScript(file);
+        } finally {
+          stop();
+          ctx.signal.removeEventListener('abort', cancel);
+        }
+      },
+    });
+    setTaskId(op.id);
+    void op.result.then(
+      (r) => (r.ok ? setOutput(r.value.output) : setExportError(t('flow.failed'))),
+      () => setExportError(t('flow.failed')),
+    );
+  }
+  const [editing, setEditing] = useState(false);
+  const reviewKey = 'flow-assets:' + file;
+  const reviewRevision = state?.revision ?? 'initial';
+  const auto = !!state?.brief?.auto;
+  const reviewed = auto || localStorage.getItem(reviewKey) === reviewRevision;
+  const ready =
+    !!state?.approved && state.scenes.length > 0 && state.scenes.every((s) => s.voiceReady);
+  const cutFrames = Math.max(1, ...(state?.timeline ?? []).map((c) => c.start + c.duration));
+  const stages = ['input', 'script', 'assets', 'voice', 'timeline', 'export'] as const;
+
   const [projects, setProjects] = useState<{ file: string; title: string; date: string }[]>([]);
   useEffect(() => {
     let active = true;
@@ -50,6 +140,8 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
   const busy = task?.status === 'running';
   function change(next: ScriptBrief) {
     setBrief(next);
+    localStorage.setItem('flow-input', JSON.stringify(next));
+    if (file) localStorage.setItem('flow-input:' + file, JSON.stringify(next));
     setQuote(undefined);
     setError(undefined);
   }
@@ -67,7 +159,8 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
     void operation.result.then(
       (value) => {
         if (value.ok) {
-          setFile(value.data.projectFile);
+          open(value.data.projectFile);
+          go(1, value.data.projectFile);
         } else setError(value.error);
       },
       () => undefined,
@@ -81,7 +174,7 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
       {projects.length > 0 && (
         <label>
           {t('scriptEditor.open')}
-          <select value={file} onChange={(e) => setFile(e.target.value)}>
+          <select value={file} onChange={(e) => open(e.target.value)}>
             <option value="">{t('scriptPage.choose')}</option>
             {projects.map((project) => (
               <option key={project.file} value={project.file}>
@@ -93,13 +186,130 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
       )}
       {file && (
         <div className="vm-script__actions">
-          <Button variant="secondary" onClick={() => setFile('')}>
+          <Button variant="secondary" onClick={() => open('')}>
             {t('scriptPage.title')}
           </Button>
         </div>
       )}
-      {file && <ScriptEditor key={file} api={api} file={file} mock={mock} />}
-      {!file && (
+      <nav className="vm-flow-steps" aria-label={t('flow.steps')}>
+        {stages.map((stage, i) => (
+          <button
+            data-testid={'flow-step-' + i}
+            key={stage}
+            aria-current={step === i ? 'step' : undefined}
+            disabled={
+              busy ||
+              (editing && i >= 2) ||
+              (i >= 3 && !reviewed) ||
+              (i > 0 && !file) ||
+              (i >= 2 && !state?.approved) ||
+              (i >= 4 && !ready)
+            }
+            onClick={() => go(i)}
+          >
+            {i + 1} · {t(`flow.${stage}`)}
+          </button>
+        ))}
+      </nav>
+      {file && (
+        <div hidden={step !== 1 && step !== 3}>
+          <ScriptEditor
+            key={file}
+            api={api}
+            file={file}
+            mock={mock}
+            voiceStep={step === 3}
+            onState={accept}
+            onEditing={setEditing}
+            auto={auto}
+            onApproved={() => {
+              if (auto) go(3);
+            }}
+            onVoiced={() => {
+              if (auto) {
+                go(5);
+                exportVideo();
+              } else go(4);
+            }}
+          />
+          {step === 1 && state?.approved && !editing && (
+            <Button onClick={() => go(auto ? 3 : 2)}>{t('flow.next')}</Button>
+          )}
+        </div>
+      )}
+      {step === 2 && state && (
+        <Card>
+          <h2>{t('flow.assets')}</h2>
+          {state.brief?.attachments?.map((a) => (
+            <p key={a.id}>{a.name}</p>
+          ))}
+          {state.scenes.map((scene) => (
+            <section key={scene.id}>
+              <strong>{scene.title}</strong>
+              {scene.assets?.requests.map((req, i) => (
+                <p key={i}>
+                  {req.description} · {scene.assets?.matches[i]?.name ?? t('scriptPage.missing')}
+                </p>
+              ))}
+            </section>
+          ))}
+          <Button
+            data-testid="flow-accept-assets"
+            onClick={() => {
+              localStorage.setItem(reviewKey, reviewRevision);
+              go(3);
+            }}
+          >
+            {t('flow.next')}
+          </Button>
+        </Card>
+      )}
+      {step === 4 && state && (
+        <Card>
+          <h2>{t('flow.timeline')}</h2>
+          <ol>
+            {state.scenes.map((scene) => (
+              <li key={scene.id}>
+                {scene.title} · {formatElapsed(scene.seconds * 1000, lang)}
+              </li>
+            ))}
+          </ol>
+          {Array.from(new Set(state.timeline?.map((c) => c.track))).map((track) => (
+            <div className="vm-cut-track" key={track}>
+              <strong>{track}</strong>
+              <div>
+                {state.timeline
+                  ?.filter((c) => c.track === track)
+                  .map((clip, i) => (
+                    <span
+                      key={i}
+                      style={{
+                        left: (100 * clip.start) / cutFrames + '%',
+                        width: (100 * clip.duration) / cutFrames + '%',
+                      }}
+                      title={formatElapsed((1000 * clip.duration) / (state.fps ?? 30), lang)}
+                    >
+                      {i + 1}
+                    </span>
+                  ))}
+              </div>
+            </div>
+          ))}
+          <Button onClick={() => go(5)}>{t('flow.next')}</Button>
+        </Card>
+      )}
+      {step === 5 && (
+        <Card>
+          <h2>{t('flow.export')}</h2>
+          <Button data-testid="flow-export" disabled={busy || !ready} onClick={exportVideo}>
+            {t('flow.export')}
+          </Button>
+          {output && <Button onClick={() => void api.showItemInFolder(output)}>{output}</Button>}
+          {exportError && <p role="alert">{exportError}</p>}
+          {task?.visible && busy && <TaskProgress task={task} compact />}
+        </Card>
+      )}
+      {step === 0 && (
         <Card>
           <h2>{t('scriptPage.title')}</h2>
           <form
@@ -107,6 +317,45 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
               event.preventDefault();
               if (!scriptBrief.safeParse(brief).success) {
                 setError('invalid');
+                return;
+              }
+              if (
+                file &&
+                state?.brief &&
+                JSON.stringify(scriptBrief.parse(state.brief)) ===
+                  JSON.stringify(scriptBrief.parse(brief))
+              ) {
+                go(1);
+                return;
+              }
+              const editorial = scriptBrief.omit({ auto: true, format: true });
+              if (
+                file &&
+                state?.brief &&
+                JSON.stringify(editorial.parse(state.brief)) ===
+                  JSON.stringify(editorial.parse(brief))
+              ) {
+                const op = runTask({
+                  title: text('flow.input'),
+                  category: 'system',
+                  run: () =>
+                    api.scriptEdit(file, {
+                      action: 'production',
+                      revision: state.revision,
+                      format: brief.format,
+                      auto: brief.auto,
+                    }),
+                });
+                setTaskId(op.id);
+                void op.result.then(
+                  (r) => {
+                    if (r.ok && r.data.kind === 'project') {
+                      accept(r.data.project);
+                      go(1);
+                    } else if (!r.ok) setError(r.error);
+                  },
+                  () => setError('storage'),
+                );
                 return;
               }
               setQuote(undefined);
@@ -119,17 +368,38 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
           >
             <fieldset disabled={busy}>
               <div className="vm-script__grid">
-                {fields.map((field) => (
-                  <label key={field}>
-                    {t(`scriptPage.${field}`)}
-                    <input
-                      required
-                      maxLength={300}
-                      value={brief[field]}
-                      onChange={(e) => change({ ...brief, [field]: e.target.value })}
-                    />
-                  </label>
-                ))}
+                <label>
+                  {t('scriptPage.topic')}
+                  <input
+                    required
+                    maxLength={300}
+                    data-testid="flow-topic"
+                    value={brief.topic}
+                    onChange={(e) => change({ ...brief, topic: e.target.value })}
+                  />
+                </label>
+                <label>
+                  {t('flow.format')}
+                  <select
+                    data-testid="flow-format"
+                    value={brief.format ?? '9:16'}
+                    onChange={(e) =>
+                      change({ ...brief, format: e.target.value as ScriptBrief['format'] })
+                    }
+                  >
+                    {VIDEO_FORMAT_IDS.map((f) => (
+                      <option key={f}>{f}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={!!brief.auto}
+                    onChange={(e) => change({ ...brief, auto: e.target.checked })}
+                  />
+                  {t('flow.auto')}
+                </label>
                 <label>
                   {t('scriptPage.seconds')}
                   <input
@@ -141,34 +411,112 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
                     onChange={(e) => change({ ...brief, seconds: Number(e.target.value) })}
                   />
                 </label>
-                <label>
-                  {t('scriptPage.language')}
-                  <select
-                    value={brief.language}
-                    onChange={(e) =>
-                      change({ ...brief, language: e.target.value === 'vi' ? 'vi' : 'en' })
+                <details>
+                  <summary>{t('flow.more')}</summary>
+                  {fields.slice(1).map((f) => (
+                    <label key={f}>
+                      {t(`scriptPage.${f}`)}
+                      <input
+                        required
+                        value={brief[f]}
+                        onChange={(e) => change({ ...brief, [f]: e.target.value })}
+                      />
+                    </label>
+                  ))}
+                  <label>
+                    {t('flow.images')}
+                    <select
+                      multiple
+                      value={(brief.imageIds ?? []).map(String)}
+                      onChange={(e) =>
+                        change({
+                          ...brief,
+                          imageIds: Array.from(e.target.selectedOptions, (o) => Number(o.value)),
+                        })
+                      }
+                    >
+                      {images.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    {t('scriptPage.language')}
+                    <select
+                      value={brief.language}
+                      onChange={(e) =>
+                        change({ ...brief, language: e.target.value === 'vi' ? 'vi' : 'en' })
+                      }
+                    >
+                      <option value="vi">{t('scriptPage.vi')}</option>
+                      <option value="en">{t('scriptPage.en')}</option>
+                    </select>
+                  </label>
+                  <label>
+                    {t('scriptPage.suggestion')}
+                    <select
+                      value={brief.field ?? ''}
+                      onChange={(e) => change({ ...brief, field: e.target.value || undefined })}
+                    >
+                      <option value="">{t('scriptPage.choose')}</option>
+                      {DEFAULT_SCENE_SUGGESTIONS.map((p) => (
+                        <option value={p.id} key={p.id}>
+                          {p.label[lang]}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </details>
+              </div>
+              <Button
+                type="button"
+                onClick={() => {
+                  const op = runTask({
+                    title: text('flow.attach'),
+                    category: 'library',
+                    run: () => api.pickFlowImages(),
+                  });
+                  setTaskId(op.id);
+                  void op.result.then(
+                    (r) => {
+                      if (!r.ok) {
+                        setError(r.error);
+                        return;
+                      }
+                      const merged = new Map(
+                        [...(brief.attachments ?? []), ...r.data].map((a) => [a.id, a]),
+                      );
+                      if (merged.size > 40) {
+                        setError('invalid');
+                        return;
+                      }
+                      change({ ...brief, attachments: [...merged.values()] });
+                    },
+                    () => setError('storage'),
+                  );
+                }}
+              >
+                {t('flow.attach')}
+              </Button>
+              {brief.attachments?.map((a) => (
+                <div key={a.id}>
+                  {a.name}{' '}
+                  <Button
+                    type="button"
+                    onClick={() =>
+                      change({
+                        ...brief,
+                        attachments: brief.attachments?.filter((x) => x.id !== a.id),
+                      })
                     }
                   >
-                    <option value="vi">{t('scriptPage.vi')}</option>
-                    <option value="en">{t('scriptPage.en')}</option>
-                  </select>
-                </label>
-              </div>
+                    {t('scriptPage.remove')}
+                  </Button>
+                </div>
+              ))}
               <h3>{t('scriptPage.facts')}</h3>
-              <label>
-                {t('scriptPage.suggestion')}
-                <select
-                  value={brief.field ?? ''}
-                  onChange={(e) => change({ ...brief, field: e.target.value || undefined })}
-                >
-                  <option value="">{t('scriptPage.choose')}</option>
-                  {DEFAULT_SCENE_SUGGESTIONS.map((p) => (
-                    <option value={p.id} key={p.id}>
-                      {p.label[lang]}
-                    </option>
-                  ))}
-                </select>
-              </label>
               {brief.sources.map((fact, i) => (
                 <fieldset key={i} className="vm-script__fact">
                   {(['title', 'content', 'source'] as const).map((key) => (
@@ -225,20 +573,25 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
                 >
                   {t('scriptPage.add')}
                 </Button>
-                <Button type="submit">{t('scriptPage.estimate')}</Button>
+                <Button data-testid="flow-estimate" type="submit">
+                  {t('scriptPage.estimate')}
+                </Button>
               </div>
             </fieldset>
           </form>
           {quote && (
-            <div className="vm-script__actions">
+            <Dialog open onClose={() => setQuote(undefined)} title={t('flow.estimate')}>
+              <p>{t('flow.time', { seconds: Math.max(5, brief.seconds) })}</p>
               <p>
                 {t('scriptPage.quoted', {
                   usd: quote.usd.toFixed(4),
                   vnd: Math.ceil(quote.vnd).toLocaleString(lang),
                 })}
               </p>
-              <Button onClick={generate}>{t('scriptPage.generate')}</Button>
-            </div>
+              <Button data-testid="flow-generate" onClick={generate}>
+                {t('scriptPage.generate')}
+              </Button>
+            </Dialog>
           )}
           {error && (
             <p role="alert">

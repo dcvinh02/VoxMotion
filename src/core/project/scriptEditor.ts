@@ -2,7 +2,7 @@ import type { AiError } from '../ai';
 import { pronunciationDictionary, type PronunciationDictionary } from '../speech/pronunciation';
 import { speechSpan } from '../speech/normalize';
 import { z } from 'zod';
-import { draftDetails, draftScene } from './scriptDraft';
+import { draftDetails, draftScene, scriptBrief, type ScriptBrief } from './scriptDraft';
 
 export const editableScene = z.object({
   id: z.string().min(1).max(120),
@@ -58,6 +58,9 @@ const revision = z.string().uuid().optional();
 const approvedUsd = z.number().finite().nonnegative();
 export const editorCommand = z.discriminatedUnion('action', [
   z.object({ action: z.literal('open') }),
+  scriptBrief
+    .pick({ format: true, auto: true })
+    .extend({ action: z.literal('production'), revision }),
   z.object({ action: z.literal('pronunciation'), revision, entries: pronunciationDictionary }),
   z.object({ action: z.literal('save'), revision, scenes: sceneEdits }),
   z.object({ action: z.literal('restore'), revision, version: z.string().uuid() }),
@@ -93,6 +96,10 @@ export const editorCommand = z.discriminatedUnion('action', [
 ]);
 export type EditorCommand = z.infer<typeof editorCommand>;
 export type EditorState = {
+  output?: string;
+  brief?: ScriptBrief;
+  timeline?: { track: string; start: number; duration: number }[];
+  fps?: number;
   revision?: string;
   approved: boolean;
   pronunciation: PronunciationDictionary;

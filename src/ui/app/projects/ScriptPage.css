@@ -66,3 +66,54 @@
 .vm-script__assets figcaption span {
   color: var(--vm-color-text-muted);
 }
+
+.vm-flow-steps {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.vm-flow-steps button {
+  flex: 1 1 100px;
+  border: 0;
+  border-bottom: 2px solid var(--vm-color-border);
+  padding: 10px;
+  color: inherit;
+  background: var(--vm-color-surface);
+  font: inherit;
+  cursor: pointer;
+}
+.vm-flow-steps button[aria-current='step'] {
+  border-color: var(--vm-color-accent);
+  font-weight: 700;
+}
+.vm-flow-steps button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.vm-script [hidden] {
+  display: none !important;
+}
+
+.vm-cut-track {
+  display: grid;
+  grid-template-columns: 6rem 1fr;
+  gap: 8px;
+  align-items: center;
+  margin: 6px 0;
+}
+.vm-cut-track > div {
+  position: relative;
+  height: 28px;
+  background: var(--vm-color-surface-sunken);
+  border-radius: 6px;
+}
+.vm-cut-track span {
+  position: absolute;
+  box-sizing: border-box;
+  text-align: center;
+  height: 100%;
+  background: var(--vm-color-surface);
+  border: 1px solid var(--vm-color-border-strong);
+  border-radius: 5px;
+  overflow: hidden;
+}
