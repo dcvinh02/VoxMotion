@@ -1,3 +1,5 @@
+import { socialSettings, type SocialSettings } from './project/social';
+import { brandLibrary, type BrandLibrary } from './brand';
 import { pronunciationDictionary, type PronunciationDictionary } from './speech/pronunciation';
 import { DEFAULT_LUFS, loudnessSchema } from './project/audio';
 import { subtitlePreferenceSchema, type SubtitlePreference } from './project/subtitles';
@@ -24,6 +26,9 @@ export const SETTINGS_VERSION = 1;
 /** App-wide settings stored in settings.json inside the data folder. */
 export interface AppSettings {
   version: typeof SETTINGS_VERSION;
+  welcomeDone?: boolean;
+  brands?: BrandLibrary;
+  social?: SocialSettings;
   /** null = follow the operating system language. */
   language: Language | null;
   theme: ThemePreference;
@@ -62,8 +67,13 @@ export function isThemePreference(value: unknown): value is ThemePreference {
 /** Turns any parsed JSON into valid settings, dropping unknown or broken values. */
 export function normalizeSettings(raw: unknown): AppSettings {
   const source = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
+  const social = socialSettings.safeParse(source.social).data;
+  const brands = brandLibrary.safeParse(source.brands).data;
   const customPapers = customPapersSchema.safeParse(source.customPapers).data ?? [];
   return {
+    ...(source.welcomeDone === true ? { welcomeDone: true } : {}),
+    ...(brands ? { brands } : {}),
+    ...(social ? { social } : {}),
     customPapers,
     pronunciation: pronunciationDictionary.safeParse(source.pronunciation).data ?? [],
     loudness: loudnessSchema.safeParse(source.loudness).data ?? DEFAULT_LUFS,
@@ -88,6 +98,11 @@ export function applySettingsPatch(current: AppSettings, patch: unknown): AppSet
   const source =
     typeof patch === 'object' && patch !== null ? (patch as Record<string, unknown>) : {};
   const next: AppSettings = { ...current };
+  if (source.welcomeDone === true) next.welcomeDone = true;
+  const brands = brandLibrary.safeParse(source.brands);
+  if (brands.success) next.brands = brands.data;
+  const social = socialSettings.safeParse(source.social);
+  if (social.success) next.social = social.data;
   if ('language' in source && (source.language === null || isLanguage(source.language))) {
     next.language = source.language;
   }

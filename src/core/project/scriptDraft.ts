@@ -1,3 +1,4 @@
+import { brandChoice } from '../brand';
 import { z } from 'zod';
 import { MOTIONS } from '../motion';
 import { SCENE_TEMPLATE_IDS } from './sceneTemplates';
@@ -6,6 +7,7 @@ const short = z.string().trim().min(1).max(300);
 export const scriptBrief = z.object({
   format: z.enum(['9:16', '16:9', '1:1', '4:5']).optional(),
   auto: z.boolean().optional(),
+  brandId: brandChoice,
   attachments: z
     .array(z.object({ id: z.string().regex(/^[a-f0-9]{64}$/), name: z.string().min(1).max(200) }))
     .max(40)
@@ -15,7 +17,7 @@ export const scriptBrief = z.object({
   purpose: short,
   audience: short,
   tone: short,
-  seconds: z.number().int().min(6).max(120),
+  seconds: z.number().int().min(6).max(7200),
   language: z.enum(['vi', 'en']),
   field: z.string().max(48).optional(),
   sources: z

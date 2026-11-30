@@ -8,6 +8,9 @@ type PaperLayerProps = {
   material?: PaperMaterial;
   intensity?: number;
   depth?: number;
+  edgeScale?: number;
+  shadowScale?: number;
+  jitterScale?: number;
   frame?: number;
   style?: CSSProperties;
   mode?: 'sheet' | 'silhouette' | 'pasted' | 'cutout';
@@ -21,6 +24,9 @@ export function PaperLayer({
   material = paperMaterial('cream'),
   intensity = DEFAULT_PAPER_INTENSITY,
   depth = 1,
+  edgeScale = 1,
+  shadowScale = 1,
+  jitterScale = 1,
   frame = 0,
   style,
   mode = 'sheet',
@@ -34,13 +40,16 @@ export function PaperLayer({
   const silhouette = mode === 'silhouette' || cutout;
   const tile = strength ? paperTexture(material, seed) : undefined;
   const edge = useMemo(
-    () => (silhouette || !strength ? undefined : tornEdge(seed, strength * (pasted ? 4 : 1.6))),
-    [seed, strength, pasted, silhouette],
+    () =>
+      silhouette || !strength
+        ? undefined
+        : tornEdge(seed, strength * edgeScale * (pasted ? 4 : 1.6)),
+    [seed, strength, edgeScale, pasted, silhouette],
   );
   const jitter = paperRandom(paperSeed(`${seed}:${Math.floor(frame / 3)}`));
   const tilt = pasted ? -3 : 0;
   const lift = Math.min(12, Math.max(0, depth));
-  const shadow = `drop-shadow(0 ${(2 + lift * 1.5) * strength}px ${(1 + lift) * strength}px rgba(40,25,5,${0.34 * strength}))`;
+  const shadow = `drop-shadow(0 ${(2 + lift * 1.5) * strength}px ${(1 + lift) * strength}px rgba(40,25,5,${Math.min(1, 0.34 * strength * shadowScale)}))`;
   const maskImage = cutout ? `url(${JSON.stringify(mask)})` : undefined;
 
   return (
@@ -58,7 +67,7 @@ export function PaperLayer({
           width: '100%',
           height: '100%',
           filter: strength && lift ? shadow : undefined,
-          transform: `translate3d(${(jitter() - 0.5) * strength * 4}px,${(jitter() - 0.5) * strength * 4}px,0) rotate(${tilt + (jitter() - 0.5) * strength * 1.5}deg)`,
+          transform: `translate3d(${(jitter() - 0.5) * strength * jitterScale * 4}px,${(jitter() - 0.5) * strength * jitterScale * 4}px,0) rotate(${tilt + (jitter() - 0.5) * strength * jitterScale * 1.5}deg)`,
         }}
       >
         {silhouette && strength > 0 && (
@@ -75,7 +84,7 @@ export function PaperLayer({
               <feDisplacementMap
                 in="SourceGraphic"
                 in2="edge"
-                scale={strength * 5}
+                scale={strength * edgeScale * 5}
                 xChannelSelector="R"
                 yChannelSelector="G"
                 result="cut"

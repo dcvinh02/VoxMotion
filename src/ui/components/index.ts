@@ -11,3 +11,4 @@ export * from './ThumbnailGrid';
 export * from './Tooltip';
 export { cx } from './cx';
 export * from './SegmentedControl';
+export * from './Select';

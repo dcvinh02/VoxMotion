@@ -1,3 +1,5 @@
+import { readProjectBackup, saveProjectBackup } from './projectWorkspace';
+import { addBrandBookends } from '../core/brand';
 import { SFX_KINDS } from '@core/project/audio';
 import { FONT_ID } from '@core/textStyles';
 import { AppError } from '@core/errors';
@@ -9,8 +11,6 @@ import {
   readdirSync,
   existsSync,
   mkdirSync,
-  readFileSync,
-  renameSync,
   writeFileSync,
 } from 'node:fs';
 import { dirname, extname, join } from 'node:path';
@@ -18,7 +18,6 @@ import { renderDemoMusic } from '@audio/wav';
 import { searchText } from '@logging/events';
 import { createDemoProject, DEMO_MUSIC_FILE, DEMO_SECONDS } from '@core/project/demo';
 import { formatSlug, VIDEO_FORMATS, type VideoFormat } from '@core/project/formats';
-import { migrateProject } from '@core/project/migrate';
 import type { AppSettings } from '@core/settings';
 import type { ExportRecord, Project } from '@core/project/schema';
 
@@ -31,13 +30,6 @@ export function slugify(text: string): string {
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 60);
-}
-
-function writeJson(file: string, value: unknown): void {
-  mkdirSync(dirname(file), { recursive: true });
-  const tmp = `${file}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify(value, null, 2)}\n`, 'utf8');
-  renameSync(tmp, file);
 }
 
 export interface DemoProjectFolder {
@@ -69,7 +61,7 @@ export function prepareDemoProject(
   const projectFile = join(dir, PROJECT_FILE);
   let project: Project;
   if (existsSync(projectFile)) {
-    const saved = migrateProject(JSON.parse(readFileSync(projectFile, 'utf8')));
+    const saved = readProjectBackup(projectFile).project;
     project = {
       ...saved,
       settings: { ...saved.settings, format },
@@ -150,7 +142,7 @@ export function prepareDemoProject(
       audio: { sfx: kind },
     });
   }
-  writeJson(projectFile, project);
+  saveProjectBackup(projectFile, project);
   return { dir, projectFile, project };
 }
 
@@ -163,7 +155,7 @@ export function recordExport(
   format: VideoFormat,
   now: Date = new Date(),
 ): Project {
-  const project = migrateProject(JSON.parse(readFileSync(folder.projectFile, 'utf8')));
+  const project = readProjectBackup(folder.projectFile).project;
   const size = VIDEO_FORMATS[format];
   const record: ExportRecord = {
     id: `export-${formatSlug(format)}`,
@@ -172,7 +164,7 @@ export function recordExport(
     createdAt: now.toISOString(),
     width: size.width,
     height: size.height,
-    durationInFrames: project.timeline.durationInFrames,
+    durationInFrames: addBrandBookends(project).timeline.durationInFrames,
     fps: project.timeline.fps,
   };
   const next: Project = {
@@ -180,7 +172,7 @@ export function recordExport(
     exports: [...project.exports.filter((e) => e.format !== format), record],
     meta: { ...project.meta, updatedAt: now.toISOString() },
   };
-  writeJson(folder.projectFile, next);
+  saveProjectBackup(folder.projectFile, next);
   return next;
 }
 

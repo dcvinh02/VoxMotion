@@ -1,0 +1,28 @@
+.vm-brand {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--vm-space-6);
+}
+.vm-brand form {
+  display: grid;
+  align-content: start;
+  gap: var(--vm-space-3);
+}
+.vm-brand__contact {
+  display: flex;
+  gap: var(--vm-space-2);
+  align-items: end;
+  flex-wrap: wrap;
+}
+.vm-brand__preview {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  background: var(--vm-color-surface-sunken);
+  overflow: hidden;
+  border-radius: var(--vm-radius-md);
+}
+@media (max-width: 760px) {
+  .vm-brand {
+    grid-template-columns: 1fr;
+  }
+}

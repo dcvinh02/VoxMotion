@@ -29,7 +29,8 @@
     "test:render": "npm run prepare:render && vitest run --config vitest.render.config.mts",
     "test:packaged": "playwright test --config playwright.packaged.config.ts",
     "test:recognition": "vitest run --config vitest.recognition.config.mts",
-    "test:flow": "npm run build && npm run prepare:render && node scripts/test-main-flow.mjs"
+    "test:flow": "npm run build && npm run prepare:render && node scripts/test-main-flow.mjs",
+    "package:qa": "node scripts/bundle-remotion.mjs && electron-vite build --config electron.qa.config.ts && npm run prepare:render && electron-builder --dir --config electron-builder.qa.yml --publish never"
   },
   "dependencies": {
     "@fontsource/be-vietnam-pro": "^5.3.0",
@@ -38,6 +39,7 @@
     "@ohah/heic": "^0.2.0",
     "@remotion/player": "4.0.547",
     "@remotion/renderer": "^4.0.547",
+    "electron-updater": "^6.8.11",
     "fontkit": "^3.0.0",
     "i18next": "^27.2.9",
     "onnxruntime-node": "^1.21.0",

@@ -12,6 +12,18 @@ export const mockAdapters: MockAdapters = {
       return [{ id: 'demo-editorial', name: 'VoxMotion Demo', image: true, json: true }];
     },
     async generate({ prompt, schema }) {
+      const preferences = /Preferences: (\{[^\n]+\})/.exec(prompt);
+      const posts = preferences
+        ? (JSON.parse(preferences[1]!).platforms as string[]).map((platform) => ({
+            platform,
+            title: 'Canopy and shade',
+            body: 'See how trees make a street more comfortable.',
+            hashtags: ['trees', 'shade'],
+            claims: [],
+          }))
+        : undefined;
+      if (posts && prompt.startsWith('Write one post'))
+        return { text: JSON.stringify({ posts }), usage: {} };
       if (prompt.startsWith('ARTWORK_GRADE'))
         return {
           text: '{"score":88,"feedback":"Layered silhouette and distinct shading."}',
@@ -86,7 +98,7 @@ export const mockAdapters: MockAdapters = {
             ],
           };
         });
-        return { text: JSON.stringify({ title: brief.topic, scenes }), usage: {} };
+        return { text: JSON.stringify({ title: brief.topic, scenes, posts }), usage: {} };
       }
       const script = {
         title: 'Bóng mát đô thị',

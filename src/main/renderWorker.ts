@@ -1,15 +1,22 @@
+import type { Project } from '@core/project/schema';
+import type { ExportPreset } from '@core/project/exportQueue';
+import { renderPreset } from '@render/presetExport';
+import { readProjectBackup } from './projectWorkspace';
 /**
  * Render worker: runs in its own Electron utility process so the interface never freezes.
  * Messages in:  { type: 'start', job } | { type: 'cancel' }
  * Messages out: { type: 'progress', progress } | { type: 'done', result } | { type: 'error', error }
  */
-import { readFileSync } from 'node:fs';
 import { classifyError } from '@core/errors';
-import { migrateProject } from '@core/project/migrate';
 import { renderProject, type RenderProgress, type RenderResult } from '@render/renderProject';
 
 export interface WorkerJob {
   projectFile: string;
+  preset?: ExportPreset;
+  snapshot?: Project;
+  overwrite?: boolean;
+  staging?: string;
+  exportPosts?: boolean;
   projectDir: string;
   output: string;
   bundleDir: string;
@@ -38,12 +45,13 @@ port.on('message', (event: { data: Incoming }) => {
   const { job } = message;
   void (async () => {
     try {
-      const project = migrateProject(JSON.parse(readFileSync(job.projectFile, 'utf8')));
+      const project = job.snapshot ?? readProjectBackup(job.projectFile).project;
       let last = 0;
-      const result = await renderProject({
+      const input: Parameters<typeof renderProject>[0] = {
         project,
         projectDir: job.projectDir,
         output: job.output,
+        exportPosts: job.exportPosts,
         bundleDir: job.bundleDir,
         browserExecutable: job.browserExecutable,
         binariesDirectory: job.binariesDirectory,
@@ -54,7 +62,10 @@ port.on('message', (event: { data: Incoming }) => {
           last = now;
           send({ type: 'progress', progress });
         },
-      });
+      };
+      const result = job.preset
+        ? await renderPreset(input, job.preset, !!job.overwrite, job.staging)
+        : await renderProject(input);
       send({ type: 'done', result });
     } catch (error) {
       const { kind, details } = classifyError(error);

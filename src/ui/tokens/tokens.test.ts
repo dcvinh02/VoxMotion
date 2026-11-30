@@ -23,6 +23,7 @@ const PAIRS: Pair[] = [
     ['successText', bg, WCAG_AA.text],
     ['warningText', bg, WCAG_AA.text],
     ['infoText', bg, WCAG_AA.text],
+    ['chartSeries', bg, WCAG_AA.ui],
     ['borderStrong', bg, WCAG_AA.ui],
     ['controlActive', bg, WCAG_AA.ui],
     ['focusRing', bg, WCAG_AA.ui],

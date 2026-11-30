@@ -15,13 +15,20 @@ import './TaskProgress.css';
 export interface TaskProgressProps {
   task: UiTask;
   compact?: boolean;
+  canCancel?: boolean;
   /** Handles error actions other than retry/dismiss (e.g. open Settings). */
   onErrorAction?: (id: ErrorActionId, task: UiTask) => void;
   className?: string;
 }
 
 /** Progress of one task: %, current step, time left and Cancel; or the paper animation. */
-export function TaskProgress({ task, compact, onErrorAction, className }: TaskProgressProps) {
+export function TaskProgress({
+  task,
+  compact,
+  canCancel = true,
+  onErrorAction,
+  className,
+}: TaskProgressProps) {
   const { t, i18n } = useTranslation();
   const manager = useTaskManager();
   const label = (ref: TextRef | null) => (ref ? translate(t, ref.key, ref.values) : '');
@@ -94,14 +101,16 @@ export function TaskProgress({ task, compact, onErrorAction, className }: TaskPr
             <span className="vm-task__eta" data-testid="task-eta">
               {percent === null ? t('tasks.working') : eta}
             </span>
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={() => manager.cancel(task.id)}
-              data-testid="task-cancel"
-            >
-              {t('tasks.cancel')}
-            </Button>
+            {canCancel && (
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => manager.cancel(task.id)}
+                data-testid="task-cancel"
+              >
+                {t('tasks.cancel')}
+              </Button>
+            )}
           </div>
         </>
       ) : (

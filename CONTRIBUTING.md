@@ -48,3 +48,9 @@ npm run e2e      # kiểm thử đầu-cuối (build trước)
 use design tokens; never commit secrets or personal data; only permissively licensed dependencies
 (no GPL/AGPL); dev-only code lives in `dev/` folders behind `import.meta.env.DEV`; never weaken
 tests; run `npm run check` and `npm run e2e` before opening a pull request.
+
+## Kiểm tra trước khi phát hành
+
+Cài Gitleaks và chạy `python3 scripts/audit-public.py` để quét toàn bộ refs Git cùng các tệp chưa commit dự kiến công khai. Biến môi trường tùy chọn `VOXMOTION_PRIVATE_NAMES` nhận các tên cần giữ riêng, mỗi dòng một tên. Công cụ đối chiếu chúng với lịch sử và nội dung hiện tại. Các chuỗi giả trong kiểm thử được kiểm tra theo hash. Kiểm tra tên tác giả, email, số điện thoại và đường dẫn máy trong lịch sử, ảnh và bộ cài. Dùng runner đúng kiến trúc cho từng bộ cài vì Chrome và FFmpeg là binary riêng của nền tảng. Chỉ phát hành sau khi thử bản cài sạch, cập nhật giữ dữ liệu và xác nhận quyền phân phối các binary.
+
+Mỗi kiến trúc macOS tạo một `latest-mac.yml`. Trước khi phát hành chung, chạy `node scripts/merge-mac-updates.mjs <manifest-arm> <manifest-intel> <manifest-chung>` với các DMG/ZIP nằm cạnh manifest tương ứng. Lệnh kiểm tra version, ghi chú, dung lượng và SHA-512. GitHub Release dùng manifest chung cho Mac, `latest.yml` cho Windows và giữ đúng tên của từng file được tham chiếu.

@@ -11,6 +11,9 @@ export function fakeApi(bootstrap: BootstrapInfo, events: LogEvent[] = []): Fake
   const api = {
     onVoiceProgress: vi.fn(() => () => {}),
     pronunciationExport: vi.fn(async () => ({ ok: true as const, data: false })),
+    exportQueue: vi.fn(async () => ({ ok: true as const, data: { rows: [], concurrency: 1 } })),
+    projectAction: vi.fn(async () => ({ ok: true as const, data: null })),
+    batch: vi.fn(async () => ({ ok: true, data: { kind: 'state', batch: null } }) as const),
     scriptProjects: vi.fn(async () => ({ ok: true as const, data: [] })),
     scriptEdit: vi.fn(async () => ({ ok: false, error: 'invalid' }) as const),
     artwork: vi.fn(async () => ({ ok: true as const, data: { usd: 0, versions: [] } })),
@@ -92,6 +95,7 @@ export function fakeApi(bootstrap: BootstrapInfo, events: LogEvent[] = []): Fake
     typographyFont: vi.fn(async () => ''),
     typographySave: vi.fn(async (id, style) => ({ id: id ?? 'custom', style })),
     pickFlowImages: vi.fn<VoxMotionApi['pickFlowImages']>(),
+    projectQa: vi.fn<VoxMotionApi['projectQa']>(async () => ({ ok: true, value: [] })),
     renderScript: vi.fn<VoxMotionApi['renderScript']>(),
     renderDemo: vi.fn(async () => ({
       ok: true as const,

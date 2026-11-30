@@ -1,3 +1,4 @@
+import foldedMark from '../../../docs/branding/01-nep-gap.svg';
 import { useTranslation } from 'react-i18next';
 import { SUPPORTED_LANGUAGES, THEME_PREFERENCES, type ThemePreference } from '@core/index';
 import { cx } from '../components/cx';
@@ -23,16 +24,7 @@ const THEME_ICONS: Record<ThemePreference, IconName> = {
 const THEME_ORDER: readonly ThemePreference[] = ['light', 'dark', 'system'];
 
 export function LogoMark({ size = 30 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true" focusable="false">
-      <rect x="4" y="5" width="26" height="25" rx="8" fill="#000" opacity="0.35" />
-      <rect x="1.5" y="2" width="26" height="25" rx="8" fill="#F5C518" />
-      <path
-        d="M11.5 9.2v11.6c0 .8.9 1.3 1.6.9l9.2-5.8c.6-.4.6-1.3 0-1.7l-9.2-5.8c-.7-.5-1.6 0-1.6.8z"
-        fill="#111111"
-      />
-    </svg>
-  );
+  return <img width={size} height={size} src={foldedMark} alt="" />;
 }
 
 function NavLink({

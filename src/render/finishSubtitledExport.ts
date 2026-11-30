@@ -1,21 +1,37 @@
-import { existsSync, lstatSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  lstatSync,
+  mkdtempSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { Project } from '@core/project/schema';
 import { serializeSubtitles } from '@core/project/subtitles';
 
-export function finishSubtitledExport(partial: string, output: string, project: Project) {
+export function finishSubtitledExport(
+  partial: string,
+  output: string,
+  project: Project,
+  extras: { source: string; target: string }[] = [],
+) {
   const srt = serializeSubtitles(project, 'srt');
   const parent = dirname(output);
   const stem = basename(output, '.mp4');
-  const sidecars = (['srt', 'vtt'] as const).map((format) => ({
+  const sidecars: { output: string; content?: string; source?: string }[] = (
+    ['srt', 'vtt'] as const
+  ).map((format) => ({
     output: join(parent, `${stem}.${format}`),
     content: format === 'srt' ? srt : serializeSubtitles(project, format),
   }));
-  if (!srt && sidecars.every((entry) => !existsSync(entry.output))) {
+  if (!extras.length && !srt && sidecars.every((entry) => !existsSync(entry.output))) {
     renameSync(partial, output);
     return;
   }
 
+  sidecars.push(...extras.map((file) => ({ output: file.target, source: file.source })));
   const stage = mkdtempSync(join(parent, '.vox-subtitles-'));
   const files = sidecars.map((file, i) => ({
     ...file,
@@ -25,14 +41,17 @@ export function finishSubtitledExport(partial: string, output: string, project: 
   }));
   let safeToDelete = true;
   try {
-    for (const file of files) if (srt) writeFileSync(file.staged, file.content);
+    for (const file of files) {
+      if (file.source) copyFileSync(file.source, file.staged);
+      else if (srt && file.content !== undefined) writeFileSync(file.staged, file.content);
+    }
     for (const file of files) {
       const current = lstatSync(file.output, { throwIfNoEntry: false });
       if (current) {
         if (!current.isFile()) throw new Error('Subtitle export destination is not a file');
         renameSync(file.output, file.previous);
       }
-      if (srt) {
+      if (srt || file.source) {
         renameSync(file.staged, file.output);
         file.replaced = true;
       }

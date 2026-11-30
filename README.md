@@ -7,21 +7,24 @@ VoxMotion là ứng dụng desktop mã nguồn mở cho Windows và macOS. Bạn
 và hình ảnh; AI giúp viết kịch bản; bạn sửa và duyệt; ứng dụng gắn hình, tạo giọng đọc, tự dựng bản
 đầu để bạn chỉnh trên timeline rồi xuất video. Không cần biết lập trình.
 
-> **Trạng thái:** đang phát triển (phiên bản 0.1). Đã có: khung ứng dụng, thông báo và hệ thống chờ,
-> nhật ký, thư mục dữ liệu, và bộ dựng video (Cài đặt → "Dựng thử video mẫu" xuất MP4 10 giây ở 4 khổ,
-> chạy hoàn toàn trên máy, không cần mạng). Luồng làm video từ ý tưởng sẽ có trong các bản tiếp theo.
+![Kho tài nguyên trong giao diện tối](tests/e2e/library.spec.ts-snapshots/library-dark.png)
 
-## Tính năng dự kiến
+## Làm video với VoxMotion
 
-- Viết kịch bản theo cảnh bằng AI, bạn sửa và duyệt trước khi tạo giọng.
-- Kho tài nguyên (hình, nhạc, hiệu ứng âm thanh, kiểu chữ) với tìm kiếm nhanh.
-- Chất giấy, chuyển động và chữ nghệ thuật kiểu giấy cắt.
-- Dùng được nhiều nhà cung cấp AI (Claude, OpenAI, Gemini, máy chủ chạy trên máy…); bạn tự nhập khóa.
-- Giao diện tiếng Việt và tiếng Anh, chế độ sáng/tối.
+Nhập dữ kiện và nguồn, duyệt kịch bản theo cảnh, chọn tài nguyên, tạo giọng, chỉnh timeline rồi chạy kiểm lỗi trước khi xuất. Kho có tìm kiếm, sóng âm và duyệt gói nhập. Mỗi dự án có thể xuất nhiều khổ qua hàng đợi.
 
-## Cài đặt (người dùng)
+| Tác vụ                       | Nhà cung cấp                                        |
+| ---------------------------- | --------------------------------------------------- |
+| Viết kịch bản và tác vụ hình | Claude, OpenAI, Gemini, endpoint tương thích OpenAI |
+| Giọng nói                    | ElevenLabs, OpenAI, Google Cloud, máy chủ TTS local |
 
-Bản cài đặt sẽ được đăng ở mục **Releases** của kho này khi có phiên bản đầu tiên.
+Khả năng đọc hình, trả mốc thời gian và giá phụ thuộc model đã chọn. Dựng video với tài nguyên đã có chạy trên máy. Các nhà cung cấp đám mây cần mạng.
+
+## Cài đặt
+
+Tải bộ cài phù hợp với chip và hệ điều hành từ mục Releases khi có bản phát hành. Xem [hướng dẫn mở lần đầu](docs/install/README.md). Kho mới bắt đầu trống. Trình thiết lập cho phép chọn ngôn ngữ, nhập khóa sau, nhập gói tài nguyên và mở dự án đầu tiên.
+
+Mã VoxMotion dùng MIT. Bộ dựng dùng [giấy phép riêng của Remotion](https://www.remotion.dev/license). Xem [điều khoản thành phần đóng gói](LICENSES.md) trước khi phân phối.
 
 ### Căn giọng cục bộ
 
@@ -98,7 +101,6 @@ VoxMotion is an open-source desktop app (Windows + macOS) for making paper cut-o
 on any topic. AI helps with the script; you review and approve it; the app attaches assets, creates
 the voice-over, builds a first cut and lets you refine it on a timeline before exporting.
 
-**Status:** early development (0.1) — currently the app shell, Vietnamese/English and light/dark
-modes. Run from source with Node.js 22+: `npm install && npm run dev`. See the table above for
-scripts. Code is MIT licensed; Remotion (used later for rendering) has its own license — see
-[LICENSES.md](LICENSES.md).
+Version 0.1 includes the asset library, scene editor, voice generation, timeline, pre-export checks and export queue. A fresh installation starts with an empty library. The first-launch guide lets you postpone adding provider keys. Run from source with Node.js 22 or later using `npm install` and `npm run dev`.
+
+Unsigned installers are being tested. See the [illustrated installation guide](docs/install/README.md) and [release progress](PROGRESS.md). VoxMotion code uses MIT. Remotion and the media binaries have their own [license terms](LICENSES.md).

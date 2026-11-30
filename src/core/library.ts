@@ -106,6 +106,7 @@ export const categoryEdit = z.object({
 export type LibraryAsset = z.output<typeof assetInput> & {
   id: number;
   thumbnail: string | null;
+  visited?: number;
   uses: number;
 };
 export type LibraryQuery = z.input<typeof libraryQuery>;

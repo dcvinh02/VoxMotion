@@ -24,18 +24,31 @@ extraResources:
     to: licenses
   - from: LICENSES.md
     to: licenses/THIRD-PARTY-LICENSES.md
-  # Chrome Headless Shell, prepared by scripts/prepare-render-runtime.mjs. Rendering needs no network.
-  - from: build/render-runtime/${platform}-${arch}
-    to: render-runtime
+publish:
+  provider: github
+  owner: dcvinh02
+  repo: VoxMotion
 mac:
+  extraResources:
+    - from: build/render-runtime/darwin-${arch}
+      to: render-runtime
+  icon: build/icon.icns
   category: public.app-category.video
   target:
     - dmg
     - zip
 win:
+  extraResources:
+    - from: build/render-runtime/win32-${arch}
+      to: render-runtime
+  icon: build/icon.ico
   target:
     - nsis
 nsis:
+  artifactName: VoxMotion-Setup-${version}.${ext}
+  deleteAppDataOnUninstall: false
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
+releaseInfo:
+  releaseNotesFile: docs/release-notes.md

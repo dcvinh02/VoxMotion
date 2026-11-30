@@ -160,3 +160,98 @@ it('copies an attached image into the chosen format and rejects missing attachme
   expect(project.script.brief.auto).toBe(true);
   expect(readFileSync(join(saved.folder, project.assets[0].file))).toEqual(png);
 });
+
+it('writes a target longer than ten minutes as bounded sections', async () => {
+  const generateFor = vi.fn(async (_job, request) => {
+    const { brief: input } = JSON.parse(
+      request.prompt.split('SCRIPT_BRIEF_JSON\n')[1].split('\n')[0],
+    );
+    const count = Math.ceil(input.seconds / 6);
+    const seconds = Math.floor(input.seconds / count);
+    return response({
+      title: 'Long project',
+      scenes: Array.from({ length: count }, (_, index) => ({
+        ...scene,
+        claims: [],
+        onScreen: 'Tree shade',
+        seconds: seconds + Number(index < input.seconds % count),
+        template: index === 0 ? 'hook' : index === count - 1 ? 'closing' : 'list',
+      })),
+    });
+  });
+  const result = await generateScript({ ...brief, seconds: 660 }, store, { generateFor });
+  expect(generateFor).toHaveBeenCalledTimes(6);
+  expect(result.scenes.reduce((sum, item) => sum + item.seconds, 0)).toBe(660);
+  expect(result.scenes.length).toBeGreaterThan(40);
+  expect(saveScriptDraft(dir, store, result, true).folder).toBeTruthy();
+});
+
+it('snapshots the requested brand and skips the app default on explicit opt-out', async () => {
+  const first = {
+    id: '11111111-1111-4111-8111-111111111111',
+    name: 'Fixture Default',
+    contacts: [],
+    callToAction: '',
+    color: '#667c82',
+    font: 'sans-serif' as const,
+    watermark: { position: 'top-right' as const, opacity: 0.4 },
+    opening: '',
+    closing: 'Closing A',
+  };
+  const selected = { ...first, id: '22222222-2222-4222-8222-222222222222', closing: 'Closing B' };
+  const brands = { profiles: [first, selected], defaultId: first.id };
+  const generateFor = vi.fn().mockResolvedValue(response(good));
+  for (const [choice, expected] of [
+    [undefined, first],
+    [selected.id, selected],
+    ['none', undefined],
+  ] as const) {
+    const result = await generateScript({ ...brief, brandId: choice }, store, { generateFor });
+    const saved = saveScriptDraft(dir, store, result, true, brands);
+    expect(JSON.parse(readFileSync(saved.projectFile, 'utf8')).settings.brand).toEqual(expected);
+  }
+});
+
+it('omits post instructions and schema entirely when the feature is off', async () => {
+  const { DEFAULT_SOCIAL } = await import('@core/project/social');
+  const generateFor = vi.fn().mockResolvedValue(response(good));
+  await generateScript(
+    brief,
+    store,
+    { generateFor },
+    { ...DEFAULT_SOCIAL, enabled: false, fixedHashtags: ['privacy-marker'] },
+  );
+  expect(generateFor).toHaveBeenCalledTimes(1);
+  const request = generateFor.mock.calls[0]![1];
+  expect(JSON.stringify(request)).not.toMatch(/privacy-marker|Write one post|"posts"/);
+});
+
+it('adds posts in the same script call, enforces platform limits and flags unsupported numbers', async () => {
+  const { DEFAULT_SOCIAL, socialText, SOCIAL_PLATFORMS } = await import('@core/project/social');
+  const raw = {
+    platform: 'Instagram',
+    title: 'Unsupported growth 93%',
+    body: 'test '.repeat(400),
+    hashtags: ['#green', '#GREEN', '#city'],
+    claims: [],
+  };
+  const generateFor = vi.fn().mockResolvedValue(response({ ...good, posts: [raw] }));
+  const result = await generateScript(
+    brief,
+    store,
+    { generateFor },
+    {
+      ...DEFAULT_SOCIAL,
+      enabled: true,
+      platforms: ['Instagram'],
+      length: 'long',
+      fixedHashtags: ['#required'],
+    },
+  );
+  expect(generateFor).toHaveBeenCalledTimes(1);
+  expect(JSON.stringify(generateFor.mock.calls[0]![1])).toContain('"posts"');
+  const post = result.posts![0]!;
+  expect(post.issues).toContain('93%');
+  expect(post.hashtags.map((tag) => tag.toLowerCase())).toEqual(['#required', '#green', '#city']);
+  expect([...socialText(post)].length).toBeLessThanOrEqual(SOCIAL_PLATFORMS.Instagram.caption);
+});

@@ -1,5 +1,168 @@
 # VoxMotion – Tiến độ
 
+## B6.1 – Bộ cài và chuẩn bị phát hành
+
+- Chọn logo 01 Nếp gấp cho ứng dụng, icon Windows và macOS. Đã tạo NSIS x64, DMG Apple Silicon và DMG Intel. Mỗi gói mang Chromium Headless Shell và compositor đúng nền tảng. Đã kiểm tra SHA-512 với metadata cập nhật.
+- Thiết lập lần đầu có 4 bước, cho phép cấu hình AI sau, nhập gói hoặc giữ kho trống. Khóa lưu qua màn hình nhà cung cấp hiện có. Các nút tác vụ dẫn về cấu hình khi cần khóa. Kiểm tra bản mới từ GitHub Releases, hiển thị ghi chú vi/en và kiểm tra lại hàng đợi ngay trước khi cài. Bản macOS chưa ký mở trang tải sau khi người dùng đồng ý.
+- Hồ sơ dữ liệu mới trên Apple Silicon, ứng dụng trích từ DMG: đạt 4 bài nghiệm thu gồm dựng 4 khổ, hủy dựng, kho trống và bỏ qua khóa, thay bản thử 0.0.99 bằng 0.1.0. Đã đối chiếu byte của dự án và tệp media cùng ngôn ngữ, trạng thái thiết lập sau thay bản.
+- Bản QA đóng gói riêng với app ID riêng và `VOXMOTION_MOCK=1` đã chạy qua luồng từ kịch bản tới MP4 khi hệ điều hành chặn mạng ngoài, cho phép loopback cho Electron và bộ dựng. Bản phát hành đã qua kiểm tra file trong ASAR và resources. Đã giải nén cả payload của bộ cài NSIS để kiểm tra.
+- Đã quét lịch sử 11 commit (532 blob) và tệp dự kiến đưa lên GitHub. Gitleaks đánh dấu 4 chuỗi kiểm thử đã kiểm tra nội dung. Các ngoại lệ gắn với hash từng dòng, tệp và quy tắc. Không tìm thấy bí mật khác trong phạm vi bộ quét. Lịch sử không chứa cây starter-library hoặc demo-projects. Bundle Remotion đã loại đường dẫn tuyệt đối của máy build.
+- Bộ kiểm thử giao diện đạt 31 E2E. Có workflow Installer acceptance cho Windows x64, macOS ARM và Intel. Nghiệm thu VM sạch và cập nhật qua một GitHub Release thực tế còn chờ. Quyền phân phối tổ hợp FFmpeg GPL và FDK AAC cần được xác nhận trước khi công khai binary, xem LICENSES.md.
+
+## B5.5 – Kiểm lỗi trước khi xuất
+
+- Bước Xuất tự quét dự án đã lưu, gom kết quả thành Chặn xuất, Nên sửa và Gợi ý. Cả xuất nhanh và thêm vào hàng đợi đều kiểm tra mục chặn ở tiến trình chính. Đi tới mở timeline tại khung hình tương ứng. Sửa tự động đi qua lịch sử chỉnh sửa và có thể hoàn tác trước khi lưu.
+- Quét bố cục chữ mẫu cảnh bằng bộ xếp chữ, kiểm vùng an toàn và phần che nhau theo hình chữ nhật tại khung mốc/keyframe. Kiểm tra ảnh, tài nguyên, ký tự tiếng Việt của font tùy chỉnh, nguồn số liệu, giấy phép và một tập từ hay viết sai tiếng Việt/Anh.
+- Quét âm thanh từ bản trộn PCM trước chuẩn hóa, dùng FFmpeg đọc LUFS/đỉnh và dò im lặng kéo dài. Kiểm tra điểm kết thúc nhạc và các cảnh dưới 2 giây hoặc trên 10 giây. Các sửa tự động gồm đưa chữ về giữa, dùng font hỗ trợ tiếng Việt, thêm fade cho nhạc và sửa lỗi chính tả nhận diện được trên lớp chữ.
+- Kiểm thử có dự án cố tình mắc từng loại lỗi, 20 dự án sạch qua các khổ hình và E2E với ảnh SVG hỏng, font thiếu ký tự, âm thanh thử, chặn hai đường xuất, nhảy đúng khung hình và lưu sửa tự động.
+
+## B5.4 – Tạo hàng loạt
+
+- Tab Tạo hàng loạt nhận danh sách nhập tay, CSV hoặc Excel .xlsx. Dùng cột Chủ đề/Topic khi có tiêu đề, nếu không dùng cột đầu. Cài đặt chung gồm mục đích, đối tượng, giọng văn, thời lượng, khổ và ngôn ngữ.
+- Báo giá tổng và kiểm tra hạn mức trước xác nhận. Mặc định mỗi dự án dừng ở Duyệt kịch bản. Tự duyệt và tạo giọng cần bật rõ, chọn giọng và đặt trần phí từng video. Kịch bản có số liệu chưa xác minh vẫn dừng để duyệt.
+- Hàng đợi lưu từng mục và các phản hồi kịch bản đã ghi nhận. Mở lại app tiếp tục mục đang xử lý. Chạm hạn mức thì tạm dừng và giữ dự án, giọng đã có, chi phí đã ghi. Lỗi từng mục không chặn các chủ đề sau. Báo cáo có kết quả, lỗi, chi phí thực tế và lối mở từng dự án.
+- Đã kiểm tra CSV/XLSX, hàng 10 mục với lỗi ở mục 3 và 7, hạ hạn mức giữa chừng, buộc tắt Electron rồi mở lại và tự duyệt với dữ liệu giọng thử. Yêu cầu đang gửi mà app bị dừng trước khi lưu phản hồi có thể cần gọi lại.
+
+## B5.2 – Tab Bài đăng
+
+- Bài đăng mặc định tắt. Khi bật, kịch bản và bài đăng được yêu cầu trong cùng payload. Tạo lại riêng cần xác nhận báo giá. Thiết lập nền tảng, ngôn ngữ, giọng, độ dài, hashtag, emoji và bìa lưu ở cài đặt ứng dụng.
+- Bài đăng lưu trong dự án. Chặn sao chép và bỏ qua khi xuất nếu bộ kiểm tra phát hiện số liệu chưa được xác minh. Tệp TXT và PNG xuất theo tên nền tảng. Bìa lấy khung từ cảnh có tài nguyên hoặc cảnh đầu, thêm tiêu đề bằng bộ vẽ text style và render cục bộ.
+- Kiểm thử bắt prompt và schema ở chế độ tắt, một lượt gọi khi bật, giới hạn chữ, kích thước bìa năm nền tảng, xuất cùng MP4 và preset. Tệp tách khỏi quá trình đăng lên dịch vụ.
+
+## B5.1 – Hàng đợi xuất
+
+- Bước Xuất có hàng đợi chung cho nhiều dự án và preset, giữ bản chụp dự án lúc xếp hàng. Mỗi tác vụ chạy trong worker riêng, có ưu tiên, tạm dừng, hủy và thử lại. Tiếp tục tác vụ tạm dừng chạy lại từ đầu.
+- Preset TikTok, Reels, Shorts, YouTube và Facebook có thể làm mẫu cho preset riêng. Chọn khổ, kích thước, FPS, codec, chất lượng, âm thanh và phụ đề. WebM dùng Opus, MP4/MOV và audio-only dùng AAC.
+- Mẫu tên thay các biến dự án, preset, khổ, kích thước, ngày, giờ và thứ tự xuất. Kiểm tra trùng cả tệp phụ đề trước khi xác nhận ghi đè hoặc đánh số. Thư mục chọn cho lần xuất, theo preset hoặc lưu mặc định.
+- Đầu ra được kiểm tra bằng FFprobe trước khi đưa ra vị trí cuối, với thư mục staging riêng cho từng tác vụ. Hàng đợi giữ trong phiên ứng dụng. Preset riêng và thư mục mặc định được lưu cục bộ.
+
+## B4.6 – Quản lý dự án
+
+- Lưới dự án có tìm kiếm, ngày, trạng thái, chi phí đã ghi nhận và ảnh bìa ảnh raster nhỏ khi có. Dự án demo và thùng rác có mục riêng. Hỗ trợ nhân bản, khôi phục và đóng gói thư mục để mở lại ở máy khác.
+- Lưu nháp timeline và kịch bản xuống đĩa theo thay đổi hợp lệ. Ghi project.json và bản sao bằng đổi tên nguyên tử. Schema 6 đọc được dự án phiên bản cũ; nếu tệp chính hỏng, ứng dụng đọc bản sao hợp lệ gần nhất.
+- Dọn thùng rác theo mốc 30 ngày, giữ dự án có âm thanh. Gói dự án gom asset tương đối, giọng đã có và tệp xuất hiện diện khi đóng gói. Bản nhân bản dùng ID mới.
+- Kiểm thử gồm dừng cưỡng bức Electron sau khi có checkpoint, mở lại dự án, chuyển gói sang thư mục dữ liệu khác, migration và khôi phục từ thùng rác.
+
+## B4.5 – Tab Thương hiệu
+
+- Tab riêng lưu nhiều hồ sơ cục bộ, khởi đầu trống. Hồ sơ có tên, logo, ảnh đại diện, liên hệ tự do, CTA, màu, font, watermark và nội dung cảnh mở/kết. Xem trước cảnh kết và watermark trong tab.
+- Dự án lưu bản chụp bộ đã chọn, dùng mặc định khi tạo mới hoặc chọn Không dùng thương hiệu. Khi xuất, mỗi thẻ mở/kết được thêm 3 giây riêng; nội dung, âm thanh và phụ đề cùng dịch theo độ dài thẻ mở.
+- Kiểm thử xác nhận hồ sơ mặc định, hồ sơ chỉ định, không dùng thương hiệu, nội dung và vị trí watermark, thời lượng thẻ và quét chuỗi liên hệ trong mã tab.
+
+## B4.4 – Bảng Thuộc tính và thời lượng dài
+
+- Thời lượng nhập bằng giây, từ 6 đến 7.200. Kịch bản trên 120 giây chia thành các phần, tính tổng chi phí trước khi gửi và nối các cảnh vào một dự án.
+- Timeline có Bảng Thuộc tính với chất liệu và cường độ giấy, hiệu ứng, text style, font tích hợp, kiểu phụ đề, âm lượng track và ducking. Chỉnh sửa đi qua lịch sử hoàn tác. Preset lưu màu nhấn, chất liệu giấy, cường độ, mép cắt, bóng, rung và ducking.
+- Màu nhấn tác động đến các mẫu cảnh có dùng màu từ bảng màu. Ba nút điều khiển mép cắt, bóng và rung áp dụng cho lớp hình. B4.4 còn thiếu ảnh xem trước cho mọi lựa chọn và visual regression theo từng thuộc tính.
+
+## B4.3 – Bộ chọn tài nguyên theo cảnh
+
+- Các ô tài nguyên hiển thị thumbnail hoặc sóng âm, cho phép nghe thử và gắn tài nguyên đã duyệt. Bộ chọn dùng tìm kiếm Kho, có danh mục, lọc ảnh tách nền và trang kết quả.
+- Luồng nhập và tạo SVG bằng AI dùng hàng chờ duyệt hiện có. Duyệt một tài nguyên tương thích từ bộ chọn sẽ gắn vào ô đang mở. Có báo giá tổng trước khi tạo hình cho các ô hình còn thiếu.
+- Phép thử Kho 50.000 tài nguyên kiểm tra 12 đề xuất đúng danh mục trong ngưỡng 300 ms. AI tạo dùng pipeline SVG B3.6, áp dụng cho ô hình.
+
+## Kho – Rà soát và làm lại hiệu ứng âm thanh (SFX v10) (2026-11-28)
+
+- **Rà soát:** đo khách quan toàn bộ SFX/âm môi trường (`starter-library/sfx-v10/analyze.py`: độ lớn, trọng tâm phổ, độ "ồn", tông nổi, mật độ tiếng lách tách). Âm giấy B2.5 không có tiếng lách tách (chỉ tiếng xì), "gấp giấy" có nốt trầm, whoosh/slide có tông ù 150–280 Hz, Crowd là sóng sin, Office/Street ù 65 Hz, Rain/Stream xì trắng → **32 âm lỗi chuyển vào thùng rác** (khôi phục được); các âm còn lại đo khớp tên nên giữ.
+- **67 âm mới tổng hợp vật lý** (batch `voxmotion-sfx-v10`, CC0): 27 giấy (vo, sột soạt, xé, lật trang, trượt, gấp, bìa cứng, kéo, băng keo, đóng dấu, bút chì, dập ghim, ghim bấm, giấy bật vào), 5 chuyển cảnh, 6 thiên nhiên (sét gần, sấm xa, sóng vỗ, gió giật, chim hót, nước bắn), 16 cơ khí/đồ vật (đồng hồ tích tắc, bấm giờ, báo thức, điện thoại cổ, máy chữ, màn trập, máy tính tiền, đồng xu, chìa khóa, gõ cửa, cửa kẽo kẹt, bút bi, công tắc, chuông tay, lên dây cót), 3 con người (bước chân, nhịp tim, vỗ tay) và 10 vòng lặp môi trường stereo (mưa nhẹ, mưa giông, gió — danh mục mới _Thời tiết_; suối, rừng có chim, dế đêm, lửa trại, phố xe cộ, đám đông rì rầm, văn phòng).
+- Kiểm tra trong app: 67/67 phát thử (preview) được, thumbnail sóng âm hiển thị. Thumbnail: cơ chế chụp lại khi chỉ có nền nay áp dụng cho mọi loại (đã tạo lại 2 thumbnail âm thanh cũ bị trống).
+
+## Kho – Ảnh thật cắt kiểu giấy báo (Photos v8) (2026-11-28)
+
+- **37 ảnh chụp hiện vật thật** (không phải vector) từ The Met Open Access (CC0), tách nền bằng u2netp (cùng mô hình app dùng, đã đối chiếu SHA-256), chỉnh tông xám ấm kiểu ảnh in báo, hạt giấy, bóng đổ mềm — theo đúng phong cách các hình Editorial v1 (xe đạp cổ, mạch radio…). Batch `voxmotion-photos-v8`: 34 Đồ vật (nhạc cụ, đồ cổ, đồng hồ, ghế, mặt nạ, máy ảnh cổ…), 2 Khoa học (thiên bàn, quả cầu thiên văn), 1 Con người (tượng bán thân). Mỗi ảnh ghi nguồn: tên hiện vật, niên đại, Object ID, đường dẫn The Met.
+- Đã duyệt từng ảnh gốc và từng ảnh cắt; loại 8 ảnh (khó nhận ra, tách nền lỗi hoặc trùng chủ đề). Kho đang dùng: 512 → 549.
+- **Thumbnail:** thêm kiểm tra ảnh chụp chỉ có nền (`src/library/thumbnailCheck.ts`, có test) — app tự chụp lại tối đa 3 lần; quét toàn Kho 471/471 thumbnail hình ảnh hiển thị đúng. `npm run check`: 1.061 test đạt.
+
+## Kho – 20 ảnh nền phong cảnh (Editorial v9) (2026-11-28)
+
+- **20 PNG 1920×1080** trong _Nền và khung cảnh_, batch `voxmotion-editorial-v9-scenery`: biển (nắng, hoàng hôn, đêm trăng, bãi cát, vịnh núi đá vôi), núi (tuyết, nhiều lớp lúc bình minh, sương mù, hồ phản chiếu, thung lũng sông), trời (xanh mây trắng, bình minh, giông sét, trăng tròn), trời đêm (mưa sao băng, ngân hà, cực quang, thành phố về đêm), đồng quê (đồi cỏ, lúa chín). Nhập sau bản sửa thumbnail: 20/20 thumbnail hiển thị đúng. Kho đang dùng: 492 → 512.
+
+## Sửa lỗi – Thumbnail trống trong Kho (2026-11-28)
+
+- **Triệu chứng:** nhiều ô trong Kho chỉ hiện nền kem trống (104/414 hình, phần lớn là bản đồ và ảnh nền lớn).
+- **Nguyên nhân:** `captureThumbnail` chèn nguyên ảnh gốc (3–5 MB, base64) vào cửa sổ ẩn rồi chụp sau một khung hình; với ảnh lớn, cửa sổ chụp trước khi ảnh được vẽ nên thumbnail chỉ còn nền.
+- **Sửa (`src/library/thumbnails.ts`):** ảnh PNG/JPEG được thu nhỏ bằng `nativeImage` (cạnh dài 640 px) trước khi chèn, kích thước gốc vẫn truyền qua `data-width/height` nên phân tích ảnh không đổi; chờ hai khung hình trước khi chụp. Đã tạo lại 104/104 thumbnail hỏng (xóa tệp cache hỏng và gọi lại `libraryThumbnail` qua app) và kiểm tra trực quan tab Kho và Bản đồ.
+
+## Kho – Bản đồ thực tế (Maps v6) và 40 ảnh nền (Editorial v7) (2026-11-28)
+
+- **109 bản đồ PNG nền trong suốt** (loại `map`, batch `voxmotion-maps-v6`) với 5 danh mục con mới dưới _Bản đồ_: Thế giới và khu vực (3), Quốc gia (36), Việt Nam (2), Tỉnh thành Việt Nam (34, hình dạng thật), Vị trí tỉnh thành (34). Mọi bản đồ Việt Nam có **QĐ. Hoàng Sa (Đà Nẵng) và QĐ. Trường Sa (Khánh Hòa)**; tỉnh thành theo **34 đơn vị sau sáp nhập 2025**.
+- Nguồn: Natural Earth 1:10m qua `world-atlas@2.0.1` (phạm vi công cộng) cho thế giới/quốc gia — đã bỏ phần Hoàng Sa khỏi Trung Quốc và đối tượng "Spratly Is."; Free-GIS-Data cho Việt Nam — **kho không ghi giấy phép**, Kho ghi "Chưa xác định", cần xác minh trước khi phát hành công khai. Sửa lỗi nguồn: đối tượng mang nhầm tên "Lạng Sơn" ở miền Tây được đổi thành Đồng Tháp.
+- **40 ảnh nền PNG 1920×1080** (batch `voxmotion-editorial-v7-backgrounds`) trong _Nền và khung cảnh_: giấy màu, lưới, bố cục chừa chỗ chữ, không khí (bản đồ mờ, mưa, bokeh, bảng phấn…).
+- Các batch trước không đổi (đối chiếu trước/sau mỗi lần nhập). Kho đang dùng: 343 → 492 tài nguyên. Nguồn: `starter-library/maps-v6/`, `starter-library/editorial-v7/` (ngoài git).
+
+## Kho – Editorial v5: động vật tách nền (2026-11-28)
+
+- **Thêm mới 24 PNG nền trong suốt** trong danh mục _Động vật_: 5 loài khủng long (bạo chúa, cổ dài, ba sừng, phiến sừng, thằn lằn bay), chó, mèo và 17 con khác (voi, ngựa, thỏ, khỉ, gấu, sư tử, hươu cao cổ, hươu, lạc đà, lợn, cừu, chuột túi, gấu trúc, chim cánh cụt, cá sấu, ếch, vịt). Không trùng các con đã có.
+- Batch riêng `voxmotion-editorial-v5-cutout`, nhập qua _Nhập gói VoxMotion_, đã duyệt, nhãn _Tách nền_. Đã kiểm tra cả 24 tệp còn kênh trong suốt; các batch trước không đổi. Kho đang dùng: 319 → 343 tài nguyên.
+- Nguồn: `starter-library/editorial-v5/` (ngoài git, không đóng gói vào bản phát hành).
+
+## Kho – Editorial v4: explainer tách nền và nhân vật ngành nghề (2026-11-28)
+
+- **Thêm mới 62 PNG nền trong suốt**: 8 yếu tố chú thích (dấu tích, ngoặc kép, số thứ tự, khung nổ tiêu đề, ngoặc nhọn, gạch chân lượn sóng, mũi tên vòng lặp, nút kết nối), 4 sơ đồ (Venn, dòng thời gian, quy trình, tròn tách miếng), **16 nhân vật** trong đó 12 nhân vật ngành nghề (nông dân, gánh hàng rong, ngư dân, y tá, giáo viên, lính cứu hỏa, cảnh sát, nhà khoa học, lập trình viên, thợ máy, shipper, phi công) và các biểu tượng chủ đề cho từng danh mục. Không trùng chủ đề với các bộ trước.
+- Batch riêng `voxmotion-editorial-v4-cutout`, nhập qua _Nhập gói VoxMotion_, đã duyệt, nhãn _Tách nền_, tên không kèm hậu tố. Đã kiểm tra cả 62 tệp còn kênh trong suốt; các batch trước không đổi. Kho đang dùng: 257 → 319 tài nguyên.
+- Nguồn: `starter-library/editorial-v4/` (dùng chung bộ vẽ v2, ngoài git, không đóng gói vào bản phát hành).
+
+## Kho – Bộ explainer tách nền Editorial v3 (2026-11-28)
+
+- **Thêm mới 50 PNG nền trong suốt** cho các thành phần video explainer hay dùng: 8 yếu tố chú thích (mũi tên vẽ tay, vòng khoanh, vệt dạ quang, gạch chéo, bóng thoại, băng dính, mẩu giấy xé, chevron), 6 đạo cụ (bóng đèn, búa tòa án, lịch bóc, loa, khung polaroid, mẩu báo) và 4 biểu tượng chủ đề cho mỗi danh mục còn lại. Không có hình nào trùng chủ đề với B2.5, Editorial v1 và v2.
+- Batch riêng `voxmotion-editorial-v3-cutout`, nhập qua _Nhập gói VoxMotion_, đã duyệt, có nhãn _Tách nền_ và nhãn chủ đề. Đã kiểm tra cả 50 tệp trong Kho còn kênh trong suốt; các batch trước không đổi. Kho đang dùng: 207 → 257 tài nguyên.
+- Nguồn: `starter-library/editorial-v3/` (dùng chung bộ vẽ của v2, ngoài git, không đóng gói vào bản phát hành).
+- Bỏ hậu tố _(tách nền)_ khỏi tên 94 hình tách nền (v2 + v3): tên giờ chỉ là chủ đề, việc phân biệt dựa vào nhãn _Tách nền_. App chưa có lệnh đổi tên tài nguyên nên dùng `rename-cutouts.mjs` (cập nhật tên, chỉ mục tìm kiếm và đặt lại embedding như LibraryStore).
+
+## Kho – Bộ hình Editorial v2 (2026-11-28)
+
+- **Thêm mới 48 hình PNG 1920×1080** vào Kho, 4 hình cho mỗi danh mục con của _Hình ảnh_ (Con người, Động vật, Thiên nhiên, Công trình, Phương tiện, Đồ vật, Công nghệ, Khoa học, Tiền và kinh doanh, Biểu tượng, Biểu đồ, Nền). Batch nhập riêng `voxmotion-editorial-v2`, nguồn _VoxMotion Editorial v2 · Minh họa vẽ bằng code_, giấy phép CC0-1.0, đã duyệt sẵn, có nhãn chủ đề tiếng Việt và mô tả để tìm kiếm.
+- **Art direction:** editorial/documentary, ẩn dụ thị giác, một màu nhấn mỗi hình trên nền giấy ngà – charcoal – slate – olive; halftone, giấy xé, nét khắc, chừa khoảng trống cho chữ. Chi tiết và tham chiếu: `starter-library/editorial-v2/SOURCES.md`.
+- **Không đụng dữ liệu cũ:** B2.5 và Editorial v1 giữ nguyên (đã đối chiếu số lượng theo batch, trạng thái và danh mục trước/sau khi nhập); chủ đề đã có ở bộ cũ không vẽ lại. Kho: 219 → 267 tài nguyên.
+- **Bản tách nền:** thêm 44 PNG nền trong suốt (mọi danh mục trừ _Nền_), cắt sát chủ thể, giữ bóng đổ mềm, để xếp lớp lên nền khác mà không che lớp phía sau. Batch riêng `voxmotion-editorial-v2-cutout`, nhãn _Tách nền_. Đã kiểm tra cả 44 tệp trong Kho còn kênh trong suốt; các batch trước không đổi. Kho: 267 → 311 tài nguyên. Sau đó 44 bản toàn khung (trừ 4 hình _Nền_) được chuyển vào thùng rác của Kho qua chính thao tác _Chuyển vào thùng rác_ của app (`trash-fullframe.mjs`), khôi phục được; trong Kho đang dùng: 4 nền toàn khung + 44 bản tách nền.
+- **Workflow:** bộ hình nằm ở `starter-library/editorial-v2/` (ngoài git, không đóng gói vào bản phát hành như các bộ starter trước). Vẽ lại: `node render.mjs [--cutout]` → `node package.mjs [--cutout]` → `import-local.mjs [--cutout]` dùng đúng luồng _Nhập gói VoxMotion_ của app.
+
+## B4.2b – Làm lại giao diện AI, Chi phí và Dự án (2026-11-28)
+
+**Thay đổi workflow (cần biết khi viết batch sau)**
+
+- **AI có tab riêng** trên thanh bên (`#/ai`, nhóm hệ thống, trước Chi phí). Cấu hình AI không còn nằm
+  cuối trang Cài đặt; nút **AI** ở đầu Cài đặt giờ mở tab này. Lỗi thiếu khóa ở Dự án dẫn về tab AI
+  (trước đây về Cài đặt). Thanh bên giờ có 8 mục.
+- **AI tác vụ / AI giọng nói** chuyển bằng nút chọn nhóm (radio) thay cho hai nút bấm. Chọn kết nối có
+  sẵn bằng danh sách thẻ bên trái thay cho ô chọn "Nhà cung cấp"; nút **Thêm nhà cung cấp** mở cấu hình
+  trống. Hành vi lưu, kiểm tra kết nối, danh mục model/giọng và phân công model theo công việc giữ nguyên.
+- **Dự án – bước Nhập**: khổ video chọn bằng thẻ hình (`flow-format-9x16`…), thời lượng bằng thanh trượt
+  6–120 giây, chế độ tự động bằng công tắc (`flow-auto`), ảnh trong kho chọn bằng nút bật/tắt thay cho
+  danh sách chọn nhiều, ngôn ngữ bằng nút chọn nhóm. Dữ liệu brief, các bước và điều kiện mở bước
+  không đổi.
+- **Chi phí**: cùng dữ liệu và quy tắc (cảnh báo 80%, chặn 100%). Hạn mức 0 giờ hiển thị rõ là
+  "Chưa đặt hạn mức: tác vụ tính phí bị chặn" thay cho "Đã chạm hạn mức". Thêm nút hạn mức gợi ý
+  5/10/20/50 USD.
+
+**Giao diện**
+
+- Tab AI: khung giới thiệu có số kết nối, số kết nối sẵn sàng, số việc đã gán; thẻ kết nối có huy hiệu
+  dịch vụ và trạng thái khóa; khung cấu hình dùng component chung, ô khóa có nút hiện/ẩn và link lấy
+  khóa; danh mục có tìm kiếm, lọc và nhãn khả năng; phân công model dạng lưới 6 thẻ công việc.
+- Tab Chi phí: tổng tháng (USD, VNĐ), thanh hạn mức có mốc 80% và trạng thái có biểu tượng, 4 chỉ số,
+  biểu đồ chi phí theo ngày (một chuỗi, cột bo 4 px, chú thích khi rê chuột hoặc dùng bàn phím),
+  phân bổ theo nhà cung cấp, bảng giá dạng thẻ hàng và lịch sử có huy hiệu dịch vụ.
+- Tab Dự án: thanh 6 bước có biểu tượng, trạng thái xong/đang làm/khóa; form hai cột Ý tưởng – Dữ kiện;
+  thanh tóm tắt dính đáy với nút Ước tính chi phí; hộp báo giá có số tiền lớn; bước Tài nguyên dạng thẻ
+  cảnh có nhãn tìm thấy/thiếu; bước Xuất có khung xem khổ video và đường dẫn file.
+- Component mới `Select` (select gốc của hệ điều hành, kiểu của app). Token màu `chartSeries`
+  (#94690A sáng, #B8890F tối) đã qua bộ kiểm màu biểu đồ và kiểm tương phản ≥ 3:1 trên mọi nền.
+- Dải "CHẾ ĐỘ GIẢ LẬP" chuyển kiểu sang App.css (trước nằm trong tệp CSS của AI cũ, đã xóa).
+
+**Bổ sung cùng ngày**
+
+- **Kho co giãn theo cửa sổ**: trang Kho dùng hết chiều rộng (bỏ giới hạn 1.240 px của trang văn bản);
+  ba khung Danh mục – Tài nguyên – Chi tiết kéo dài tới đáy cửa sổ, mỗi khung cuộn riêng. Cột danh
+  mục 190–300 px, cột chi tiết 260–440 px theo bề rộng cửa sổ, lưới tài nguyên lấy phần còn lại. Dưới
+  960 px khung chi tiết xuống dưới lưới; dưới 730 px các khung xếp dọc. Ảnh chuẩn của bài 50.000 tài
+  nguyên được chụp lại theo bố cục mới.
+- **Tab AI**: dòng mô tả dưới tiêu đề chia dòng cân đối, không còn một chữ rớt xuống dòng riêng.
+
+**Kiểm thử** – `npm run check` 1.058 ca đạt (thêm test thống kê chi phí và token màu); E2E Electron
+25/25 đạt sau khi cập nhật bộ chọn theo giao diện mới; `npm run test:flow` đạt, khung 15 lệch
+6,72/255, 300 clip nhảy khung chậm nhất 72,8 ms. Đã xem ảnh chụp cả chế độ sáng và tối.
+
 ## B4.2 – Biên tập trên timeline
 
 - Bước 5 mở tám loại track. Có thể kéo clip, cắt hai mép, tách, nhân bản, khóa, ẩn, tắt tiếng,

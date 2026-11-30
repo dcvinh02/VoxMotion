@@ -401,6 +401,7 @@ function availablePath(store: LibraryStore, path: string, reserved: Set<string>)
 function saveAssets(
   store: LibraryStore,
   files: { file: string; asset: z.output<typeof assetInput>; thumb: string; uses?: number }[],
+  onSaved?: (ids: readonly number[]) => void,
 ) {
   const copies: string[] = [];
   try {
@@ -410,7 +411,7 @@ function saveAssets(
       copyFileSync(file, target, constants.COPYFILE_EXCL);
       copies.push(target);
     }
-    return store.upsert(
+    const ids = store.upsert(
       files.map(({ asset }) => asset),
       (ids) => {
         for (const [index, id] of ids.entries()) {
@@ -423,7 +424,9 @@ function saveAssets(
           store.setThumbnail(id, path);
         }
       },
-    ).length;
+    );
+    onSaved?.(ids);
+    return ids.length;
   } catch (error) {
     for (const path of copies) rmSync(path, { force: true });
     throw error;
@@ -434,6 +437,7 @@ export async function approveImports(
   store: LibraryStore,
   input: unknown,
   work: Work,
+  onSaved?: (ids: readonly number[]) => void,
 ): Promise<number> {
   const decisions = z.array(importDecision).max(MAX_ENTRIES).parse(input);
   const staged = new Map(pendingImports(store).map((item) => [item.id, item]));
@@ -505,7 +509,7 @@ export async function approveImports(
     hashes.set(item.hash, asset.path);
   }
   work.signal.throwIfAborted();
-  const count = saveAssets(store, files);
+  const count = saveAssets(store, files, onSaved);
   for (const item of handled) {
     rmSync(join(folder(store), item.id + '.import.json'), { force: true });
     rmSync(itemPath(store, item), { force: true });

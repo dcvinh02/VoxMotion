@@ -9,6 +9,18 @@ export async function editTimeline(page, home) {
   const row = tl.locator('[data-kind="visual"]').first();
   const clips = row.locator('.vm-tl-clip');
   const cmd = (name) => page.getByTestId('cut-' + name);
+  const paper = tl.locator('.vm-tl-inspector fieldset').first();
+  const kraft = paper.getByRole('button', { name: 'kraft', exact: true });
+  await kraft.click();
+  await expect(kraft).toHaveAttribute('aria-pressed', 'true');
+  await cmd('undo').click();
+  await expect(kraft).toHaveAttribute('aria-pressed', 'false');
+  const firstScene = tl.locator('[data-kind="scenes"] .vm-tl-clip').first();
+  await firstScene.click();
+  await kraft.click();
+  await expect(kraft).toHaveAttribute('aria-pressed', 'true');
+  await cmd('undo').click();
+  await expect(kraft).toHaveAttribute('aria-pressed', 'false');
   const images = join(home, 'VoxMotion/library/images/animals');
   mkdirSync(images, { recursive: true });
   for (const [name, color] of [
@@ -117,7 +129,7 @@ export async function editTimeline(page, home) {
   await tl.locator('.vm-tl-bar select').selectOption('16:9');
   await cmd('undo').click();
   await expect(tl.locator('.vm-tl-bar select')).toHaveValue('1:1');
-  const zoom = tl.locator('input[type=range]').nth(1);
+  const zoom = tl.locator('.vm-tl-bar input[type=range]').nth(1);
   await zoom.focus();
   await page.keyboard.press('ArrowRight');
   await expect(zoom).toHaveValue('2');

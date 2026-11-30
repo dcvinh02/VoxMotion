@@ -198,6 +198,8 @@ export function SceneTemplateView({
   contentBottom,
   showSafe = false,
   paperIntensity = DEFAULT_PAPER_INTENSITY,
+  paperColor,
+  palette,
 }: {
   scene: SceneTemplate;
   format: VideoFormat;
@@ -206,6 +208,8 @@ export function SceneTemplateView({
   contentBottom?: number;
   showSafe?: boolean;
   paperIntensity?: number;
+  paperColor?: string;
+  palette?: string[];
 }) {
   const { width, height } = VIDEO_FORMATS[format];
   const { safe, heading, content } = sceneRegions(
@@ -214,6 +218,7 @@ export function SceneTemplateView({
     scene.platform,
     contentBottom,
   );
+  const colors = COLORS.map((color, index) => palette?.[index] ?? color);
   const unit = Math.min(width, height);
   const gap = unit * 0.019;
   const [fontEpoch, setFontEpoch] = useState(0);
@@ -282,7 +287,7 @@ export function SceneTemplateView({
                         w: marker,
                         h: marker,
                       }),
-                      background: COLORS[index],
+                      background: colors[index],
                       borderRadius: '50%',
                     }}
                   />
@@ -340,10 +345,10 @@ export function SceneTemplateView({
               <div key={index}>
                 <div
                   aria-hidden="true"
-                  style={{ ...box(marker), background: COLORS[index], borderRadius: '50%' }}
+                  style={{ ...box(marker), background: colors[index], borderRadius: '50%' }}
                 />
                 {surface(panel)}
-                {text(label, entry.label || entry.text, 0.047, 800, 'left', COLORS[index])}
+                {text(label, entry.label || entry.text, 0.047, 800, 'left', colors[index])}
                 {detail && text(detail, entry.text, 0.038)}
               </div>
             );
@@ -376,7 +381,7 @@ export function SceneTemplateView({
           <div key={index}>
             {surface(rect, scene.id === 'compare' && index ? '#e0e7d7' : CREAM)}
             {marker &&
-              text(marker, String(index + 1).padStart(2, '0'), 0.053, 800, 'center', COLORS[index])}
+              text(marker, String(index + 1).padStart(2, '0'), 0.053, 800, 'center', colors[index])}
             {text(label, items[index]!.label || items[index]!.text, 0.052, 800)}
             {detail && text(detail, items[index]!.text, 0.039)}
           </div>
@@ -422,7 +427,7 @@ export function SceneTemplateView({
                   height: pinSize,
                   transform: 'translate(-50%,-90%) rotate(-45deg)',
                   borderRadius: '50% 50% 50% 0',
-                  background: COLORS[0],
+                  background: colors[0],
                   border: `${pinSize * 0.12}px solid ${CREAM}`,
                   boxSizing: 'border-box',
                 }}
@@ -532,7 +537,7 @@ export function SceneTemplateView({
         height,
         overflow: 'hidden',
         fontFamily: SCENE_FONT,
-        background: '#f1e6cf',
+        background: paperColor ?? '#f1e6cf',
         color: INK,
       }}
     >

@@ -1,0 +1,35 @@
+.vm-export-queue {
+  display: grid;
+  padding: var(--vm-space-4);
+  border: 1px solid var(--vm-color-border);
+  border-radius: var(--vm-radius-md);
+}
+.vm-export-queue summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.vm-export-queue__fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--vm-space-3);
+  margin-block: var(--vm-space-3);
+}
+.vm-export-queue__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--vm-space-2);
+  margin-block: var(--vm-space-2);
+}
+.vm-export-queue__jobs {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: var(--vm-space-2);
+}
+.vm-export-queue__jobs li {
+  display: grid;
+  gap: var(--vm-space-2);
+  border: 1px solid var(--vm-color-border);
+  padding: var(--vm-space-3);
+  overflow-wrap: anywhere;
+}

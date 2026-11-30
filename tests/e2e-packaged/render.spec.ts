@@ -17,6 +17,7 @@ const VERSION = (
 
 /** The executable produced by `electron-builder --dir` on this machine. */
 function packagedExecutable(): string {
+  if (process.env.VOXMOTION_INSTALLED_EXE) return process.env.VOXMOTION_INSTALLED_EXE;
   const base = join(ROOT, 'release', VERSION);
   const candidates =
     process.platform === 'darwin'
@@ -132,6 +133,30 @@ test('cancelling a packaged render leaves no files behind', async () => {
     );
   } finally {
     await app.close();
+    home.cleanup();
+  }
+});
+
+test('a clean install starts empty, accepts skipping keys and remembers setup', async () => {
+  const home = makeDataDir();
+  let instance = await launchPackaged(home.dir);
+  try {
+    await instance.page.getByTestId('nav-home').click();
+    const wizard = instance.page.getByRole('region', { name: 'First-time setup' });
+    await expect(wizard).toBeVisible();
+    const items = await instance.page.evaluate(() => window.voxmotion.librarySearch({}));
+    expect(items.items).toHaveLength(0);
+    await wizard.getByRole('button', { name: 'Continue', exact: true }).click();
+    await wizard.getByRole('button', { name: 'Continue', exact: true }).click();
+    await wizard.getByRole('button', { name: 'Continue with this library' }).click();
+    await wizard.getByRole('button', { name: 'Create your first video' }).click();
+    await expect(instance.page.getByTestId('flow-estimate')).toHaveText('API key required');
+    await instance.app.close();
+    instance = await launchPackaged(home.dir);
+    await instance.page.getByTestId('nav-home').click();
+    await expect(instance.page.getByRole('region', { name: 'First-time setup' })).toHaveCount(0);
+  } finally {
+    await instance.app.close();
     home.cleanup();
   }
 });

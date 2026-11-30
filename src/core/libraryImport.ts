@@ -29,7 +29,7 @@ export type ImportItem = {
   parts?: z.output<typeof assetInput>['parts'];
 };
 export type ImportIssue = { path: string; reason: 'unsupported' | 'invalid' | 'limit' };
-export type ImportResult = { count: number; issues: ImportIssue[] };
+export type ImportResult = { count: number; issues: ImportIssue[]; assetIds?: readonly number[] };
 export type ImportProgress = { done: number; total?: number };
 export const categoryRoot = (kind: ImportEdit['kind']) =>
   (

@@ -1,0 +1,40 @@
+.vm-qa {
+  display: grid;
+  min-width: 0;
+  gap: var(--vm-space-3);
+}
+
+.vm-qa h2,
+.vm-qa h3,
+.vm-qa ul {
+  margin: 0;
+}
+
+.vm-qa__group h3 span {
+  font-variant-numeric: tabular-nums;
+  color: var(--vm-color-muted);
+}
+
+.vm-qa__group ul {
+  padding: 0;
+  list-style: none;
+}
+
+.vm-qa__group li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--vm-space-2);
+  padding: var(--vm-space-2) 0;
+  border-bottom: 1px solid var(--vm-color-border);
+}
+
+.vm-qa__group li > span {
+  flex: 1 1 14rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.vm-qa__group small {
+  display: block;
+}

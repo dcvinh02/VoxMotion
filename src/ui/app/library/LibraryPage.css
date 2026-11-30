@@ -328,3 +328,79 @@
 .vm-artwork small {
   display: block;
 }
+
+/* ---------- Fill the window ----------
+   The library is a workspace, not a text page: it uses the full width of the window and the three
+   columns (categories, assets, details) stretch to the window height, each scrolling on its own. */
+.vm-page.vm-library {
+  max-width: none;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--vm-space-4);
+}
+.vm-library > * {
+  flex: none;
+}
+.vm-library > .vm-library__layout {
+  flex: 1 1 auto;
+  /* Never collapse when extra panels (import review, artwork) sit above the browser. */
+  min-height: max(480px, 62vh);
+  grid-template-columns:
+    clamp(190px, 14vw, 300px)
+    minmax(0, 1fr)
+    clamp(260px, 20vw, 440px);
+  align-items: stretch;
+}
+.vm-library > .vm-library__layout[data-detail-open='false'] {
+  grid-template-columns: clamp(190px, 14vw, 300px) minmax(0, 1fr);
+}
+.vm-library__layout > .vm-library__panel,
+.vm-library__layout > .vm-library__results {
+  min-height: 0;
+  max-height: none;
+}
+.vm-library__layout > .vm-library__panel {
+  overflow: auto;
+}
+.vm-library__layout > .vm-library__results {
+  display: flex;
+  flex-direction: column;
+}
+.vm-library__layout > .vm-library__results > * {
+  flex: none;
+}
+.vm-library__layout > .vm-library__results > .vm-library__virtual {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 280px;
+}
+
+@media (max-width: 960px) {
+  .vm-library > .vm-library__layout,
+  .vm-library > .vm-library__layout[data-detail-open='false'] {
+    grid-template-columns: minmax(180px, 0.8fr) minmax(0, 2fr);
+  }
+  /* Details drop below the asset grid on narrow windows. */
+  .vm-library > .vm-library__layout > .vm-library__detail {
+    grid-column: 1 / -1;
+    max-height: 60vh;
+  }
+}
+@media (max-width: 730px) {
+  .vm-page.vm-library {
+    height: auto;
+  }
+  .vm-library > .vm-library__layout,
+  .vm-library > .vm-library__layout[data-detail-open='false'] {
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 0;
+  }
+  .vm-library__layout > .vm-library__panel {
+    max-height: 270px;
+  }
+  .vm-library__layout > .vm-library__results > .vm-library__virtual {
+    height: 60vh;
+  }
+}

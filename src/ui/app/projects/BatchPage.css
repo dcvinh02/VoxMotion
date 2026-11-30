@@ -1,0 +1,59 @@
+.vm-batch {
+  display: grid;
+  gap: var(--vm-space-4);
+  align-content: start;
+}
+
+.vm-batch__card,
+.vm-batch__form {
+  display: grid;
+  gap: var(--vm-space-4);
+  min-width: 0;
+}
+
+.vm-batch__form {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  justify-items: start;
+}
+
+.vm-batch__fields {
+  width: 100%;
+  display: grid;
+  gap: var(--vm-space-3);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+}
+
+.vm-batch label {
+  display: grid;
+  gap: var(--vm-space-1);
+}
+
+.vm-batch__form > label {
+  width: 100%;
+}
+
+.vm-batch textarea,
+.vm-batch select {
+  color: var(--vm-color-text);
+  background: var(--vm-color-surface);
+  font: inherit;
+  padding: var(--vm-space-2);
+  border: 1px solid var(--vm-color-border);
+  border-radius: var(--vm-radius-md);
+}
+
+.vm-batch__items {
+  margin: 0;
+}
+
+.vm-batch__items li {
+  border-top: 1px solid var(--vm-color-border);
+  padding: var(--vm-space-3) 0;
+  overflow-wrap: anywhere;
+}
+
+.vm-batch__items li > * {
+  margin-inline-end: var(--vm-space-3);
+}

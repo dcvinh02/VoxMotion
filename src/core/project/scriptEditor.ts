@@ -1,3 +1,5 @@
+import type { SocialPost } from './social';
+import { brandChoice } from '../brand';
 import type { Project, Asset } from './schema';
 import type { TextStyle } from '../textStyles';
 import type { AiError } from '../ai';
@@ -13,7 +15,7 @@ export const editableScene = z.object({
   onScreen: z.string().trim().max(300),
   claims: draftScene.shape.claims,
 });
-export const sceneEdits = z.array(editableScene).min(1).max(40);
+export const sceneEdits = z.array(editableScene).min(1).max(2400);
 export type EditableScene = z.infer<typeof editableScene>;
 export type SceneEdit = EditableScene & {
   issues: string[];
@@ -35,7 +37,7 @@ export const scriptRevision = z.object({
   scenes: z
     .array(editableScene.extend({ draft: draftDetails.optional() }))
     .min(1)
-    .max(40),
+    .max(2400),
 });
 export const sceneVoice = z.object({
   sceneId: z.string().max(120),
@@ -60,23 +62,41 @@ const revision = z.string().uuid().optional();
 const approvedUsd = z.number().finite().nonnegative();
 export const editorCommand = z.discriminatedUnion('action', [
   z.object({ action: z.literal('open') }),
+  z.object({ action: z.literal('postQuote') }),
+  z.object({ action: z.literal('postGenerate'), revision, approvedUsd }),
+  z.object({ action: z.literal('brand'), brandId: brandChoice, revision }),
   z.object({ action: z.literal('cutOpen') }),
+  z.object({
+    action: z.literal('sceneAsset'),
+    scene: z.string(),
+    slot: z.number().int().nonnegative(),
+    id: z.number().int().positive(),
+    revision,
+  }),
   z.object({
     action: z.literal('cutAsset'),
     updatedAt: z.string(),
     id: z.number().int().positive(),
   }),
   z.object({
+    action: z.literal('cutCheckpoint'),
+    updatedAt: z.string(),
+    timeline: z.unknown(),
+    settings: z.unknown(),
+  }),
+  z.object({
     action: z.literal('cutSave'),
     revision,
     updatedAt: z.string(),
     timeline: z.unknown(),
+    settings: z.unknown().optional(),
     format: z.enum(['9:16', '16:9', '1:1', '4:5']),
   }),
   scriptBrief
-    .pick({ format: true, auto: true })
+    .pick({ format: true, auto: true, brandId: true })
     .extend({ action: z.literal('production'), revision }),
   z.object({ action: z.literal('pronunciation'), revision, entries: pronunciationDictionary }),
+  z.object({ action: z.literal('sceneCheckpoint'), revision, scenes: sceneEdits }),
   z.object({ action: z.literal('save'), revision, scenes: sceneEdits }),
   z.object({ action: z.literal('restore'), revision, version: z.string().uuid() }),
   z.object({ action: z.literal('approve'), revision }),
@@ -111,6 +131,10 @@ export const editorCommand = z.discriminatedUnion('action', [
 ]);
 export type EditorCommand = z.infer<typeof editorCommand>;
 export type EditorState = {
+  posts?: SocialPost[];
+  draftScenes?: EditableScene[];
+  hasTimelineDraft?: boolean;
+  style?: string;
   output?: string;
   brief?: ScriptBrief;
   timeline?: { track: string; start: number; duration: number }[];
@@ -135,7 +159,8 @@ export type EditorResult =
     }
   | { kind: 'quote'; usd: number; characters?: number }
   | { kind: 'audio'; data: string }
-  | { kind: 'cut'; document: Project; base: string }
+  | { kind: 'cut'; document: Project; base: string; draft?: Project }
+  | { kind: 'checkpoint' }
   | { kind: 'asset'; asset?: Asset; style?: TextStyle; updatedAt: string };
 export function estimateSceneSeconds(text: string) {
   return Math.max(1, Math.ceil((text.trim().match(/\S+/g)?.length ?? 0) / 2.6));

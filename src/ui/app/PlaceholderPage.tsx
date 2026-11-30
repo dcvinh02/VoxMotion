@@ -7,8 +7,6 @@ const UPCOMING = ['one', 'two', 'three'] as const;
 /** Faded outline of the future screen: a grid of frames or a list of rows. */
 const GHOST_LAYOUT: Record<PlaceholderRouteId, 'grid' | 'rows'> = {
   library: 'grid',
-  brand: 'rows',
-  posts: 'rows',
 };
 
 function GhostPreview({ layout }: { layout: 'grid' | 'rows' }) {

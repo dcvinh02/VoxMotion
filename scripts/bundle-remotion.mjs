@@ -3,7 +3,7 @@
  * Bundles the Remotion composition (src/render/composition) into out/remotion-bundle at build
  * time. The packaged app only serves these static files; it never runs webpack.
  */
-import { rmSync } from 'node:fs';
+import { rmSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { bundle } from '@remotion/bundler';
 
@@ -31,4 +31,14 @@ await bundle({
     },
   }),
 });
+// Remotion embeds its build cwd in the offline player and webpack source maps.
+for (const file of readdirSync(outDir)) {
+  if (!file.endsWith('.html') && !file.endsWith('.map')) continue;
+  const path = join(outDir, file);
+  const source = readFileSync(path, 'utf8');
+  const portable = source
+    .replaceAll(JSON.stringify(root).slice(1, -1), '.')
+    .replaceAll(root.replaceAll('\\', '/'), '.');
+  if (portable !== source) writeFileSync(path, portable);
+}
 console.log(`bundle-remotion: OK in ${Math.round((Date.now() - started) / 100) / 10}s → ${outDir}`);

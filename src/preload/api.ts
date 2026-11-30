@@ -1,3 +1,7 @@
+import type { QaIssue } from '../core/project/qa';
+import type { BatchCommand, BatchReply } from '../core/project/batch';
+import type { QueueCommand, QueueState } from '../core/project/exportQueue';
+import type { ProjectAction, ProjectCard } from '../core/project/workspace';
 import type { VoiceProgress } from '../core/project/scriptEditor';
 import type { PronunciationDictionary } from '../core/speech/pronunciation';
 import type { EditorCommand, EditorResult } from '../core/project/scriptEditor';
@@ -49,7 +53,9 @@ export type LogExportFormat = 'jsonl' | 'txt';
 /** The only bridge between the interface and the main process. */
 export interface VoxMotionApi {
   pronunciationExport(entries: PronunciationDictionary): Promise<AiResult<boolean>>;
-  scriptProjects(): Promise<AiResult<{ file: string; title: string; date: string }[]>>;
+  exportQueue(command: QueueCommand): Promise<AiResult<QueueState>>;
+  projectAction(action: ProjectAction): Promise<AiResult<string | null>>;
+  scriptProjects(): Promise<AiResult<ProjectCard[]>>;
   onVoiceProgress(listener: (value: VoiceProgress & { file: string }) => void): () => void;
   scriptEdit(file: string, command: EditorCommand): Promise<AiResult<EditorResult>>;
   artwork(command: {
@@ -64,6 +70,7 @@ export interface VoxMotionApi {
       versions: { id: string; png: string; note?: string; costUsd?: number; description: string }[];
     }>
   >;
+  batch(command: BatchCommand): Promise<AiResult<BatchReply>>;
   scriptQuote(input: ScriptBrief): Promise<AiResult<ScriptQuote>>;
   scriptRun(input: ScriptBrief, approvedUsd: number): Promise<AiResult<ScriptRun>>;
   aiState: AiApi['state'];
@@ -133,6 +140,7 @@ export interface VoxMotionApi {
   typographyFont(id: string): Promise<string>;
   typographySave(id: string | null, style: TextStyle): Promise<SavedTextStyle>;
   pickFlowImages(): Promise<AiResult<{ id: string; name: string }[]>>;
+  projectQa(file: string): Promise<IpcResult<QaIssue[]>>;
   renderScript(file: string): Promise<IpcResult<DemoRenderResult>>;
   renderDemo(format: VideoFormat): Promise<IpcResult<DemoRenderResult>>;
   cancelRender(): Promise<void>;

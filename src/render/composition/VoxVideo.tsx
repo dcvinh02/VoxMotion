@@ -1,3 +1,5 @@
+import { BrandOverlay } from '../../ui/components/BrandOverlay';
+import { brandCard } from '../../core/brand';
 import { poseAt } from '../../core/project/timelineEdit';
 import {
   projectSubtitleClips,
@@ -187,6 +189,9 @@ function PaperShape({
         project.settings.customPapers,
       )}
       intensity={project.settings.paperIntensity}
+      edgeScale={project.settings.paperEdge}
+      shadowScale={project.settings.paperShadow}
+      jitterScale={project.settings.paperJitter}
       depth={depth + 1}
       frame={frame}
       mode={mode}
@@ -505,6 +510,15 @@ function TemplateScene({
         locale={project.meta.language}
         contentBottom={contentBottom}
         paperIntensity={project.settings.paperIntensity}
+        palette={project.settings.palette}
+        paperColor={
+          (clip.props.paper ?? project.settings.paper) === 'cream'
+            ? undefined
+            : paperMaterial(
+                clip.props.paper ?? project.settings.paper,
+                project.settings.customPapers,
+              ).color
+        }
         image={
           src ? (
             <Img
@@ -532,7 +546,7 @@ function TemplateScene({
   );
 }
 
-export function VoxVideo({ project, assetBaseUrl }: VoxVideoProps) {
+export function VoxVideo({ project, assetBaseUrl, brandBookends }: VoxVideoProps) {
   const tracks = project.timeline.tracks;
   const frame = useCurrentFrame();
   const { width, height, fps } = useVideoConfig();
@@ -701,6 +715,16 @@ export function VoxVideo({ project, assetBaseUrl }: VoxVideoProps) {
           fontUrl={
             FONT_ID.test(activeSubtitle.subtitle.font)
               ? (assetUrl(project, assetBaseUrl, activeSubtitle.clip.assetRef) ?? undefined)
+              : undefined
+          }
+        />
+      )}
+      {project.settings.brand && (
+        <BrandOverlay
+          brand={project.settings.brand}
+          card={
+            brandBookends
+              ? brandCard(frame, project.timeline.durationInFrames, fps, project.settings.brand)
               : undefined
           }
         />

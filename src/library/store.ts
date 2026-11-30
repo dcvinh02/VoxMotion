@@ -73,6 +73,7 @@ type Row = {
   meta: string;
   review: LibraryAsset['review'];
   thumbnail: string | null;
+  visited?: number | null;
   uses: number;
 };
 
@@ -85,6 +86,7 @@ function assetFrom(row: Row): LibraryAsset {
     review: row.review,
     thumbnail: row.thumbnail,
     uses: row.uses,
+    ...(row.visited == null ? {} : { visited: row.visited }),
   };
 }
 

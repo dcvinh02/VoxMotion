@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
+import { PROJECT_SCHEMA_VERSION } from '../../src/core/project/schema';
 import { dataFolderOf, launchApp, makeDataDir, stubSaveDialog } from './helpers';
 
 test('imports, edits, previews, exports and reloads the global pronunciation dictionary', async () => {
@@ -76,10 +77,7 @@ test('saves a project pronunciation override without changing the app dictionary
       }),
     );
     await page.getByTestId('nav-projects').click();
-    await page
-      .getByText('Open saved script', { exact: false })
-      .locator('select')
-      .selectOption(file);
+    await page.getByLabel('Open saved script', { exact: false }).selectOption(file);
     await page.getByText('Project pronunciation dictionary', { exact: true }).click();
     const editor = page.locator('details.vm-pronunciation');
     await editor.getByLabel('Enter a sentence to preview').fill('Nguyen arrived.');
@@ -91,7 +89,7 @@ test('saves a project pronunciation override without changing the app dictionary
     await editor.getByRole('button', { name: 'Save dictionary' }).click();
     await expect(editor.getByText('Dictionary saved.')).toBeVisible();
     expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({
-      schemaVersion: 5,
+      schemaVersion: PROJECT_SCHEMA_VERSION,
       script: { pronunciation: [{ ...before[0], spoken: 'Win' }] },
     });
     const recording = page.getByRole('button', { name: 'Import recorded narration' });

@@ -1,4 +1,4 @@
-import { BrowserWindow } from 'electron';
+import { BrowserWindow, nativeImage } from 'electron';
 import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { Worker } from 'node:worker_threads';
 import { extname, join } from 'node:path';
@@ -22,6 +22,7 @@ const MIMES: Record<string, string> = {
 };
 import { isImportAudio } from '@core/libraryImport';
 import { type Pixels } from './autoTag';
+import { onlyBackground } from './thumbnailCheck';
 const escape = (value: string) =>
   value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 
@@ -117,7 +118,32 @@ async function thumbnailMarkup(
     });
     return `<img alt="" data-width="${decoded.width}" data-height="${decoded.height}" src="data:image/png;base64,${Buffer.from(decoded.png).toString('base64')}"><span class="grain"></span>`;
   }
-  return `<img alt="" src="${inline(file)}"><span class="grain"></span>`;
+  return `${rasterImage(file) ?? `<img alt="" src="${inline(file)}">`}<span class="grain"></span>`;
+}
+
+/** Longest side of the copy that is painted into the 240×156 thumbnail. */
+const THUMBNAIL_SOURCE_SIZE = 640;
+
+/**
+ * PNG/JPEG sources are scaled down before they are inlined. Inlining a multi-megabyte original
+ * made the hidden window capture before the image was painted, which left blank thumbnails.
+ * The original size travels in data-width/data-height so image analysis is unchanged.
+ */
+function rasterImage(file: string): string | null {
+  if (!['.png', '.jpg', '.jpeg'].includes(extname(file).toLowerCase())) return null;
+  const image = nativeImage.createFromPath(file);
+  if (image.isEmpty()) return null;
+  const { width, height } = image.getSize();
+  const scale = Math.min(1, THUMBNAIL_SOURCE_SIZE / Math.max(width, height));
+  const small =
+    scale < 1
+      ? image.resize({
+          width: Math.max(1, Math.round(width * scale)),
+          height: Math.max(1, Math.round(height * scale)),
+          quality: 'best',
+        })
+      : image;
+  return `<img alt="" data-width="${width}" data-height="${height}" src="data:image/png;base64,${small.toPNG().toString('base64')}">`;
 }
 
 export async function captureThumbnail(
@@ -152,7 +178,8 @@ export async function captureThumbnail(
       document.body.innerHTML = ${JSON.stringify(markup)};
       await Promise.all([...document.images].map(img => img.decode()));
       await document.fonts.ready;
-      await new Promise(resolve => requestAnimationFrame(resolve));
+      // Two frames: the first schedules the paint of the decoded image, the second has it on screen.
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     })()`);
     if (inspect && ['image', 'map', 'svg'].includes(kind)) {
       const pixels = await window.webContents.executeJavaScript(`(() => {
@@ -169,12 +196,18 @@ export async function captureThumbnail(
       })()`);
       inspect(pixels);
     }
-    const image = await window.webContents.capturePage(
-      { x: 0, y: 0, width: 240, height: 156 },
-      { stayHidden: true },
-    );
-    if (image.isEmpty()) throw new Error('Thumbnail capture failed');
-    return image.toPNG();
+    // A hidden window can still be captured before the compositor has painted the content,
+    // which yields only the background. Every kind draws something (picture, waveform, text),
+    // so a background-only capture is retried.
+    for (let attempt = 0; ; attempt++) {
+      const image = await window.webContents.capturePage(
+        { x: 0, y: 0, width: 240, height: 156 },
+        { stayHidden: true },
+      );
+      if (image.isEmpty()) throw new Error('Thumbnail capture failed');
+      if (attempt >= 3 || !onlyBackground(image.toBitmap())) return image.toPNG();
+      await new Promise((resolve) => setTimeout(resolve, 120 * (attempt + 1)));
+    }
   } finally {
     window.destroy();
   }

@@ -26,16 +26,9 @@ Bản FFmpeg 7.1 do Remotion đóng gói được build với `--enable-gpl` (li
 điều khoản riêng của Fraunhofer. Chúng chạy như chương trình riêng, nằm cạnh ứng dụng
 (`app.asar.unpacked/node_modules/@remotion/compositor-*`); mã VoxMotion (MIT) không liên kết trực tiếp.
 
-**Quyết định (2026-11-27):** chủ dự án chọn giữ bản FFmpeg này, là ngoại lệ có chủ đích với quy tắc
-"tránh GPL" ở SPEC mục 2. Nghĩa vụ GPL được thực hiện bằng cách kèm trong bản cài thư mục
-`resources/licenses/` gồm: toàn văn GPL-2.0 (`GPL-2.0.txt`), thông báo và nơi lấy mã nguồn
-(`FFMPEG-NOTICE.txt`, cam kết cung cấp mã nguồn tương ứng khi được yêu cầu) và bản sao tệp này.
-Lưu ý: điều khoản FDK AAC nên được người có chuyên môn pháp lý xem lại trước khi phát hành rộng rãi.
+**Phạm vi hiện tại.** Bản thử nội bộ giữ FFmpeg do Remotion cung cấp theo quyết định của dự án. Kiểm tra binary macOS cho thấy bật cả GPL và FDK AAC. Trước khi đưa bộ cài lên Releases, cần xác nhận quyền phân phối tổ hợp này hoặc thay bằng bộ binary tương thích rồi chạy lại kiểm thử dựng. Thông báo và bản sao GPL nằm trong `resources/licenses/`. [FFmpeg Legal](https://ffmpeg.org/legal.html)
 
-**Decision (2026-11-27):** the project owner chose to keep Remotion's GPL FFmpeg build as a deliberate
-exception to the "avoid GPL" rule in SPEC 2. GPL obligations are met by shipping `resources/licenses/`
-with the full GPL-2.0 text, a source-code notice and offer (`FFMPEG-NOTICE.txt`) and this file. The
-FDK AAC terms should get a legal review before wide release.
+**Distribution status.** The internal test build retains the Remotion-supplied binaries. Public installer distribution is pending review of the GPL and FDK AAC combination or a tested replacement.
 
 ### Chrome Headless Shell
 
@@ -58,6 +51,8 @@ Trình duyệt dựng khung hình, tải lúc build (`npm run prepare:render`) v
 | [yauzl](https://github.com/thejoshwolfe/yauzl), [yazl](https://github.com/thejoshwolfe/yazl) | MIT                 | Đọc và ghi gói ZIP                |
 | [Saxes](https://github.com/lddubeau/saxes)                                                   | ISC                 | Kiểm tra cấu trúc SVG nhập vào    |
 | [@ohah/heic](https://github.com/ohah/heic), [pngjs](https://github.com/pngjs/pngjs)          | MIT                 | Giải mã HEIC và ghi ảnh xem trước |
+
+electron-updater (MIT) kiểm tra GitHub Releases. Phụ thuộc argparse dùng Python-2.0; toàn văn nằm trong app.asar/node_modules/argparse/LICENSE.
 
 ## Chỉ dùng khi phát triển / Development only (not shipped)
 

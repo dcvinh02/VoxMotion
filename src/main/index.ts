@@ -1,3 +1,24 @@
+import { scheduleReleaseUpdates } from './releaseUpdates';
+import type { QaIssue } from '@core/project/qa';
+import { scanProjectQa } from './projectQa';
+import { qaMedia } from './projectQaMedia';
+import type { Project } from '@core/project/schema';
+import { BatchQueue } from './batchQueue';
+import { readBatchTopics } from './batchTopics';
+import { batchCommand, type BatchReply } from '@core/project/batch';
+import { ExportQueue, exportArtifacts, queueDestination } from './exportQueue';
+import { queueCommand, exportStem } from '@core/project/exportQueue';
+import { Notification } from 'electron';
+import { projectAction } from '@core/project/workspace';
+import {
+  atomicProjectFile,
+  copyProject,
+  cleanProjectTrash,
+  moveProject,
+  nextProjectFolder,
+  projectLocation,
+  readProjectBackup,
+} from './projectWorkspace';
 import lighthouseExample from '../library/artwork-examples/lighthouse.svg?raw';
 import cameraExample from '../library/artwork-examples/camera.svg?raw';
 import { createHash, randomUUID } from 'node:crypto';
@@ -5,8 +26,8 @@ import { cleanArtwork, drawArtwork, gradeSchema } from './artwork';
 import { audioDuration, audioPreview } from '../audio/decode';
 import { editorCommand } from '@core/project/scriptEditor';
 import { pronunciationFile } from '../core/speech/pronunciation';
-import { editScript, withApprovedCut, scriptProjects } from './scriptEditor';
-import { generateScript, saveScriptDraft, scriptQuote } from './scriptDraft';
+import { editScript, isProjectBusy, withApprovedCut, scriptProjects } from './scriptEditor';
+import { generateScript, saveScriptDraft, scriptDraftPath, scriptQuote } from './scriptDraft';
 import { readWavInfo } from '../audio/wav';
 import {
   downloadRecognitionModels,
@@ -42,7 +63,7 @@ import {
   readFileSync,
   writeFileSync,
 } from 'node:fs';
-import { basename, dirname, extname, join, resolve } from 'node:path';
+import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path';
 import {
   nativeImage,
   BrowserWindow,
@@ -268,6 +289,7 @@ function registerIpc(): void {
     settings: settings.get(),
     systemLanguage: systemLanguage(),
     platform: platform(),
+    packaged: app.isPackaged,
     appVersion: __VOXMOTION_VERSION__,
     mockMode,
   }));
@@ -328,7 +350,7 @@ function registerIpc(): void {
   ipcMain.handle(IPC.moveDataFolder, async (event, target: unknown) => {
     if (typeof target !== 'string') return asError(new Error('Invalid target'));
     if (moveController) return asError(new Error('A move is already running'));
-    if (renders.busy || libraryBusy)
+    if (renders.busy || libraryBusy || queue.hasWork() || batch.hasWork())
       return asError(new Error('A render or library operation is running'));
     const sender: WebContents = event.sender;
     const from = dataDir;
@@ -356,6 +378,7 @@ function registerIpc(): void {
       location.set(dataDir);
       ensureDataLayout(dataDir);
       settings.relocate(dataDir);
+      batch.relocate(batchFile());
       logs.attach(join(dataDir, 'logs'));
       log().event({
         category: 'system',
@@ -469,8 +492,13 @@ function registerIpc(): void {
             ),
             issues: [],
           };
-        if (request.type === 'approve')
-          return { count: await approveImports(store, request.decisions, work), issues: [] };
+        if (request.type === 'approve') {
+          let assetIds: readonly number[] = [];
+          const count = await approveImports(store, request.decisions, work, (ids) => {
+            assetIds = ids;
+          });
+          return { count, issues: [], assetIds };
+        }
         if (request.type === 'drop')
           return stageImports(store, request.paths, thumbnail, work, recognition);
         const parent = BrowserWindow.fromWebContents(sender);
@@ -623,7 +651,62 @@ function registerIpc(): void {
       return true;
     }),
   );
-  ipcMain.handle(IPC.scriptProjects, () => aiResult(() => scriptProjects(dataDir)));
+  ipcMain.handle(IPC.projectAction, (event, raw: unknown) =>
+    aiResult(async () => {
+      const action = projectAction.parse(raw);
+      const root = dataDir;
+      if (action.action === 'clean') {
+        cleanProjectTrash(root);
+        return null;
+      }
+      if ('file' in action) {
+        const { area, folder } = projectLocation(root, action.file);
+        if (isProjectBusy(action.file) || queue.hasWork(action.file))
+          throw new ProviderError('staleScript');
+        if (action.action === 'trash' || action.action === 'restore')
+          return moveProject(root, action.file, action.action === 'restore');
+        if (area === 'trash') throw new ProviderError('invalid');
+        if (action.action === 'duplicate') {
+          const file = copyProject(action.file, nextProjectFolder(root), true);
+          revealable.add(file);
+          return file;
+        }
+        const parent = BrowserWindow.fromWebContents(event.sender);
+        const options = {
+          properties: ['openDirectory', 'createDirectory'] as ['openDirectory', 'createDirectory'],
+        };
+        const picked = parent
+          ? await dialog.showOpenDialog(parent, options)
+          : await dialog.showOpenDialog(options);
+        if (picked.canceled || !picked.filePaths[0]) return null;
+        if (isProjectBusy(action.file) || dataDir !== root) throw new ProviderError('staleScript');
+        const file = copyProject(action.file, join(picked.filePaths[0], folder + '-VoxMotion'));
+        revealable.add(file);
+        return file;
+      }
+      const parent = BrowserWindow.fromWebContents(event.sender);
+      const options = { properties: ['openDirectory'] as ['openDirectory'] };
+      const picked = parent
+        ? await dialog.showOpenDialog(parent, options)
+        : await dialog.showOpenDialog(options);
+      if (picked.canceled || !picked.filePaths[0]) return null;
+      if (dataDir !== root) throw new ProviderError('staleScript');
+      const file = copyProject(
+        join(picked.filePaths[0], 'project.json'),
+        nextProjectFolder(root),
+        true,
+      );
+      revealable.add(file);
+      return file;
+    }),
+  );
+  ipcMain.handle(IPC.scriptProjects, () =>
+    aiResult(() => {
+      const rows = scriptProjects(dataDir);
+      for (const row of rows) revealable.add(row.file);
+      return rows;
+    }),
+  );
   ipcMain.handle(IPC.scriptEdit, (event, path: unknown, input: unknown) =>
     aiResult(() =>
       withLibrary(async (_store, dir) => {
@@ -649,6 +732,8 @@ function registerIpc(): void {
           settings.get().pronunciation,
           {
             library: _store,
+            brands: settings.get().brands,
+            social: settings.get().social,
             recording,
             binaries: libraryBinaries(),
             progress: (value) => {
@@ -816,16 +901,168 @@ function registerIpc(): void {
       }),
     ),
   );
+  const batchFile = () => join(dataDir, mockMode ? 'batch-mock.json' : 'batch.json');
+  const batch = new BatchQueue(batchFile(), {
+    quoteScript: (input, topic) =>
+      scriptQuote(aiService(), { ...input.common, topic }, settings.get().social).usd,
+    remaining: () => aiService().remainingBudget(),
+    checkVoice: ({ choice }) => {
+      aiService().quoteSpeech(choice.provider, choice.model, 1);
+    },
+    run: (batch, item, scriptLimit, checkpoint) =>
+      withLibrary(async (store, dir) => {
+        const service = aiService();
+        const preferences = settings.get();
+        const identity = { id: item.id, createdAt: batch.createdAt };
+        const file = scriptDraftPath(dir, mockMode, item.id, batch.createdAt);
+        const receiptFile = join(dir, 'cache', `batch-${item.id}.json`);
+        if (!existsSync(file)) {
+          type Receipt = { key: string; text: string; usd: number };
+          const receipts: Receipt[] = existsSync(receiptFile)
+            ? JSON.parse(readFileSync(receiptFile, 'utf8'))
+            : [];
+          let cursor = 0;
+          item.actualUsd = item.scriptUsd = receipts.reduce((sum, receipt) => sum + receipt.usd, 0);
+          const result = await generateScript(
+            { ...batch.input.common, topic: item.topic },
+            store,
+            {
+              generateFor: async (job, request, tokens, artworkId) => {
+                const key = createHash('sha256')
+                  .update(JSON.stringify([cursor++, job, request]))
+                  .digest('hex');
+                const previous = receipts.find((receipt) => receipt.key === key);
+                if (previous) return { text: previous.text, usage: {} };
+                const estimate = service.quoteScript(tokens, request.maxTokens, job).usd;
+                if (estimate + item.scriptUsd > scriptLimit + 1e-9)
+                  throw new ProviderError('price');
+                let charged = 0;
+                const response = await service.generateFor(
+                  job,
+                  request,
+                  tokens,
+                  artworkId,
+                  (usd) => {
+                    charged = usd;
+                  },
+                );
+                receipts.push({ key, text: response.text, usd: charged });
+                item.actualUsd = item.scriptUsd += charged;
+                atomicProjectFile(receiptFile, receipts);
+                checkpoint();
+                return response;
+              },
+            },
+            preferences.social,
+          );
+          saveScriptDraft(
+            dir,
+            store,
+            result,
+            mockMode,
+            preferences.brands,
+            item.scriptUsd,
+            identity,
+          );
+        }
+        rmSync(receiptFile, { force: true });
+        item.file = file;
+        checkpoint();
+        const voice = batch.input.autoVoice;
+        if (!voice) return;
+        const run = (command: z.infer<typeof editorCommand>) =>
+          editScript(dir, file, command, service, preferences.pronunciation, {
+            library: store,
+            binaries: libraryBinaries(),
+          });
+        try {
+          const current = await run({ action: 'open' });
+          if (current.kind !== 'project') throw new ProviderError('response');
+          const approved = current.project.approved
+            ? current
+            : await run({ action: 'approve', revision: current.project.revision });
+          if (approved.kind !== 'project') throw new ProviderError('response');
+          const spent = (readProjectBackup(file).project.meta.costUsd ?? 0) - item.scriptUsd;
+          const result = await run({
+            action: 'voice',
+            revision: approved.project.revision,
+            voice: voice.choice,
+            approvedUsd: Math.max(0, voice.maxUsdPerVideo - spent),
+          });
+          if (result.kind !== 'project') throw new ProviderError('response');
+          if (result.voiceError) throw new ProviderError(result.voiceError);
+          if (!result.project.scenes.every((scene) => scene.voiceReady))
+            throw new ProviderError('response');
+        } finally {
+          item.actualUsd = readProjectBackup(file).project.meta.costUsd ?? item.scriptUsd;
+        }
+      }),
+  });
+  function launchBatch(work: Promise<void>) {
+    void work.catch((error) => log().error('Batch queue could not checkpoint', error));
+  }
+  ipcMain.handle(IPC.batch, (event, raw: unknown) =>
+    aiResult<BatchReply>(async () => {
+      const command = batchCommand.parse(raw);
+      if (command.action === 'import') {
+        const parent = BrowserWindow.fromWebContents(event.sender);
+        const options = {
+          properties: ['openFile'] as ['openFile'],
+          filters: [{ name: 'CSV / Excel', extensions: ['csv', 'xlsx'] }],
+        };
+        const selection = parent
+          ? await dialog.showOpenDialog(parent, options)
+          : await dialog.showOpenDialog(options);
+        return {
+          kind: 'topics',
+          topics: selection.filePaths[0] ? await readBatchTopics(selection.filePaths[0]) : null,
+        };
+      }
+      if (command.action === 'quote') return { kind: 'quote', quote: batch.quote(command.input) };
+      if (moveController && command.action !== 'list') throw new ProviderError('storage');
+      if (command.action === 'start') launchBatch(batch.start(command.input, command.approvedUsd));
+      if (command.action === 'resume') launchBatch(batch.resume());
+      const state = batch.state();
+      return {
+        kind: 'state',
+        batch: state && {
+          ...state,
+          items: state.items.map((item) => ({
+            ...item,
+            file: item.file
+              ? scriptDraftPath(dataDir, mockMode, item.id, state.createdAt)
+              : undefined,
+          })),
+        },
+      };
+    }),
+  );
+  launchBatch(batch.restart());
   ipcMain.handle(IPC.scriptQuote, (_event, input: unknown) =>
-    aiResult(() => scriptQuote(aiService(), input)),
+    aiResult(() => scriptQuote(aiService(), input, settings.get().social)),
   );
   ipcMain.handle(IPC.scriptRun, (_event, input: unknown, approvedUsd: unknown) =>
     aiResult(() =>
       withLibrary(async (store, dir) => {
-        if (scriptQuote(aiService(), input).usd > z.number().nonnegative().parse(approvedUsd))
+        if (
+          scriptQuote(aiService(), input, settings.get().social).usd >
+          z.number().nonnegative().parse(approvedUsd)
+        )
           throw new ProviderError('price');
-        const result = await generateScript(input, store, aiService());
-        const saved = saveScriptDraft(dir, store, result, mockMode);
+        let costUsd = 0;
+        const service = aiService();
+        const result = await generateScript(
+          input,
+          store,
+          {
+            generateFor: (job, request, tokens, artworkId) =>
+              service.generateFor(job, request, tokens, artworkId, (usd) => {
+                costUsd += usd;
+              }),
+          },
+          settings.get().social,
+        );
+        const saved = saveScriptDraft(dir, store, result, mockMode, settings.get().brands, costUsd);
         revealable.add(saved.projectFile);
         return saved;
       }),
@@ -903,19 +1140,173 @@ function registerIpc(): void {
       });
     }),
   );
+  const qaInFlight = new Map<string, Promise<QaIssue[]>>();
+  const qa = (file: string, snapshot?: Project) =>
+    withLibrary(async (store, dir) => {
+      if (projectLocation(dir, file).area === 'trash') throw new ProviderError('invalid');
+      const project = snapshot ?? readProjectBackup(file).project;
+      const key = JSON.stringify([file, project.meta.updatedAt]);
+      const existing = qaInFlight.get(key);
+      if (existing) return existing;
+      const scan = (async () => {
+        const { inspect, audio } = await qaMedia(
+          project,
+          dirname(file),
+          (id, asset) => {
+            try {
+              const local = store.get(id);
+              // A project package can arrive on a machine that assigned the same ID to another asset.
+              return local.name === asset.name && local.source === asset.source
+                ? local.review
+                : undefined;
+            } catch {
+              return undefined;
+            }
+          },
+          libraryBinaries(),
+        );
+        return scanProjectQa(project, inspect, audio);
+      })();
+      qaInFlight.set(key, scan);
+      try {
+        return await scan;
+      } finally {
+        qaInFlight.delete(key);
+      }
+    });
+  ipcMain.handle(IPC.projectQa, async (_event, raw: unknown) => {
+    try {
+      return { ok: true, value: await qa(z.string().max(4096).parse(raw)) };
+    } catch (error) {
+      return asError(error);
+    }
+  });
+  async function requireQa(file: string, project: Project) {
+    if ((await qa(file, project)).some(({ level }) => level === 'block'))
+      throw new ProviderError('qaBlocked');
+  }
+  const queue = new ExportQueue(async (entry, signal, progress) => {
+    await renders.renderQueued(
+      entry.file,
+      entry.row.output,
+      entry.preset,
+      entry.overwrite,
+      signal,
+      (update) => progress(update.progress),
+      entry.snapshot,
+      !!settings.get().social?.enabled,
+    );
+    revealable.add(entry.row.output);
+    if (Notification.isSupported())
+      new Notification({
+        title: 'VoxMotion',
+        body: entry.row.project + ' · ' + entry.row.preset,
+      }).show();
+  });
+  if (app.isPackaged && !mockMode)
+    scheduleReleaseUpdates(
+      () => renders.busy || queue.hasWork() || batch.hasWork() || libraryBusy > 0,
+      () => (settings.get().language ?? systemLanguage()) === 'vi',
+    );
+  ipcMain.handle(IPC.exportQueue, (event, raw: unknown) =>
+    aiResult(async () => {
+      const command = queueCommand.parse(raw);
+      if (command.action === 'directory') {
+        const window = BrowserWindow.fromWebContents(event.sender);
+        const options = {
+          properties: ['openDirectory', 'createDirectory'] as ['openDirectory', 'createDirectory'],
+        };
+        const picked = window
+          ? await dialog.showOpenDialog(window, options)
+          : await dialog.showOpenDialog(options);
+        return { ...queue.state(), directory: picked.filePaths[0] };
+      }
+      if (command.action === 'add' || command.action === 'plan') {
+        const plan: { requested: string; output: string; collision: boolean }[] = [];
+        const reserved = queue.reserved();
+        let snapshot: Parameters<ExportQueue['add']>[5];
+        await withApprovedCut(
+          dataDir,
+          command.file,
+          settings.get().pronunciation,
+          async (project) => {
+            if (command.action === 'add') await requireQa(command.file, project);
+            snapshot = project;
+            const date = command.timestamp ? new Date(command.timestamp) : new Date();
+            for (const [version, preset] of command.presets.entries()) {
+              const folder =
+                command.directory || preset.directory || join(dirname(command.file), 'exports');
+              if (!isAbsolute(folder)) throw new ProviderError('invalid');
+              const name = exportStem(
+                command.template,
+                project.meta.title,
+                preset,
+                date,
+                version + 1,
+              );
+              const overwrite = command.collision === 'overwrite';
+              const output = queueDestination(folder, name, preset.format, overwrite, reserved);
+              const requested = join(
+                folder,
+                name + (preset.format === 'png' ? '' : '.' + preset.format),
+              );
+              plan.push({
+                requested,
+                output,
+                collision: exportArtifacts(
+                  requested,
+                  preset.format,
+                  preset.subtitles === 'sidecar',
+                ).some((path) => reserved.has(path) || existsSync(path)),
+              });
+              for (const artifact of exportArtifacts(
+                output,
+                preset.format,
+                preset.subtitles === 'sidecar',
+              ))
+                reserved.add(artifact);
+            }
+          },
+        );
+        if (command.action === 'plan') return { ...queue.state(), plan };
+        for (const [index, item] of plan.entries())
+          queue.add(
+            command.file,
+            snapshot!.meta.title,
+            command.presets[index]!,
+            item.output,
+            command.collision === 'overwrite',
+            snapshot,
+          );
+        queue.pump();
+      } else if (command.action === 'concurrency') {
+        queue.concurrency = command.count;
+        queue.pump();
+      } else if ('id' in command) queue.control(command.action, command.id);
+      return queue.state();
+    }),
+  );
   ipcMain.handle(IPC.renderScript, async (_event, raw: unknown) => {
     try {
       const file = z.string().max(4096).parse(raw);
-      const result = await withApprovedCut(dataDir, file, settings.get().pronunciation, (project) =>
-        renders.renderDemo(project.settings.format, settings.get(), {
-          dir: dirname(file),
-          projectFile: file,
-          project,
-        }),
+      const result = await withApprovedCut(
+        dataDir,
+        file,
+        settings.get().pronunciation,
+        async (project) => {
+          await requireQa(file, project);
+          return renders.renderDemo(project.settings.format, settings.get(), {
+            dir: dirname(file),
+            projectFile: file,
+            project,
+          });
+        },
       );
       if (result.ok) revealable.add(result.value.output);
       return result;
     } catch (error) {
+      if (error instanceof ProviderError && error.code === 'qaBlocked')
+        return asError(new AppError('unsupportedFormat', 'Project QA blocked export'));
       return asError(error);
     }
   });

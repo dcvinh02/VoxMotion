@@ -5,10 +5,8 @@ import { audioPlan } from '@core/project/audio';
 import { MIX_RATE, mixPcm } from '@audio/mix';
 import type { RenderJob } from './renderProject';
 
-export async function masterAudio(
-  job: RenderJob,
-  video: string,
-  output: string,
+export async function prepareAudioMix(
+  job: Pick<RenderJob, 'project' | 'projectDir' | 'binariesDirectory' | 'signal'>,
   work: string,
   cancelSignal: RenderMediaOptions['cancelSignal'],
 ) {
@@ -50,7 +48,7 @@ export async function masterAudio(
     inputs.push({ clip, file });
   }
   const mix = join(work, 'mix.f32');
-  await mixPcm(inputs, duration, mix, job.signal);
+  await mixPcm(inputs, duration, mix, job.signal, job.project.settings.ducking);
   const pcm = ['-f', 'f32le', '-ar', String(MIX_RATE), '-ac', '2', '-i', mix];
   const target = `loudnorm=I=${job.project.settings.loudness}:TP=-2:LRA=11`;
   const analysis = await ffmpeg(
@@ -60,6 +58,17 @@ export async function masterAudio(
   const json = analysis.stderr.match(/\{\s*"input_i"[\s\S]*?\}/u)?.[0];
   if (!json) throw new Error('FFmpeg did not report audio loudness');
   const measured = JSON.parse(json) as Record<string, string>;
+  return { pcm, mix, measured, inputs, target, ffmpeg };
+}
+
+export async function masterAudio(
+  job: RenderJob,
+  video: string,
+  output: string,
+  work: string,
+  cancelSignal: RenderMediaOptions['cancelSignal'],
+) {
+  const { pcm, measured, target, ffmpeg } = await prepareAudioMix(job, work, cancelSignal);
   const fields = { I: 'input_i', TP: 'input_tp', LRA: 'input_lra', thresh: 'input_thresh' };
   const finite = Object.values(fields).every((key) => Number.isFinite(Number(measured[key])));
   job.signal?.throwIfAborted();

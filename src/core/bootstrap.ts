@@ -8,5 +8,6 @@ export interface BootstrapInfo {
   systemLanguage: Language;
   platform: 'darwin' | 'win32' | 'linux' | 'other';
   appVersion: string;
+  packaged?: boolean;
   mockMode?: boolean;
 }

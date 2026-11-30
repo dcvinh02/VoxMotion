@@ -20,6 +20,7 @@ export function loopRegion(length: number, bpm?: number, beatOffset = 0) {
 export function duckGain(
   sample: number,
   regions: readonly { start: number; end: number }[],
+  amount = 0.72,
 ): number {
   let factor = 1;
   for (const { start, end } of regions) {
@@ -30,7 +31,7 @@ export function duckGain(
         : sample < end
           ? 1
           : 1 - (sample - end) / 11520;
-    factor = Math.min(factor, 1 - level * 0.72);
+    factor = Math.min(factor, 1 - level * amount);
   }
   return factor;
 }
@@ -41,6 +42,7 @@ export async function mixPcm(
   duration: number,
   output: string,
   signal?: AbortSignal,
+  ducking = 0.72,
 ) {
   const descriptors: number[] = [];
   try {
@@ -145,7 +147,7 @@ export async function mixPcm(
           const gain =
             clip.gain *
             Math.min(1, fadeIn ? local / fadeIn : 1, fadeOut ? (length - 1 - local) / fadeOut : 1) *
-            (clip.kind === 'music' ? duckGain(sample, relevant) : 1);
+            (clip.kind === 'music' ? duckGain(sample, relevant, ducking) : 1);
           for (const channel of [0, 1]) {
             const amp =
               read(position, channel) * (1 - blend) +

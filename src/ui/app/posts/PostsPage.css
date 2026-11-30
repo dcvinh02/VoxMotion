@@ -1,0 +1,19 @@
+.vm-posts__card {
+  display: grid;
+  gap: var(--vm-space-3);
+  align-items: start;
+  justify-items: start;
+}
+.vm-posts__platforms {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--vm-space-3);
+  border: 1px solid var(--vm-color-border);
+  border-radius: var(--vm-radius-md);
+}
+.vm-posts__result {
+  width: 100%;
+  border-top: 1px solid var(--vm-color-border);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}

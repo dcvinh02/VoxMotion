@@ -30,10 +30,14 @@ export function ImportReview({
   api,
   categories,
   onChange,
+  onStaged,
+  onApproved,
 }: {
   api: VoxMotionApi;
   categories: LibraryCategory[];
   onChange: () => void;
+  onApproved?: (ids: readonly number[]) => void;
+  onStaged?: (pending: boolean) => void;
 }) {
   const { t, i18n } = useTranslation();
   const locale = i18n.language === 'en' ? 'en' : 'vi';
@@ -130,7 +134,9 @@ export function ImportReview({
       .then(
         (data) => {
           setResult(data);
+          if (data.count) onStaged?.(Array.isArray(request) || request.type !== 'approve');
           if (!Array.isArray(request) && request.type === 'approve') {
+            if (data.assetIds?.length) onApproved?.(data.assetIds);
             const ids = new Set(request.decisions.map(({ id }) => id));
             setDrafts((old) =>
               Object.fromEntries(Object.entries(old).filter(([id]) => !ids.has(id))),

@@ -197,6 +197,15 @@ export function syncVoiceTimeline(project: Project) {
     TrackSchema.parse({ id: prefix + kind, kind, clips: [] }),
   );
   const [scenes, voice, subtitles] = generated as [Track, Track, Track];
+  const visualTrack = TrackSchema.parse({
+    id: prefix + 'visual',
+    kind: 'visual',
+    depth: 1,
+    clips: [],
+  });
+  const soundTracks = (['music', 'sfx', 'ambience'] as const).map((kind) =>
+    TrackSchema.parse({ id: prefix + kind, kind, clips: [] }),
+  );
   const oldAudio = new Set(
     project.assets.filter((asset) => asset.id.startsWith(prefix)).map((asset) => asset.id),
   );
@@ -255,7 +264,10 @@ export function syncVoiceTimeline(project: Project) {
         props: {
           template: {
             id:
-              attached || (media && visual && script.brief?.imageIds?.includes(media.id))
+              attached ||
+              (media &&
+                visual &&
+                (visual.libraryAssetId || script.brief?.imageIds?.includes(media.id)))
                 ? 'photo'
                 : (draft?.template ?? 'list'),
             title: draft?.onScreen || scene.title,
@@ -264,6 +276,48 @@ export function syncVoiceTimeline(project: Project) {
         },
       }),
     );
+    for (const [slot, request] of (draft?.requests ?? []).entries()) {
+      const selection = draft?.matches[slot];
+      if (
+        request.kind === 'visual' &&
+        selection &&
+        ('library-' + selection.id !== visual?.id ||
+          (scenes.clips.at(-1)?.props.template as { id?: string })?.id !== 'photo')
+      ) {
+        const asset = project.assets.find(
+          (candidate) => candidate.id === 'library-' + selection.id,
+        );
+        if (asset && (asset.type === 'image' || asset.type === 'svg')) {
+          visualTrack.clips.push(
+            ClipSchema.parse({
+              id: id + '-visual-' + slot,
+              track: 'visual',
+              start,
+              duration,
+              assetRef: asset.id,
+              transform: { x: 0.73, y: 0.57, scale: 0.63 },
+              props: { editorLayer: true },
+            }),
+          );
+        }
+      }
+      const track = soundTracks.find((candidate) => candidate.kind === request.kind);
+      const match = draft?.matches[slot];
+      if (!track || !match) continue;
+      const asset = project.assets.find(
+        (candidate) => candidate.id === 'library-' + match.id && candidate.type === 'audio',
+      );
+      if (asset)
+        track.clips.push(
+          ClipSchema.parse({
+            id: id + '-sound-' + slot,
+            track: track.kind,
+            start,
+            duration,
+            assetRef: asset.id,
+          }),
+        );
+    }
     if (recording) {
       const ref = prefix + basename(recording.file);
       if (!project.assets.some((asset) => asset.id === ref))
@@ -297,7 +351,11 @@ export function syncVoiceTimeline(project: Project) {
     }
     start += duration;
   }
-  timeline.tracks = retained.concat(generated);
+  timeline.tracks = retained.concat(
+    generated,
+    visualTrack.clips.length ? [visualTrack] : [],
+    soundTracks.filter((track) => track.clips.length),
+  );
   timeline.durationInFrames = Math.max(
     1,
     start,

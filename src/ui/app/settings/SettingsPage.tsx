@@ -23,11 +23,11 @@ import { text, type TextRef } from '../../feedback/types';
 import type { Preferences } from '../usePreferences';
 import { SubtitleCard } from './SubtitleCard';
 import { TypographyCard } from './TypographyCard';
-import { AiSettings } from './AiSettings';
 import { SceneTemplateCard } from './SceneTemplateCard';
 import { MotionDemoCard } from './MotionDemoCard';
 import { PaperDemoCard } from './PaperDemoCard';
 import { RenderTestCard } from './RenderTestCard';
+import { routeHref } from '../routes';
 import './SettingsPage.css';
 
 const UPCOMING = ['one', 'two', 'three'] as const;
@@ -140,10 +140,9 @@ export function SettingsPage({ api, preferences, platform }: SettingsPageProps) 
         <Button
           size="sm"
           className="vm-settings__ai-link"
+          icon={<Icon name="sparkle" size={16} />}
           onClick={() => {
-            const section = document.getElementById('ai-settings');
-            section?.scrollIntoView({ block: 'start' });
-            section?.querySelector('button')?.focus({ preventScroll: true });
+            window.location.hash = routeHref('ai');
           }}
         >
           {t('ai.title')}
@@ -230,7 +229,6 @@ export function SettingsPage({ api, preferences, platform }: SettingsPageProps) 
           ))}
         </ul>
       </Card>
-      <AiSettings api={api} />
       <PronunciationCard api={api} />
 
       <ConfirmDialog

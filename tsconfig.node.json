@@ -2,21 +2,29 @@
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
     "composite": true,
-    "lib": ["ES2023"],
-    "types": ["node", "vite/client"]
+    "lib": ["ES2023", "DOM"],
+    "types": ["node", "vite/client"],
+    "jsx": "react-jsx"
   },
   "include": [
     "electron.vite.config.ts",
+    "electron.qa.config.ts",
     "vitest.config.mts",
     "src/main/**/*",
     "src/preload/**/*",
     "src/core/**/*",
     "src/logging/**/*",
     "src/providers/**/*",
-    "src/render/**/*",
+    "src/render/*.ts",
+    "src/render/__tests__/**/*",
+    "src/render/composition/sceneTypography.ts",
+    "src/render/composition/paperTexture.ts",
+    "src/render/composition/SceneTemplateView.tsx",
+    "src/render/composition/PaperLayer.tsx",
+    "src/render/composition/StyledText.tsx",
+    "src/render/composition/SubtitleView.tsx",
     "src/timeline/**/*",
     "src/library/**/*",
     "src/audio/**/*"
-  ],
-  "exclude": ["src/render/composition/**/*"]
+  ]
 }

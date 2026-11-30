@@ -1,4 +1,8 @@
-import { TEXT_STYLES, type TextStyle } from '@core/textStyles';
+import { applyQaFix, type QaIssue } from '@core/project/qa';
+import { MOTIONS, motionName } from '@core/motion';
+import { TEXT_STYLES, BUILTIN_FONTS, type TextStyle } from '@core/textStyles';
+import { subtitleSchema, SUBTITLE_STYLES } from '@core/project/subtitles';
+import { PAPER_MATERIALS } from '@core/paper';
 import { useRunTask, useTask } from '../../feedback/TaskContext';
 import { TaskProgress } from '../../feedback/TaskProgress';
 import { text } from '../../feedback/types';
@@ -11,6 +15,8 @@ import type { VoxVideoProps } from '../../../render/compositionProps';
 import { VIDEO_FORMATS, VIDEO_FORMAT_IDS } from '@core/project/formats';
 import { audioPlan } from '@core/project/audio';
 import {
+  ProjectSettingsSchema,
+  TimelineSchema,
   TrackSchema,
   timelineProblems,
   type Clip,
@@ -81,18 +87,42 @@ export function TimelineEditor({
   onDirty,
   next,
   onSave,
+  qaTarget,
 }: {
   api: VoxMotionApi;
   file: string;
   onDirty: (dirty: boolean) => void;
   next: () => void;
   onSave: () => void;
+  qaTarget?: { issue: QaIssue; fix: boolean };
 }) {
   const { t } = useTranslation();
   const [session, setSession] = useState<Session>();
   const [, refresh] = useState(0);
-  const [selected, select] = useState('');
-  const [frame, setFrame] = useState(0),
+  const [styleName, setStyleName] = useState('');
+  const [presets, setPresets] = useState<
+    Record<
+      string,
+      Pick<
+        Project['settings'],
+        | 'paper'
+        | 'paperIntensity'
+        | 'paperEdge'
+        | 'paperShadow'
+        | 'paperJitter'
+        | 'palette'
+        | 'ducking'
+      >
+    >
+  >(() => {
+    try {
+      return JSON.parse(localStorage.getItem('timeline-style-presets') ?? '{}');
+    } catch {
+      return {};
+    }
+  });
+  const [selected, select] = useState(qaTarget?.issue.clipId ?? '');
+  const [frame, setFrame] = useState(qaTarget?.issue.frame ?? 0),
     [zoom, setZoom] = useState(1),
     [snap, setSnap] = useState(true);
   const [query, search] = useState(''),
@@ -110,6 +140,25 @@ export function TimelineEditor({
     cut = project?.timeline;
   const lane = cut?.tracks.find((l) => l.clips.some((c) => c.id === selected)),
     clip = lane?.clips.find((c) => c.id === selected);
+  const journalKey = 'flow-cut:' + file;
+  function journal(value: Project, stamp: string) {
+    void api
+      .scriptEdit(file, {
+        action: 'cutCheckpoint',
+        updatedAt: stamp,
+        timeline: value.timeline,
+        settings: value.settings,
+      })
+      .catch(() => {});
+    try {
+      localStorage.setItem(
+        journalKey,
+        JSON.stringify({ stamp, timeline: value.timeline, settings: value.settings }),
+      );
+    } catch {
+      setError('storage');
+    }
+  }
   const dirty = !!session && session.history.current !== session.saved;
   useEffect(() => {
     onDirty(dirty);
@@ -125,7 +174,7 @@ export function TimelineEditor({
           setError('invalid');
           return;
         }
-        const { document, base } = r.data;
+        const { document, base, draft: checkpoint } = r.data;
         let s = sessions.get(file);
         if (!s || s.stamp !== document.meta.updatedAt) {
           document.timeline = lanes(document.timeline);
@@ -135,7 +184,34 @@ export function TimelineEditor({
             stamp: document.meta.updatedAt,
             base,
           };
+          if (checkpoint) s.history.push(checkpoint);
+          try {
+            const draft = JSON.parse(localStorage.getItem(journalKey) ?? 'null');
+            if (!checkpoint && draft?.stamp === s.stamp) {
+              const timeline = TimelineSchema.parse(draft.timeline);
+              const settings = ProjectSettingsSchema.parse(draft.settings);
+              const restored = { ...document, timeline, settings };
+              if (!timelineProblems(restored).length) s.history.push(restored);
+            }
+          } catch {
+            /* The saved project remains readable if the draft was invalid. */
+          }
           sessions.set(file, s);
+        }
+        if (qaTarget?.fix) {
+          const draft = structuredClone(s.history.current);
+          applyQaFix(draft, qaTarget.issue);
+          if (!timelineProblems(draft).length) {
+            s.history.push(draft);
+            void api
+              .scriptEdit(file, {
+                action: 'cutCheckpoint',
+                updatedAt: s.stamp,
+                timeline: draft.timeline,
+                settings: draft.settings,
+              })
+              .catch(() => {});
+          }
         }
         s.base = base;
         setSession(s);
@@ -144,7 +220,7 @@ export function TimelineEditor({
     return () => {
       current = false;
     };
-  }, [api, file]);
+  }, [api, file, journalKey, qaTarget]);
   useEffect(() => {
     const p = player.current;
     if (!p) return;
@@ -185,6 +261,7 @@ export function TimelineEditor({
     }
     setError('');
     history.push(d);
+    if (session) journal(d, session.stamp);
     refresh((v) => v + 1);
   }
   function seek(n: number) {
@@ -279,12 +356,14 @@ export function TimelineEditor({
       sessions.set(file, next);
       setSession(next);
       applyContent(target, asset, style);
+      journal(session.history.current, updatedAt);
     } catch {
       setError('storage');
     }
   }
   async function save() {
-    if (!session || !project) return;
+    if (!session || busy) return;
+    const snapshot = session.history.current;
 
     try {
       const op = runTask({
@@ -294,9 +373,10 @@ export function TimelineEditor({
           api.scriptEdit(file, {
             action: 'cutSave',
             updatedAt: session.stamp,
-            revision: project.script.history?.at(-1)?.id,
-            timeline: project.timeline,
-            format: project.settings.format,
+            revision: snapshot.script.history?.at(-1)?.id,
+            timeline: snapshot.timeline,
+            settings: snapshot.settings,
+            format: snapshot.settings.format,
           }),
       });
       setTaskId(op.id);
@@ -307,9 +387,11 @@ export function TimelineEditor({
       }
       const next = {
         ...session,
-        saved: session.history.current,
+        saved: snapshot,
         stamp: r.data.document.meta.updatedAt,
       };
+      if (session.history.current === snapshot) localStorage.removeItem(journalKey);
+      else journal(session.history.current, next.stamp);
       sessions.set(file, next);
       setSession(next);
       setError('');
@@ -323,6 +405,7 @@ export function TimelineEditor({
     if (!history) return;
     if (redo) history.redo();
     else history.undo();
+    if (session) journal(history.current, session.stamp);
     refresh((v) => v + 1);
   }
   const markers = useMemo(() => {
@@ -359,6 +442,7 @@ export function TimelineEditor({
   const size = VIDEO_FORMATS[project.settings.format],
     duration = cut.durationInFrames,
     fps = cut.fps;
+  const paperClip = clip?.track === 'scenes' || clip?.track === 'visual' ? clip : undefined;
   const visual = clip && (clip.track === 'visual' || clip.track === 'text');
   const local = clip ? Math.max(0, Math.min(clip.duration - 1, frame - clip.start)) : 0;
   const pose = clip ? poseAt(clip, local) : undefined;
@@ -449,66 +533,377 @@ export function TimelineEditor({
       {error && (
         <p role="alert">{error === 'invalid' ? t('cut.invalid') : t(`ai.errors.${error}`)}</p>
       )}
-      <div className="vm-tl-stage" style={{ aspectRatio: size.width / size.height }}>
-        <Player
-          ref={player}
-          component={Preview}
-          inputProps={{ project, assetBaseUrl: session.base }}
-          compositionWidth={size.width}
-          compositionHeight={size.height}
-          durationInFrames={duration}
-          fps={fps}
-          style={{ width: '100%', height: '100%' }}
-        />
-        {visual &&
-          pose &&
-          !clip.locked &&
-          frame >= clip.start &&
-          frame < clip.start + clip.duration && (
-            <div
-              className="vm-tl-handle"
-              style={{
-                left: pose.x * 100 + '%',
-                top: pose.y * 100 + '%',
-                rotate: pose.rotation + 'deg',
-              }}
+      <div className="vm-tl-preview-layout">
+        <aside className="vm-tl-inspector">
+          <h3>{t('cut.inspector')}</h3>
+          <label>
+            {t('cut.styleName')}
+            <input
+              maxLength={60}
+              value={styleName}
+              onChange={(e) => setStyleName(e.target.value)}
+            />
+          </label>
+          <button
+            type="button"
+            disabled={!styleName.trim()}
+            onClick={() => {
+              const {
+                paper,
+                paperIntensity,
+                paperEdge,
+                paperShadow,
+                paperJitter,
+                palette,
+                ducking,
+              } = project.settings;
+              const next = {
+                ...presets,
+                [styleName.trim()]: {
+                  paper,
+                  paperIntensity,
+                  paperEdge,
+                  paperShadow,
+                  paperJitter,
+                  palette,
+                  ducking,
+                },
+              };
+              localStorage.setItem('timeline-style-presets', JSON.stringify(next));
+              setPresets(next);
+              setStyleName('');
+            }}
+          >
+            {t('cut.saveStyle')}
+          </button>
+          {Object.entries(presets).map(([name, preset]) => (
+            <button
+              key={name}
+              type="button"
+              onClick={() =>
+                commit((d) => {
+                  Object.assign(d.settings, preset);
+                })
+              }
             >
-              {(['move', 'scale', 'rotation'] as const).map((tool) => (
-                <button
-                  key={tool}
-                  aria-label={t(`cut.${tool}`)}
-                  onPointerDown={(e) => {
-                    const rect = e.currentTarget.closest('.vm-tl-stage')!.getBoundingClientRect();
-                    player.current?.pause();
-                    gesture(e, (dx, dy, done) => {
-                      const values =
-                        tool === 'move'
-                          ? { x: pose.x + dx / rect.width, y: pose.y + dy / rect.height }
-                          : tool === 'scale'
-                            ? { scale: Math.max(0.05, pose.scale + (dx / rect.width) * 3) }
-                            : { rotation: pose.rotation + dx };
-                      if (done) {
-                        setLive(undefined);
-                        change((c) => keyPose(c, local, values));
-                      } else {
-                        const d = structuredClone(history!.current);
-                        keyPose(
-                          d.timeline.tracks
-                            .find((l) => l.id === lane!.id)!
-                            .clips.find((c) => c.id === clip.id)!,
-                          local,
-                          values,
-                        );
-                        setLive(d);
-                      }
+              <span
+                aria-hidden
+                className="vm-tl-paper-sample"
+                style={{
+                  background: PAPER_MATERIALS[preset.paper as keyof typeof PAPER_MATERIALS]?.color,
+                }}
+              />
+              {name}
+            </button>
+          ))}
+
+          <fieldset>
+            <legend>{t('cut.paper')}</legend>
+            {Object.entries(PAPER_MATERIALS).map(([name, material]) => (
+              <button
+                type="button"
+                key={name}
+                aria-pressed={(paperClip?.props.paper ?? project.settings.paper) === name}
+                onClick={() => {
+                  if (paperClip)
+                    change((c) => {
+                      c.props.paper = name;
                     });
-                  }}
+                  else
+                    commit((d) => {
+                      d.settings.paper = name;
+                    });
+                }}
+              >
+                <span
+                  aria-hidden
+                  className="vm-tl-paper-sample"
+                  style={{ background: material.color }}
+                />
+                {name}
+              </button>
+            ))}
+          </fieldset>
+          <label>
+            {t('cut.paperIntensity')}
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={project.settings.paperIntensity}
+              onChange={(e) =>
+                commit((d) => {
+                  d.settings.paperIntensity = e.target.valueAsNumber;
+                })
+              }
+            />
+          </label>
+          {typeof paperClip?.props.paper === 'string' && (
+            <button
+              type="button"
+              onClick={() =>
+                commit((d) => {
+                  d.settings.paper = String(paperClip.props.paper);
+                  for (const track of d.timeline.tracks)
+                    if (track.kind === 'scenes' || track.kind === 'visual')
+                      for (const scene of track.clips) if (!scene.locked) delete scene.props.paper;
+                })
+              }
+            >
+              {t('cut.applyVideo')}
+            </button>
+          )}
+          {clip && ['scenes', 'visual', 'text'].includes(clip.track) && (
+            <>
+              {(clip.track === 'scenes'
+                ? (['enter', 'exit', 'transition'] as const)
+                : (['enter', 'exit', 'breathing'] as const)
+              ).map((group) => {
+                const names = Object.keys(MOTIONS)
+                  .map(motionName)
+                  .filter((name) => name && MOTIONS[name].group === group);
+                return (
+                  <fieldset key={group}>
+                    <legend>{t(`cut.${group}`)}</legend>
+                    {names.map(
+                      (name) =>
+                        name && (
+                          <button
+                            key={name}
+                            type="button"
+                            disabled={clip.locked}
+                            aria-pressed={clip.effects.some((effect) => effect.name === name)}
+                            onClick={() =>
+                              change((c) => {
+                                const selected = c.effects.some((effect) => effect.name === name);
+                                c.effects = c.effects.filter((effect) => {
+                                  const known = motionName(effect.name);
+                                  return !known || MOTIONS[known].group !== group;
+                                });
+                                if (!selected) c.effects.push({ name, params: {} });
+                              })
+                            }
+                          >
+                            {name}
+                          </button>
+                        ),
+                    )}
+                  </fieldset>
+                );
+              })}
+            </>
+          )}
+          {clip?.track === 'text' && (
+            <fieldset>
+              <legend>{t('cut.text')}</legend>
+              {TEXT_STYLES.map((style) => (
+                <button
+                  key={style.name}
+                  type="button"
+                  disabled={clip.locked}
+                  style={{ color: style.ink, background: style.paper }}
+                  onClick={() =>
+                    change((c) => {
+                      c.assetRef = null;
+                      c.props.textStyle = style;
+                    })
+                  }
                 >
-                  {tool === 'move' ? '✥' : tool === 'scale' ? '⤢' : '↻'}
+                  {style.name}
                 </button>
               ))}
-            </div>
+              {BUILTIN_FONTS.map((font) => (
+                <button
+                  key={font}
+                  type="button"
+                  disabled={clip.locked}
+                  onClick={() =>
+                    change((c) => {
+                      c.assetRef = null;
+                      c.props.textStyle = {
+                        ...TEXT_STYLES[0],
+                        ...(c.props.textStyle as object),
+                        font,
+                      };
+                    })
+                  }
+                >
+                  {font}
+                </button>
+              ))}
+            </fieldset>
           )}
+          {clip?.track === 'subtitles' && (
+            <fieldset>
+              <legend>{t('cut.subtitles')}</legend>
+              {SUBTITLE_STYLES.map((style) => (
+                <button
+                  key={style}
+                  type="button"
+                  disabled={clip.locked}
+                  onClick={() =>
+                    change((c) => {
+                      const subtitle = subtitleSchema.safeParse(c.props.subtitles);
+                      if (subtitle.success) c.props.subtitles = { ...subtitle.data, style };
+                    })
+                  }
+                >
+                  {style}
+                </button>
+              ))}
+            </fieldset>
+          )}
+          <button
+            type="button"
+            onClick={() =>
+              commit((d) => {
+                const papers = Object.keys(PAPER_MATERIALS);
+                const transitions = Object.keys(MOTIONS)
+                  .map(motionName)
+                  .filter((name) => name && MOTIONS[name].group === 'transition');
+                d.settings.paper = papers[Math.floor(Math.random() * papers.length)]!;
+                for (const track of d.timeline.tracks)
+                  if (track.kind === 'scenes')
+                    for (const c of track.clips)
+                      if (!c.locked) {
+                        delete c.props.paper;
+                        c.effects = c.effects.filter((effect) => {
+                          const name = motionName(effect.name);
+                          return !name || MOTIONS[name].group !== 'transition';
+                        });
+                        const name = transitions[Math.floor(Math.random() * transitions.length)];
+                        if (name) c.effects.push({ name, params: {} });
+                      }
+              })
+            }
+          >
+            {t('cut.shuffle')}
+          </button>
+          {(['paperEdge', 'paperShadow', 'paperJitter'] as const).map((key) => (
+            <label key={key}>
+              {t(`cut.${key}`)}
+              <input
+                type="range"
+                min={0}
+                max={2}
+                step={0.05}
+                value={project.settings[key] ?? 1}
+                onChange={(e) =>
+                  commit((d) => {
+                    d.settings[key] = e.target.valueAsNumber;
+                  })
+                }
+              />
+            </label>
+          ))}
+          <label>
+            {t('cut.palette')}
+            <input
+              type="color"
+              value={project.settings.palette[0] ?? '#a54e37'}
+              onChange={(e) =>
+                commit((d) => {
+                  d.settings.palette = [e.target.value, ...d.settings.palette.slice(1)];
+                })
+              }
+            />
+          </label>
+          <label>
+            {t('cut.ducking')}
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={project.settings.ducking ?? 0.72}
+              onChange={(e) =>
+                commit((d) => {
+                  d.settings.ducking = e.target.valueAsNumber;
+                })
+              }
+            />
+          </label>
+          {lane && ['voice', 'music', 'sfx', 'ambience'].includes(lane.kind) && (
+            <label>
+              {t('cut.volume')}
+              <input
+                type="range"
+                min={0}
+                max={2}
+                step={0.05}
+                value={lane.volume}
+                onChange={(e) =>
+                  commit((d) => {
+                    d.timeline.tracks.find((track) => track.id === lane.id)!.volume =
+                      e.target.valueAsNumber;
+                  })
+                }
+              />
+            </label>
+          )}
+        </aside>
+        <div className="vm-tl-stage" style={{ aspectRatio: size.width / size.height }}>
+          <Player
+            initialFrame={Math.min(duration - 1, qaTarget?.issue.frame ?? 0)}
+            ref={player}
+            component={Preview}
+            inputProps={{ project, assetBaseUrl: session.base }}
+            compositionWidth={size.width}
+            compositionHeight={size.height}
+            durationInFrames={duration}
+            fps={fps}
+            style={{ width: '100%', height: '100%' }}
+          />
+          {visual &&
+            pose &&
+            !clip.locked &&
+            frame >= clip.start &&
+            frame < clip.start + clip.duration && (
+              <div
+                className="vm-tl-handle"
+                style={{
+                  left: pose.x * 100 + '%',
+                  top: pose.y * 100 + '%',
+                  rotate: pose.rotation + 'deg',
+                }}
+              >
+                {(['move', 'scale', 'rotation'] as const).map((tool) => (
+                  <button
+                    key={tool}
+                    aria-label={t(`cut.${tool}`)}
+                    onPointerDown={(e) => {
+                      const rect = e.currentTarget.closest('.vm-tl-stage')!.getBoundingClientRect();
+                      player.current?.pause();
+                      gesture(e, (dx, dy, done) => {
+                        const values =
+                          tool === 'move'
+                            ? { x: pose.x + dx / rect.width, y: pose.y + dy / rect.height }
+                            : tool === 'scale'
+                              ? { scale: Math.max(0.05, pose.scale + (dx / rect.width) * 3) }
+                              : { rotation: pose.rotation + dx };
+                        if (done) {
+                          setLive(undefined);
+                          change((c) => keyPose(c, local, values));
+                        } else {
+                          const d = structuredClone(history!.current);
+                          keyPose(
+                            d.timeline.tracks
+                              .find((l) => l.id === lane!.id)!
+                              .clips.find((c) => c.id === clip.id)!,
+                            local,
+                            values,
+                          );
+                          setLive(d);
+                        }
+                      });
+                    }}
+                  >
+                    {tool === 'move' ? '✥' : tool === 'scale' ? '⤢' : '↻'}
+                  </button>
+                ))}
+              </div>
+            )}
+        </div>
       </div>
       <div className="vm-tl-bar">
         <button aria-label={t('cut.play')} onClick={() => player.current?.toggle()}>

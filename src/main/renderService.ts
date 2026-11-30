@@ -1,3 +1,4 @@
+import { addBrandBookends } from '../core/brand';
 import { mkdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -94,11 +95,12 @@ export class RenderService {
       appendRunLog(folder.dir, { event: 'render started', format });
       output = exportFileFor(folder.dir, format);
       mkdirSync(dirname(output), { recursive: true });
-      checkDiskSpace(folder.project, dirname(output));
+      checkDiskSpace(addBrandBookends(folder.project), dirname(output));
       mkdirSync(tmpDir, { recursive: true });
 
       const job: WorkerJob = {
         projectFile: folder.projectFile,
+        exportPosts: !!settings.social?.enabled,
         projectDir: folder.dir,
         output,
         bundleDir: runtime.bundleDir,
@@ -148,7 +150,50 @@ export class RenderService {
     }
   }
 
-  private runWorker(job: WorkerJob, tmpDir: string): Promise<RenderResult> {
+  async renderQueued(
+    projectFile: string,
+    output: string,
+    preset: NonNullable<WorkerJob['preset']>,
+    overwrite: boolean,
+    signal: AbortSignal,
+    onProgress: (progress: RenderProgress) => void,
+    snapshot?: WorkerJob['snapshot'],
+    exportPosts?: boolean,
+  ) {
+    const runtime = this.options.runtime();
+    if (runtime.missing.length) throw new AppError('fileNotFound', runtime.missing.join(', '));
+    const staging = join(dirname(output), '.vox-export-' + randomUUID());
+    const tmpDir = join(this.options.dataDir(), 'cache', 'render-tmp', randomUUID());
+    mkdirSync(tmpDir, { recursive: true });
+    try {
+      signal.throwIfAborted();
+      return await this.runWorker(
+        {
+          projectFile,
+          projectDir: dirname(projectFile),
+          output,
+          preset,
+          snapshot,
+          exportPosts,
+          overwrite,
+          staging,
+          bundleDir: runtime.bundleDir,
+          browserExecutable: runtime.browserExecutable,
+          binariesDirectory: runtime.binariesDirectory,
+        },
+        tmpDir,
+        { signal, onProgress },
+      );
+    } finally {
+      await removeWithRetry(tmpDir);
+      await removeWithRetry(staging);
+    }
+  }
+  private runWorker(
+    job: WorkerJob,
+    tmpDir: string,
+    queued?: { signal: AbortSignal; onProgress: (progress: RenderProgress) => void },
+  ): Promise<RenderResult> {
     return new Promise((resolve, reject) => {
       // Temporary files of the browser and FFmpeg go to tmpDir, which is always deleted afterwards.
       const worker = utilityProcess.fork(this.options.workerPath, [], {
@@ -157,7 +202,15 @@ export class RenderService {
         stdio: 'pipe',
       });
       const state = { worker, cancelled: false };
-      this.current = state;
+      if (!queued) this.current = state;
+      const abort = () => {
+        state.cancelled = true;
+        worker.postMessage({ type: 'cancel' });
+        setTimeout(() => {
+          if (!exited) worker.kill();
+        }, CANCEL_GRACE_MS).unref();
+      };
+      queued?.signal.addEventListener('abort', abort, { once: true });
       let settled = false;
       let exited = false;
       // Settle only once the worker process has really ended, so its files can be removed.
@@ -165,7 +218,8 @@ export class RenderService {
         if (settled) return;
         settled = true;
         const done = () => {
-          this.current = null;
+          if (!queued) this.current = null;
+          queued?.signal.removeEventListener('abort', abort);
           fn();
         };
         if (exited) {
@@ -185,7 +239,8 @@ export class RenderService {
         this.options.log.debug('render worker', String(chunk).slice(0, 2000)),
       );
       worker.on('message', (message: WorkerMessage) => {
-        if (message.type === 'progress') this.options.onProgress(message.progress);
+        if (message.type === 'progress')
+          (queued?.onProgress ?? this.options.onProgress)(message.progress);
         else if (message.type === 'done') finish(() => resolve(message.result));
         else if (message.type === 'error')
           finish(() => reject(new AppError(asKind(message.error.kind), message.error.message)));
@@ -200,7 +255,10 @@ export class RenderService {
           ),
         );
       });
-      worker.on('spawn', () => worker.postMessage({ type: 'start', job }));
+      worker.on('spawn', () => {
+        worker.postMessage({ type: 'start', job });
+        if (queued?.signal.aborted) abort();
+      });
     });
   }
 }

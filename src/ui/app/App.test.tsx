@@ -41,9 +41,11 @@ describe('App shell', () => {
     expect(links.map((l) => l.textContent)).toEqual([
       'Trang chính',
       'Dự án',
+      'Tạo hàng loạt',
       'Kho',
       'Thương hiệu',
       'Bài đăng',
+      'AI',
       'Chi phí',
       'Cài đặt',
     ]);
@@ -106,7 +108,8 @@ describe('App shell', () => {
   it('opens the script form from the create button', async () => {
     setup();
     await userEvent.click(screen.getByRole('button', { name: 'Tạo video mới' }));
-    expect(await screen.findByRole('heading', { name: 'Sinh kịch bản' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Ý tưởng video' })).toBeTruthy();
+    expect(screen.getByTestId('flow-topic')).toBeTruthy();
   });
 
   it('hides development pages unless they are provided', async () => {

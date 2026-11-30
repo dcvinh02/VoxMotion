@@ -49,7 +49,11 @@ it('searches 50,000 assets with accent folding, synonyms, subtree and normalized
       store.search({ text: 'cat', labels: ['dong vat'], categoryId: animals.id }).items,
     ).toHaveLength(24);
     expect(store.search({ text: 'cat', categoryId: nature.id }).items).toEqual([]);
-    expect(store.candidates({ text: 'forest' }).items).toHaveLength(12);
+    const suggestionStart = performance.now();
+    const suggestions = store.candidates({ text: 'forest', kinds: ['image'] }).items;
+    expect(performance.now() - suggestionStart).toBeLessThan(300);
+    expect(suggestions).toHaveLength(12);
+    expect(suggestions.every((item) => item.categoryId === nature.id)).toBe(true);
     expect(store.summary(180)).toContain('50000');
     expect(store.summary(180).length).toBeLessThanOrEqual(180);
   } finally {

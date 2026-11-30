@@ -267,3 +267,207 @@ describe('render the 10 s demo', () => {
     );
   });
 });
+
+it('renders a portable project from a separate data folder', async () => {
+  const { copyProject, nextProjectFolder, readProjectBackup } =
+    await import('../../main/projectWorkspace');
+  const source = prepareDemoProject(data, '1:1');
+  const portable = copyProject(source.projectFile, join(data, 'portable'));
+  const other = join(data, 'receiver');
+  ensureDataLayout(other);
+  const file = copyProject(portable, nextProjectFolder(other), true);
+  const projectDir = join(file, '..');
+  const output = exportFileFor(projectDir, '1:1');
+  const result = await renderProject({
+    project: readProjectBackup(file).project,
+    projectDir,
+    output,
+    bundleDir: runtime.bundleDir,
+    browserExecutable: runtime.browserExecutable,
+  });
+  expect(result.durationInFrames).toBe(300);
+  expect((await probe(output)).streams.some((stream) => stream.codec_type === 'audio')).toBe(true);
+});
+
+it('exports three projects with three concurrent presets and verifies codecs', async () => {
+  const { ExportQueue } = await import('../../main/exportQueue');
+  const { renderPreset } = await import('../presetExport');
+  const { defaultExportPreset } = await import('@core/project/exportQueue');
+  const projects = Array.from({ length: 3 }, (_, index) =>
+    prepareDemoProject(data, '1:1', new Date(Date.UTC(2026, 0, index + 1))),
+  );
+  const options = [
+    ['mp4', 'h264', 'h264'],
+    ['mp4', 'h265', 'hevc'],
+    ['mov', 'prores', 'prores'],
+    ['webm', 'vp9', 'vp9'],
+    ['gif', 'h264', 'gif'],
+    ['png', 'h264', 'png'],
+    ['m4a', 'h264', 'aac'],
+    ['mov', 'h264', 'h264'],
+    ['mov', 'h265', 'hevc'],
+  ] as const;
+  const cut = (project: (typeof projects)[number]['project']) => ({
+    ...project,
+    timeline: {
+      ...project.timeline,
+      durationInFrames: 30,
+      tracks: project.timeline.tracks
+        .filter((track) => track.kind !== 'subtitles')
+        .map((track) => ({
+          ...track,
+          clips: track.clips
+            .filter((clip) => clip.start < 30)
+            .map((clip) => ({ ...clip, duration: Math.min(clip.duration, 30 - clip.start) })),
+        })),
+    },
+  });
+  const queue = new ExportQueue(async (entry, signal, report) => {
+    const project = projects.find((item) => item.projectFile === entry.file)!;
+    await renderPreset(
+      {
+        project: cut(project.project),
+        projectDir: project.dir,
+        output: entry.row.output,
+        bundleDir: runtime.bundleDir,
+        browserExecutable: runtime.browserExecutable,
+        signal,
+        onProgress: (p) => report(p.progress),
+      },
+      entry.preset,
+      false,
+    );
+  });
+  queue.concurrency = 3;
+  for (const [index, [format, codec]] of options.entries()) {
+    const project = projects[Math.floor(index / 3)]!;
+    const preset = {
+      ...defaultExportPreset,
+      name: format + '-' + codec,
+      ratio: 'custom' as const,
+      width: 192,
+      height: 192,
+      format,
+      codec,
+      fps: 24 as const,
+    };
+    queue.add(
+      project.projectFile,
+      'Project ' + Math.floor(index / 3),
+      preset,
+      join(data, 'format-' + index + (format === 'png' ? '' : '.' + format)),
+    );
+  }
+  queue.pump();
+  expect(queue.state().rows.filter((row) => row.status === 'running')).toHaveLength(3);
+  await vi.waitUntil(
+    () =>
+      queue.state().rows.some((row) => row.status === 'failed') ||
+      queue.state().rows.every((row) => row.status === 'done'),
+    { timeout: 180000, interval: 250 },
+  );
+  expect(queue.state().rows.filter((row) => row.status === 'failed')).toEqual([]);
+  for (const [index, row] of queue.state().rows.entries()) {
+    const [format, , codec] = options[index]!;
+    const { stdout } = await RenderInternals.callFf({
+      bin: 'ffprobe',
+      args: [
+        '-v',
+        'error',
+        '-show_streams',
+        '-of',
+        'json',
+        format === 'png' ? join(row.output, '000001.png') : row.output,
+      ],
+      indent: false,
+      logLevel: 'error',
+      binariesDirectory: null,
+      cancelSignal: undefined,
+    });
+    expect(
+      (JSON.parse(stdout) as { streams: { codec_name: string }[] }).streams.some(
+        (stream) => stream.codec_name === codec,
+      ),
+    ).toBe(true);
+  }
+
+  const abort = new AbortController();
+  const source = projects[0]!;
+  const output = join(data, 'abort.mp4');
+  await expect(
+    renderPreset(
+      {
+        project: source.project,
+        projectDir: source.dir,
+        output,
+        bundleDir: runtime.bundleDir,
+        browserExecutable: runtime.browserExecutable,
+        signal: abort.signal,
+        onProgress: (value) => {
+          if (value.progress > 0.02) abort.abort();
+        },
+      },
+      defaultExportPreset,
+      false,
+    ),
+  ).rejects.toThrow();
+  expect(existsSync(output)).toBe(false);
+  expect(readdirSync(data).filter((name) => name.startsWith('.vox-export-'))).toEqual([]);
+});
+
+it('exports local post covers at every platform size and keeps unsupported posts out', async () => {
+  const { SOCIAL_PLATFORMS, platform } = await import('@core/project/social');
+  const folder = prepareDemoProject(data, '16:9');
+  const project = folder.project;
+  project.script.posts = platform.options.map((platform) => ({
+    platform,
+    title: 'Trees and shade',
+    body: 'Explore the changing street.',
+    hashtags: ['#trees'],
+    claims: [],
+    issues: [],
+    cover: true,
+  }));
+  project.script.posts[0]!.issues = ['unsupported'];
+  const output = join(data, 'social.mp4');
+  await renderProject({
+    project,
+    projectDir: folder.dir,
+    output,
+    bundleDir: runtime.bundleDir,
+    browserExecutable: runtime.browserExecutable,
+    exportPosts: true,
+  });
+  for (const post of project.script.posts) {
+    const stem = join(data, 'social-post-' + post.platform.toLowerCase());
+    if (post.issues.length) {
+      expect(existsSync(stem + '.txt')).toBe(false);
+      expect(existsSync(stem + '.png')).toBe(false);
+      continue;
+    }
+    expect(readFileSync(stem + '.txt', 'utf8')).toContain(post.title);
+    const cover = PNG.sync.read(readFileSync(stem + '.png'));
+    const expected = SOCIAL_PLATFORMS[post.platform];
+    expect([cover.width, cover.height]).toEqual([expected.width, expected.height]);
+  }
+  project.script.posts[0]!.issues = [];
+  const { renderPreset } = await import('../presetExport');
+  const { defaultExportPreset } = await import('@core/project/exportQueue');
+  await renderPreset(
+    {
+      project: {
+        ...project,
+        script: { ...project.script, posts: project.script.posts.slice(0, 1) },
+      },
+      projectDir: folder.dir,
+      output: join(data, 'vertical.gif'),
+      bundleDir: runtime.bundleDir,
+      browserExecutable: runtime.browserExecutable,
+      exportPosts: true,
+    },
+    { ...defaultExportPreset, ratio: 'custom', width: 160, height: 160, format: 'gif', fps: 24 },
+    false,
+  );
+  const vertical = PNG.sync.read(readFileSync(join(data, 'vertical-post-tiktok.png')));
+  expect([vertical.width, vertical.height]).toEqual([1080, 1920]);
+});

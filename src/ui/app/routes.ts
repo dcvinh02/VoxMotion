@@ -5,10 +5,12 @@ import type { IconName } from '../components/Icon';
 export const NAV_ROUTES = [
   { id: 'home', icon: 'home', group: 'create' },
   { id: 'projects', icon: 'film', group: 'create' },
+  { id: 'batch', icon: 'list', group: 'create' },
   { id: 'library', icon: 'library', group: 'create' },
   { id: 'brand', icon: 'brand', group: 'publish' },
   { id: 'posts', icon: 'posts', group: 'publish' },
-  { id: 'costs', icon: 'list', group: 'system' },
+  { id: 'ai', icon: 'sparkle', group: 'system' },
+  { id: 'costs', icon: 'coins', group: 'system' },
   { id: 'settings', icon: 'settings', group: 'system' },
 ] as const satisfies readonly {
   id: string;
@@ -19,7 +21,10 @@ export const NAV_ROUTES = [
 export type MainRouteId = (typeof NAV_ROUTES)[number]['id'];
 export type NavRoute = (typeof NAV_ROUTES)[number];
 /** Sections that still show a placeholder page. */
-export type PlaceholderRouteId = Exclude<MainRouteId, 'home' | 'settings' | 'costs' | 'projects'>;
+export type PlaceholderRouteId = Exclude<
+  MainRouteId,
+  'home' | 'settings' | 'costs' | 'projects' | 'ai' | 'brand' | 'posts' | 'batch'
+>;
 
 export const DEFAULT_ROUTE: MainRouteId = 'home';
 

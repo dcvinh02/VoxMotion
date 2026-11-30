@@ -1,3 +1,4 @@
+import { AiAction } from '../ai/AiAction';
 import { Dialog } from '../../components/Dialog';
 import type { VoiceProgress } from '../../../core/project/scriptEditor';
 import { PronunciationEditor } from '../settings/PronunciationCard';
@@ -85,7 +86,7 @@ export function ScriptEditor({
     (state: EditorState) => {
       setProject(state);
       onState?.(state);
-      setScenes(state.scenes);
+      setScenes(state.draftScenes ?? state.scenes);
     },
     [onState],
   );
@@ -202,6 +203,10 @@ export function ScriptEditor({
 
   function change(next: EditableScene[]) {
     setScenes(next);
+    if (sceneEdits.safeParse(next).success)
+      void api
+        .scriptEdit(file, { action: 'sceneCheckpoint', revision: project?.revision, scenes: next })
+        .catch(() => {});
     localStorage.setItem(
       'flow-scenes:' + file,
       JSON.stringify({ revision: project?.revision, scenes: next }),
@@ -507,9 +512,14 @@ export function ScriptEditor({
                       >
                         {t('scriptEditor.addClaim')}
                       </Button>
-                      <Button size="sm" disabled={dirty} onClick={() => rewrite(scene.id)}>
+                      <AiAction
+                        job="script"
+                        size="sm"
+                        disabled={dirty}
+                        onClick={() => rewrite(scene.id)}
+                      >
                         {t('scriptEditor.rewriteScene')}
-                      </Button>
+                      </AiAction>
                     </div>
                   </article>
                 );
@@ -554,9 +564,9 @@ export function ScriptEditor({
                   }}
                 />
               </label>
-              <Button disabled={dirty} onClick={() => rewrite()}>
+              <AiAction job="script" disabled={dirty} onClick={() => rewrite()}>
                 {t('scriptEditor.rewriteAll')}
-              </Button>
+              </AiAction>
 
               <PronunciationEditor
                 api={api}
@@ -677,7 +687,9 @@ export function ScriptEditor({
               >
                 {t('ai.voices')}
               </Button>
-              <Button
+              <AiAction
+                job="voice"
+                voiceProvider={voice.provider}
                 hidden={!voiceStep}
                 disabled={
                   dirty || blocked || !project.approved || !voiceChoice.safeParse(voice).success
@@ -686,7 +698,7 @@ export function ScriptEditor({
                 onClick={() => quoteVoice()}
               >
                 {t(project.approved ? 'scriptEditor.generateVoice' : 'scriptEditor.approveVoice')}
-              </Button>
+              </AiAction>
             </div>
             <div hidden={!voiceStep}>
               {generated !== undefined && (
@@ -703,13 +715,15 @@ export function ScriptEditor({
                   }}
                 />
               </label>
-              <Button
+              <AiAction
+                job="voice"
+                voiceProvider={voice.provider}
                 size="sm"
                 disabled={dirty || !sample.trim() || !voiceChoice.safeParse(voice).success}
                 onClick={() => quoteVoice(true)}
               >
                 {t('scriptEditor.preview')}
-              </Button>
+              </AiAction>
               {audio && <audio controls src={audio} />}
             </div>
             {quote && (

@@ -46,6 +46,8 @@ export interface ColorTokens {
   warningText: string;
   /** Neutral information (notices, tips). */
   infoText: string;
+  /** Single-series chart marks (validated for both themes with the dataviz checks). */
+  chartSeries: string;
   tooltipBg: string;
   tooltipText: string;
   /** Dimmed layer behind dialogs. */
@@ -87,6 +89,7 @@ export const colors: Record<ResolvedTheme, ColorTokens> = {
     successText: '#067647',
     warningText: '#8A4B00',
     infoText: '#1F5BA8',
+    chartSeries: '#94690A',
     tooltipBg: brand.black,
     tooltipText: '#F4F2EE',
     overlay: 'rgba(17, 17, 17, 0.5)',
@@ -120,6 +123,7 @@ export const colors: Record<ResolvedTheme, ColorTokens> = {
     successText: '#6EE7A8',
     warningText: '#FFC857',
     infoText: '#8EBBFF',
+    chartSeries: '#B8890F',
     tooltipBg: '#F4F2EE',
     tooltipText: brand.black,
     overlay: 'rgba(4, 4, 6, 0.72)',

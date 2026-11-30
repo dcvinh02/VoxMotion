@@ -231,12 +231,17 @@ export class AiService {
     );
   }
 
+  remainingBudget() {
+    return Math.max(0, this.data.budget.limitUsd - this.spent() - this.reserved);
+  }
+
   private async run<T extends { usage: Usage }>(
     provider: string,
     model: string,
     maximum: Usage,
     invoke: () => Promise<T>,
     artworkId?: string,
+    charged?: (usd: number) => void,
   ) {
     const started = Date.now();
     const data = { provider, model };
@@ -272,6 +277,7 @@ export class AiService {
           { provider, model, usd, artworkId, date: new Date().toISOString() },
         ],
       });
+      charged?.(usd);
       this.log?.({
         category: 'ai',
         message: 'AI request completed',
@@ -305,6 +311,7 @@ export class AiService {
     request: Parameters<LLMProvider['generate']>[0],
     maxInputTokens: number,
     artworkId?: string,
+    charged?: (usd: number) => void,
   ) {
     const llm = this.adapters(provider).llm;
     if (!llm) throw new ProviderError('invalid');
@@ -314,6 +321,7 @@ export class AiService {
       { input: maxInputTokens, output: request.maxTokens },
       () => llm.generate(request),
       artworkId,
+      charged,
     );
   }
 
@@ -336,6 +344,7 @@ export class AiService {
     request: Omit<Parameters<LLMProvider['generate']>[0], 'model'>,
     maxInputTokens: number,
     artworkId?: string,
+    charged?: (usd: number) => void,
   ) {
     const route = this.data.routes[job];
     if (!route && this.mock) {
@@ -346,6 +355,7 @@ export class AiService {
         {},
         () => llm.generate({ ...request, model: 'demo-editorial' }),
         artworkId,
+        charged,
       );
     }
     if (!route) throw new ProviderError('missingKey');
@@ -354,6 +364,7 @@ export class AiService {
       { ...request, model: route.model },
       maxInputTokens,
       artworkId,
+      charged,
     );
   }
 
@@ -368,11 +379,20 @@ export class AiService {
     return this.adapters(provider).tts;
   }
 
-  synthesize(provider: string, request: Parameters<TTSProvider['synthesize']>[0]) {
+  synthesize(
+    provider: string,
+    request: Parameters<TTSProvider['synthesize']>[0],
+    charged?: (usd: number) => void,
+  ) {
     const tts = this.speechAdapter(provider);
     if (!tts) throw new ProviderError('invalid');
-    return this.run(provider, request.model, { chars: [...request.text].length }, () =>
-      tts.synthesize(request),
+    return this.run(
+      provider,
+      request.model,
+      { chars: [...request.text].length },
+      () => tts.synthesize(request),
+      undefined,
+      charged,
     );
   }
 }

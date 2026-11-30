@@ -1,0 +1,42 @@
+.vm-project-grid {
+  display: grid;
+  gap: var(--vm-space-3);
+}
+.vm-project-grid header,
+.vm-project-grid header > div:first-child,
+.vm-project-grid__actions,
+.vm-project-grid__meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--vm-space-2);
+}
+.vm-project-grid__cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr));
+  gap: var(--vm-space-3);
+}
+.vm-project-grid__cover {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16 / 9;
+  width: 100%;
+  border: 1px solid var(--vm-color-border);
+  border-radius: var(--vm-radius-md);
+  overflow: hidden;
+  color: var(--vm-color-text);
+  background: var(--vm-color-surface-sunken);
+}
+.vm-project-grid__cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.vm-project-grid__meta {
+  color: var(--vm-color-text-muted);
+  font-size: var(--vm-font-size-sm);
+  margin-block: var(--vm-space-2);
+}
+.vm-project-grid header button[aria-pressed='true'] {
+  border-color: var(--vm-color-accent);
+}

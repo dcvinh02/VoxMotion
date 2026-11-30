@@ -1,3 +1,8 @@
+import { AiAccess } from './ai/AiAction';
+import { Welcome } from './Welcome';
+import { BatchPage } from './projects/BatchPage';
+import { PostsPage } from './posts/PostsPage';
+import { BrandPage } from './brand/BrandPage';
 import { ScriptPage } from './projects/ScriptPage';
 import { LibraryPage } from './library/LibraryPage';
 import { Suspense, useCallback, useEffect, useMemo } from 'react';
@@ -12,7 +17,8 @@ import { TaskCenter } from '../feedback/TaskCenter';
 import { ThemeProvider } from '../theme/ThemeContext';
 import { HomePage } from './home/HomePage';
 import { LogsPage } from './logs/LogsPage';
-import { AiSettings } from './settings/AiSettings';
+import { AiPage } from './ai/AiPage';
+import { CostsPage } from './costs/CostsPage';
 import { SettingsPage } from './settings/SettingsPage';
 import { isLogShortcut, shortcutEvent, useActivityLog } from './useActivityLog';
 import { PlaceholderPage } from './PlaceholderPage';
@@ -90,6 +96,7 @@ function AppWithPreferences({ api, bootstrap, i18n, devPages }: Required<AppProp
     <ThemeProvider value={preferences.theme}>
       <Shell
         api={api}
+        welcome={!!bootstrap.packaged && !bootstrap.settings.welcomeDone}
         platform={bootstrap.platform}
         devPages={devPages}
         preferences={preferences}
@@ -104,6 +111,7 @@ function AppWithPreferences({ api, bootstrap, i18n, devPages }: Required<AppProp
 const MAIN_IDS = NAV_ROUTES.map((route) => route.id);
 
 interface ShellProps {
+  welcome: boolean;
   api: VoxMotionApi;
   platform: BootstrapInfo['platform'];
   devPages: readonly DevPage[];
@@ -114,6 +122,7 @@ interface ShellProps {
 }
 
 function Shell({
+  welcome,
   api,
   platform,
   devPages,
@@ -162,10 +171,18 @@ function Shell({
     page = <HomePage appVersion={appVersion} />;
   } else if (route === 'projects') {
     page = <ScriptPage api={api} mock={mockMode} />;
+  } else if (route === 'batch') {
+    page = <BatchPage api={api} mock={!!mockMode} />;
   } else if (route === 'library') {
     page = <LibraryPage api={api} />;
+  } else if (route === 'posts') {
+    page = <PostsPage api={api} />;
+  } else if (route === 'brand') {
+    page = <BrandPage api={api} />;
+  } else if (route === 'ai') {
+    page = <AiPage api={api} mock={mockMode} />;
   } else if (route === 'costs') {
-    page = <AiSettings api={api} costs />;
+    page = <CostsPage api={api} />;
   } else if (route === 'settings') {
     page = <SettingsPage api={api} preferences={preferences} platform={platform} />;
   } else if (route === LOGS_ROUTE.id) {
@@ -190,8 +207,11 @@ function Shell({
             {t('ai.mock')}
           </div>
         )}
+        {welcome && <Welcome api={api} preferences={preferences} route={route} />}
         <main className="vm-main" key={route}>
-          {page}
+          <AiAccess api={api} mock={mockMode} route={route}>
+            {page}
+          </AiAccess>
         </main>
       </div>
       <NoticeToasts />

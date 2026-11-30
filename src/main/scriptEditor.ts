@@ -1,3 +1,14 @@
+import type { SocialSettings } from '@core/project/social';
+import { checkedPosts, postOutputSchema, postRequest } from './scriptDraft';
+import {
+  listProjects,
+  atomicProjectFile,
+  readTimelineCheckpoint,
+  projectLocation,
+  readProjectBackup,
+  saveProjectBackup,
+} from './projectWorkspace';
+import { resolveBrand, type BrandLibrary } from '../core/brand';
 import { inspectFont, listTypography } from './typographyLibrary';
 import type { LibraryStore } from '../library/store';
 import { startAssetServer, type AssetServer } from '../render/assetServer';
@@ -19,16 +30,16 @@ import {
   lstatSync,
   mkdirSync,
   readFileSync,
-  readdirSync,
   realpathSync,
   renameSync,
-  writeFileSync,
+  rmSync,
   statSync,
 } from 'node:fs';
 import { dirname, join, extname } from 'node:path';
 import { z } from 'zod';
 import {
   editorCommand,
+  sceneEdits,
   editableScene,
   estimateSceneSeconds,
   type EditableScene,
@@ -36,7 +47,6 @@ import {
   type EditorState,
   type VoiceChoice,
 } from '../core/project/scriptEditor';
-import { migrateProject } from '../core/project/migrate';
 import {
   ProjectSchema,
   AssetSchema,
@@ -50,52 +60,20 @@ import type { AiService } from './ai-service';
 import { sourceIssues } from './scriptDraft';
 
 type ScriptAi = Pick<AiService, 'quoteSpeech' | 'synthesize' | 'quoteScript' | 'generateFor'>;
-const directoryName = /^\d{4}-\d{2}-\d{2}_script-[0-9a-f-]{36}$/i;
-
-export function scriptProjects(dataDir: string) {
-  const files: { file: string; title: string; date: string }[] = [];
-  for (const area of ['projects', 'demo-projects']) {
-    const root = join(dataDir, area);
-    if (!existsSync(root)) continue;
-    for (const dir of readdirSync(root, { withFileTypes: true })) {
-      if (!dir.isDirectory() || !directoryName.test(dir.name)) continue;
-      const file = join(root, dir.name, 'project.json');
-      try {
-        const project = readScript(dataDir, file);
-        files.push({ file, title: project.meta.title, date: project.meta.updatedAt });
-      } catch {
-        /* A damaged draft must not hide the other projects. */
-      }
-    }
-  }
-  return files.sort((a, b) => b.date.localeCompare(a.date));
-}
+export const scriptProjects = listProjects;
 
 function readScript(dataDir: string, file: string) {
-  const parts = file.split(/[/\\]/);
-  const folder = parts.at(-2) ?? '';
-  if (!directoryName.test(folder)) throw new ProviderError('invalid');
-  const allowed = ['projects', 'demo-projects'].some(
-    (area) => join(dataDir, area, folder, 'project.json') === file,
-  );
-  if (
-    !allowed ||
-    realpathSync(file) !== join(realpathSync(dataDir), parts.at(-3)!, folder, 'project.json')
-  )
-    throw new ProviderError('invalid');
-  const project = migrateProject(JSON.parse(readFileSync(file, 'utf8')));
+  const { area } = projectLocation(dataDir, file);
+  if (area === 'trash') throw new ProviderError('invalid');
+  const { project } = readProjectBackup(file);
   if (!project.script.promptVersion) throw new ProviderError('invalid');
   return project;
 }
-
 function writeProject(file: string, project: Project) {
-  const checked = ProjectSchema.parse({
+  saveProjectBackup(file, {
     ...project,
     meta: { ...project.meta, updatedAt: new Date().toISOString() },
   });
-  const temporary = join(dirname(file), `.project-${randomUUID()}.tmp`);
-  writeFileSync(temporary, JSON.stringify(checked, null, 2), { flag: 'wx' });
-  renameSync(temporary, file);
 }
 
 const edits = (project: Project): EditableScene[] =>
@@ -140,7 +118,18 @@ function view(file: string, project: Project, global: PronunciationDictionary): 
     (e) => e.format === project.settings.format && e.createdAt === project.meta.updatedAt,
   );
   const output = exportFileFor(dirname(file), project.settings.format);
+  const revision = project.script.history?.at(-1)?.id;
+  let draftScenes: EditableScene[] | undefined;
+  try {
+    if (lstatSync(file + '.scenes').isFile()) {
+      const draft = JSON.parse(readFileSync(file + '.scenes', 'utf8'));
+      if (draft.revision === revision) draftScenes = sceneEdits.parse(draft.scenes);
+    }
+  } catch {
+    /* Missing or invalid checkpoint. */
+  }
   return {
+    style: project.settings.style,
     output: lastExport && existsSync(output) ? output : undefined,
     brief: project.script.brief
       ? {
@@ -160,7 +149,10 @@ function view(file: string, project: Project, global: PronunciationDictionary): 
       })),
     ),
     fps: project.timeline.fps,
-    revision: project.script.history?.at(-1)?.id,
+    revision,
+    draftScenes,
+    posts: project.script.posts,
+    hasTimelineDraft: !!readTimelineCheckpoint(file, project),
     approved: project.script.status === 'approved',
     pronunciation: project.script.pronunciation ?? [],
     globalPronunciation: global,
@@ -273,7 +265,7 @@ function approve(project: Project) {
 }
 
 const rewriteShape = z.object({
-  scenes: z.array(editableScene).min(1).max(40),
+  scenes: z.array(editableScene).min(1).max(2400),
 });
 let preview: { file: string; server: Promise<AssetServer> } | undefined;
 function previewServer(file: string) {
@@ -284,6 +276,7 @@ function previewServer(file: string) {
   return preview.server;
 }
 const busyFiles = new Set<string>();
+export const isProjectBusy = (file: string) => busyFiles.has(file);
 export async function withApprovedCut<T>(
   dir: string,
   file: string,
@@ -312,15 +305,108 @@ export async function editScript(
   raw: unknown,
   ai: ScriptAi,
   global: PronunciationDictionary = [],
-  runtime: VoiceRuntime & { recording?: string; library?: LibraryStore } = {},
+  runtime: VoiceRuntime & {
+    recording?: string;
+    library?: LibraryStore;
+    brands?: BrandLibrary;
+    social?: SocialSettings;
+  } = {},
 ): Promise<EditorResult> {
   const command = editorCommand.parse(raw);
   if (busyFiles.has(file)) throw new ProviderError('staleScript');
   const project = readScript(dataDir, file);
+  const charged = (usd: number) => {
+    if (usd <= 0) return;
+    project.meta.costUsd = (project.meta.costUsd ?? 0) + usd;
+    writeProject(file, project);
+  };
   const state = () => ({ kind: 'project' as const, project: view(file, project, global) });
   if (command.action === 'open') return state();
+  if (command.action === 'postQuote' || command.action === 'postGenerate') {
+    const preferences = runtime.social;
+    if (!preferences?.enabled) throw new ProviderError('invalid');
+    const { bytes, ...request } = postRequest(project, preferences);
+    const { usd } = ai.quoteScript(bytes, request.maxTokens, 'post');
+    if (command.action === 'postQuote') return { kind: 'quote', usd };
+    if (command.revision !== project.script.history?.at(-1)?.id)
+      throw new ProviderError('staleScript');
+    if (usd > command.approvedUsd) throw new ProviderError('price');
+    busyFiles.add(file);
+    try {
+      const response = await ai.generateFor('post', request, bytes, undefined, charged);
+      const parsed = postOutputSchema.parse(JSON.parse(response.text));
+      project.script.posts = checkedPosts(parsed.posts, preferences, project);
+      writeProject(file, project);
+      return state();
+    } finally {
+      busyFiles.delete(file);
+    }
+  }
+  if (command.action === 'sceneAsset') {
+    if (command.revision !== project.script.history?.at(-1)?.id)
+      throw new ProviderError('staleScript');
+    const draft = project.script.scenes.find((scene) => scene.id === command.scene)?.draft;
+    const request = draft?.requests[command.slot];
+    const item = runtime.library?.get(command.id);
+    if (
+      !draft ||
+      !request ||
+      !item ||
+      item.review !== 'approved' ||
+      (request.kind === 'visual'
+        ? !['svg', 'image', 'map'].includes(item.kind)
+        : request.kind !== item.kind)
+    )
+      throw new ProviderError('invalid');
+    const source = runtime.library!.file(item.path);
+    const id = 'library-' + item.id;
+    if (!project.assets.some((asset) => asset.id === id)) {
+      const folder = join(dirname(file), 'assets');
+      mkdirSync(folder, { recursive: true });
+      if (realpathSync(folder) !== join(realpathSync(dirname(file)), 'assets'))
+        throw new ProviderError('storage');
+      const relative = 'assets/' + randomUUID() + extname(source);
+      copyFileSync(source, join(dirname(file), relative));
+      project.assets.push(
+        AssetSchema.parse({
+          id,
+          file: relative,
+          name: item.name,
+          source: item.source,
+          license: item.license,
+          libraryAssetId: item.id,
+          type:
+            item.kind === 'svg' || extname(source) === '.svg'
+              ? 'svg'
+              : request.kind === 'visual'
+                ? 'image'
+                : 'audio',
+        }),
+      );
+    }
+    draft.matches = draft.requests.map((_, index) =>
+      index === command.slot ? { id: item.id, name: item.name } : (draft.matches[index] ?? null),
+    );
+    writeProject(file, project);
+    runtime.library!.change({ ids: [item.id], visit: true });
+    return state();
+  }
   if (command.action === 'cutOpen')
-    return { kind: 'cut', document: project, base: (await previewServer(file)).baseUrl };
+    return {
+      kind: 'cut',
+      document: project,
+      draft: readTimelineCheckpoint(file, project),
+      base: (await previewServer(file)).baseUrl,
+    };
+  if (command.action === 'cutCheckpoint') {
+    if (command.updatedAt !== project.meta.updatedAt) throw new ProviderError('staleScript');
+    const timeline = TimelineSchema.parse(command.timeline);
+    const settings = ProjectSchema.shape.settings.parse(command.settings);
+    const draft = { ...project, timeline, settings };
+    if (timelineProblems(draft).length) throw new ProviderError('invalid');
+    atomicProjectFile(file + '.cut', draft);
+    return { kind: 'checkpoint' };
+  }
   if (command.action === 'cutAsset') {
     if (command.updatedAt !== project.meta.updatedAt) throw new ProviderError('staleScript');
     const store = runtime.library;
@@ -373,27 +459,43 @@ export async function editScript(
   }
   if (command.revision !== project.script.history?.at(-1)?.id)
     throw new ProviderError('staleScript');
+  if (command.action === 'sceneCheckpoint') {
+    atomicProjectFile(file + '.scenes', { revision: command.revision, scenes: command.scenes });
+    return { kind: 'checkpoint' };
+  }
   busyFiles.add(file);
   try {
     switch (command.action) {
       case 'cutSave': {
         if (project.meta.updatedAt !== command.updatedAt) throw new ProviderError('staleScript');
         project.timeline = TimelineSchema.parse(command.timeline);
+        if (command.settings !== undefined)
+          project.settings = ProjectSchema.shape.settings.parse(command.settings);
         project.settings.format = command.format;
         if (project.script.brief) project.script.brief.format = command.format;
         if (timelineProblems(project).length) throw new ProviderError('invalid');
         writeProject(file, project);
+        rmSync(file + '.cut', { force: true });
         return {
           kind: 'cut',
           document: readScript(dataDir, file),
           base: (await previewServer(file)).baseUrl,
         };
       }
+      case 'brand':
+        if (!project.script.brief) throw new ProviderError('invalid');
+        project.settings.brand = resolveBrand(runtime.brands, command.brandId);
+        project.script.brief.brandId = command.brandId;
+        writeProject(file, project);
+        return state();
       case 'production':
         if (!project.script.brief) throw new ProviderError('invalid');
         project.settings.format = command.format ?? '9:16';
         project.script.brief.format = command.format;
         project.script.brief.auto = command.auto;
+        if (project.script.brief.brandId !== command.brandId)
+          project.settings.brand = resolveBrand(runtime.brands, command.brandId);
+        project.script.brief.brandId = command.brandId;
         writeProject(file, project);
         return state();
       case 'pronunciation':
@@ -420,6 +522,7 @@ export async function editScript(
         return state();
       case 'save':
         if (updateScenes(project, command.scenes)) writeProject(file, project);
+        rmSync(file + '.scenes', { force: true });
         return state();
       case 'restore': {
         const version = project.script.history?.find((entry) => entry.id === command.version);
@@ -457,6 +560,8 @@ export async function editScript(
           'script',
           { prompt, schema, maxTokens: output },
           input,
+          undefined,
+          charged,
         );
         let rewritten: z.infer<typeof rewriteShape>;
         try {
@@ -566,7 +671,11 @@ export async function editScript(
         if (command.action !== 'recording' && usd > command.approvedUsd)
           throw new ProviderError('price');
         if (preview) {
-          const speech = await ai.synthesize(voice.provider, { ...voice, text: preview.spoken });
+          const speech = await ai.synthesize(
+            voice.provider,
+            { ...voice, text: preview.spoken },
+            charged,
+          );
           return {
             kind: 'audio',
             data: `data:audio/${speech.format === 'mp3' ? 'mpeg' : 'wav'};base64,${speech.audio.toString('base64')}`,
@@ -593,7 +702,9 @@ export async function editScript(
                 id: scene.id,
                 text: scene.text,
                 voice,
-                ai,
+                ai: {
+                  synthesize: (provider, request) => ai.synthesize(provider, request, charged),
+                },
                 runtime,
                 recording: scene.recording,
                 legacy: scene.legacy,

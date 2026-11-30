@@ -2,14 +2,24 @@ import { expect, test, type Page } from '@playwright/test';
 import { launchApp, makeDataDir } from './helpers';
 
 const SECTIONS = {
-  vi: ['Trang chính', 'Dự án', 'Kho', 'Thương hiệu', 'Bài đăng', 'Chi phí', 'Cài đặt'],
-  en: ['Home', 'Projects', 'Library', 'Brand', 'Posts', 'Costs', 'Settings'],
+  vi: [
+    'Trang chính',
+    'Dự án',
+    'Tạo hàng loạt',
+    'Kho',
+    'Thương hiệu',
+    'Bài đăng',
+    'AI',
+    'Chi phí',
+    'Cài đặt',
+  ],
+  en: ['Home', 'Projects', 'Batch', 'Library', 'Brand', 'Posts', 'AI', 'Costs', 'Settings'],
 };
 const HOME_TITLE = {
   vi: 'Biến ý tưởng thành video giấy cắt',
   en: 'Turn ideas into paper cut-out videos',
 };
-const IDS = ['home', 'projects', 'library', 'brand', 'posts', 'costs', 'settings'];
+const IDS = ['home', 'projects', 'batch', 'library', 'brand', 'posts', 'ai', 'costs', 'settings'];
 
 const h1 = (page: Page) => page.getByRole('heading', { level: 1 });
 const background = (page: Page) =>
@@ -129,7 +139,8 @@ test('the create button opens the script brief form', async () => {
   const { app, page } = await launchApp(data.dir, 'en');
   try {
     await page.getByTestId('home-create').click();
-    await expect(page.getByRole('heading', { name: 'Generate a script' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Video idea' })).toBeVisible();
+    await expect(page.getByTestId('flow-topic')).toBeVisible();
   } finally {
     await app.close();
     data.cleanup();

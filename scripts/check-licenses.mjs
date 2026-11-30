@@ -29,6 +29,11 @@ const FORBIDDEN = /\b(A?GPL|SSPL)\b/i;
  */
 const REVIEWED = [
   {
+    match: /^argparse$/,
+    license: 'Python-2.0',
+    why: 'PSF terms shipped with argparse via electron-updater',
+  },
+  {
     match: /^(remotion|@remotion\/.+)$/,
     license: 'SEE LICENSE IN LICENSE.md',
     why: 'Remotion License (SPEC 2)',

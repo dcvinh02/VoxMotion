@@ -1,3 +1,5 @@
+import { finishedSocialPost } from './social';
+import { brandSchema } from '../brand';
 import { pronunciationDictionary } from '../speech/pronunciation';
 import { audioAssetSchema, DEFAULT_LUFS, loudnessSchema } from './audio';
 import { subtitleSchema } from './subtitles';
@@ -13,7 +15,7 @@ import { VIDEO_FORMAT_IDS, type VideoFormat } from './formats';
  * Project file (project.json) — SPEC 3. Every change to this shape bumps PROJECT_SCHEMA_VERSION
  * and adds a migration in migrate.ts, so older projects keep opening.
  */
-export const PROJECT_SCHEMA_VERSION = 5;
+export const PROJECT_SCHEMA_VERSION = 6;
 
 const id = z.string().min(1).max(120);
 const frames = z.number().int().nonnegative();
@@ -108,10 +110,11 @@ export const SceneScriptSchema = z.object({
 export const ScriptSchema = z.object({
   status: z.enum(['draft', 'approved']).default('draft'),
   scenes: z.array(SceneScriptSchema).default([]),
+  posts: z.array(finishedSocialPost).max(5).optional(),
   brief: scriptBrief.omit({ sources: true }).optional(),
   promptVersion: z.string().optional(),
   history: z.array(scriptRevision).max(50).optional(),
-  voices: z.array(sceneVoice).max(40).optional(),
+  voices: z.array(sceneVoice).max(2400).optional(),
   voiceChoice: voiceChoice.optional(),
   pronunciation: pronunciationDictionary.optional(),
 });
@@ -142,6 +145,7 @@ export const AssetSchema = z.object({
 });
 
 export const ProjectSettingsSchema = z.object({
+  brand: brandSchema.optional(),
   format: z.enum(VIDEO_FORMAT_IDS as [VideoFormat, ...VideoFormat[]]),
   paper: z.string().default('cream'),
   customPapers: customPapersSchema.default([]),
@@ -149,6 +153,10 @@ export const ProjectSettingsSchema = z.object({
   style: z.string().default('default'),
   palette: z.array(z.string()).default([]),
   subtitleStyle: z.string().default('default'),
+  paperEdge: z.number().min(0).max(2).optional(),
+  paperShadow: z.number().min(0).max(2).optional(),
+  paperJitter: z.number().min(0).max(2).optional(),
+  ducking: z.number().min(0).max(1).optional(),
   loudness: loudnessSchema.default(DEFAULT_LUFS),
 });
 
@@ -166,6 +174,7 @@ export const ExportRecordSchema = z.object({
 export const ProjectMetaSchema = z.object({
   id,
   title: z.string().min(1).max(300),
+  costUsd: z.number().nonnegative().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
   /** Sample project shipped for testing the engine. */

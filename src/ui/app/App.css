@@ -400,3 +400,27 @@
     align-items: center;
   }
 }
+
+/* Development-only mock mode (VOXMOTION_MOCK=1): impossible to miss. */
+.vm-mock-banner {
+  padding: 6px var(--vm-space-4);
+  background:
+    repeating-linear-gradient(-45deg, rgba(17, 17, 17, 0.08) 0 10px, transparent 10px 20px), #f5c518;
+  color: #111111;
+  font-size: var(--vm-font-size-sm);
+  font-weight: var(--vm-font-weight-bold);
+  letter-spacing: 0.02em;
+  text-align: center;
+}
+
+.vm-welcome {
+  padding: 1rem 1.5rem;
+  border-bottom: 1px solid currentColor;
+}
+.vm-welcome h2 {
+  margin: 0.25rem 0 0.5rem;
+}
+.vm-welcome button,
+.vm-welcome select {
+  margin-inline-end: 0.5rem;
+}

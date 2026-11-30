@@ -1,11 +1,20 @@
+import {
+  socialResponse,
+  formatSocialPost,
+  finishedSocialPost,
+  type SocialPost,
+  type SocialSettings,
+} from '@core/project/social';
+import { saveProjectBackup } from './projectWorkspace';
+import { resolveBrand, type BrandLibrary } from '../core/brand';
 import { randomUUID } from 'node:crypto';
 import { existsSync, copyFileSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { z } from 'zod';
 import { MOTIONS } from '../core/motion';
 import { TEXT_STYLES } from '../core/textStyles';
 import { DEFAULT_SCENE_SUGGESTIONS, SCENE_TEMPLATE_IDS } from '../core/project/sceneTemplates';
-import { ProjectSchema, PROJECT_SCHEMA_VERSION } from '../core/project/schema';
+import { ProjectSchema, PROJECT_SCHEMA_VERSION, type Project } from '../core/project/schema';
 import {
   draftResponse,
   scriptBrief,
@@ -116,17 +125,72 @@ const score = (request: AssetRequest, asset: LibraryAsset) => {
 
 // The allowance covers the bounded library summary, instruction/schema text and the repair note.
 const inputAllowance = (brief: ScriptBrief) => Buffer.byteLength(JSON.stringify(brief)) + 28_000;
-export function scriptQuote(ai: Pick<AiService, 'quoteScript'>, input: unknown) {
+export function scriptQuote(
+  ai: Pick<AiService, 'quoteScript'>,
+  input: unknown,
+  social?: SocialSettings,
+) {
+  const brief = scriptBrief.parse(input);
+  const sections = Math.ceil(brief.seconds / 120);
   return ai.quoteScript(
-    3 * inputAllowance(scriptBrief.parse(input)) + pickInput,
-    3 * maxOutput + pickOutput,
+    sections * (3 * inputAllowance(brief) + pickInput) + (social?.enabled ? 9000 : 0),
+    sections * (3 * maxOutput + pickOutput) + (social?.enabled ? 3 * postTokens(social) : 0),
   );
 }
 
-export async function generateScript(
+const postTokens = (settings: SocialSettings) => settings.platforms.length * 1800;
+const postPrompt = (settings: SocialSettings) =>
+  `Write one post for each requested platform. Return platform, title, body, hashtags and claims with sourceId for each verifiable number or quote. Use only supplied facts. Preferences: ${JSON.stringify(settings)}`;
+export function checkedPosts(
+  raw: z.infer<typeof socialResponse>,
+  settings: SocialSettings,
+  brief: Parameters<typeof sourceIssues>[1],
+): SocialPost[] {
+  const byPlatform = new Map(raw.map((post) => [post.platform, post]));
+  if (
+    byPlatform.size !== raw.length ||
+    !settings.platforms.every((platform) => byPlatform.has(platform)) ||
+    raw.length !== settings.platforms.length
+  )
+    throw new ProviderError('response');
+  return settings.platforms.map((platform) => {
+    const edited = formatSocialPost(byPlatform.get(platform)!, settings);
+    const issues = sourceIssues(
+      { title: edited.title, narration: edited.body, onScreen: '', claims: edited.claims },
+      brief,
+    );
+    return finishedSocialPost.parse({ ...edited, issues });
+  });
+}
+export const postOutputSchema = z.object({ posts: socialResponse });
+export function postRequest(project: Project, settings: SocialSettings) {
+  const prompt =
+    postPrompt(settings) +
+    '\n' +
+    JSON.stringify({
+      title: project.meta.title,
+      sources: project.sources,
+      scenes: project.script.scenes
+        .map((scene) => scene.narration)
+        .join(' ')
+        .slice(0, 16000),
+    });
+  const maxTokens = postTokens(settings);
+  const schema = providerSchema(postOutputSchema);
+  return {
+    prompt,
+    maxTokens,
+    schema,
+    bytes: Buffer.byteLength(prompt) + Buffer.byteLength(JSON.stringify(schema)) + 1000,
+  };
+}
+
+async function generateSection(
   input: unknown,
   store: LibraryStore,
   ai: Pick<AiService, 'generateFor'>,
+  section?: { index: number; count: number; previous: string },
+  social?: SocialSettings,
 ) {
   const brief = scriptBrief.parse(input);
   const images = (brief.imageIds ?? []).map((id) => store.get(id));
@@ -149,21 +213,38 @@ export async function generateScript(
     textStyles: styles,
     librarySummary: store.summary(SCRIPT_SUMMARY_LIMIT),
   });
-  const basePrompt = `${SCRIPT_PROMPT_VERSION}\n${SCRIPT_PROMPT}\nSCRIPT_BRIEF_JSON\n${data}`;
+  const continuation = section
+    ? `\nSection ${section.index + 1} of ${section.count}. Continue the topic without repeating earlier explanations. Previous narration: ${section.previous.slice(0, 300)}`
+    : '';
+  const postSettings = social?.enabled ? social : undefined;
+  const responseSchema = postSettings
+    ? draftResponse.extend({ posts: socialResponse })
+    : draftResponse;
+  const basePrompt = `${SCRIPT_PROMPT_VERSION}\n${SCRIPT_PROMPT}${continuation}${postSettings ? '\n' + postPrompt(postSettings) : ''}\nSCRIPT_BRIEF_JSON\n${data}`;
   let latest: ScriptResponse | undefined;
   let issues: string[][] = [];
+  let posts: SocialPost[] | undefined;
   let correction = '';
   async function ask(prompt: string, schema: z.ZodType, maxTokens: number) {
     const bytes =
       Buffer.byteLength(prompt) + Buffer.byteLength(JSON.stringify(providerSchema(schema))) + 1000;
-    if (bytes > (schema === pickResponse ? pickInput : inputAllowance(brief)))
+    if (
+      bytes >
+      (schema === pickResponse ? pickInput : inputAllowance(brief) + (postSettings ? 3000 : 0))
+    )
       throw new ProviderError('invalid');
     return ai.generateFor('script', { prompt, schema: providerSchema(schema), maxTokens }, bytes);
   }
   for (let attempt = 0; attempt < 3; attempt++) {
     const result = read(
-      draftResponse,
-      (await ask(basePrompt + correction, draftResponse, maxOutput)).text,
+      responseSchema,
+      (
+        await ask(
+          basePrompt + correction,
+          responseSchema,
+          maxOutput + (postSettings ? postTokens(postSettings) : 0),
+        )
+      ).text,
     );
     const validStructure =
       result &&
@@ -178,6 +259,14 @@ export async function generateScript(
       correction =
         '\nRepair: return valid JSON, exact total duration, hook first, closing last, known text styles and cues within scenes.';
       continue;
+    }
+    if (postSettings) {
+      try {
+        posts = checkedPosts(postOutputSchema.parse(result).posts, postSettings, brief);
+      } catch {
+        correction = '\nRepair: return exactly one entry per requested platform.';
+        continue;
+      }
     }
     latest = result;
     issues = result.scenes.map((scene) => sourceIssues(scene, brief));
@@ -249,10 +338,53 @@ export async function generateScript(
   }));
   return {
     brief,
+    posts,
     title: latest.title,
     scenes,
     assets: [...images, ...selected.flat().filter((a): a is LibraryAsset => Boolean(a))],
   };
+}
+
+export async function generateScript(
+  input: unknown,
+  store: LibraryStore,
+  ai: Pick<AiService, 'generateFor'>,
+  social?: SocialSettings,
+) {
+  const brief = scriptBrief.parse(input);
+  const count = Math.ceil(brief.seconds / 120);
+  if (count === 1) return generateSection(brief, store, ai, undefined, social);
+  const scenes = [];
+  const assets = [];
+  let previous = '';
+  let posts: SocialPost[] | undefined;
+  const duration = Math.floor(brief.seconds / count);
+  for (let index = 0; index < count; index++) {
+    const result = await generateSection(
+      {
+        ...brief,
+        seconds: duration + Number(index < brief.seconds % count),
+      },
+      store,
+      ai,
+      { index, count, previous },
+      index === count - 1 ? social : undefined,
+    );
+    if (result.posts) posts = result.posts;
+    scenes.push(...result.scenes);
+    assets.push(...result.assets);
+    previous = result.scenes.at(-1)?.narration ?? '';
+  }
+  return { brief, title: brief.topic, scenes, assets, posts };
+}
+
+export function scriptDraftPath(dataDir: string, mock: boolean, id: string, createdAt: string) {
+  return join(
+    dataDir,
+    mock ? 'demo-projects' : 'projects',
+    `${createdAt.slice(0, 10)}_script-${id}`,
+    'project.json',
+  );
 }
 
 export function saveScriptDraft(
@@ -260,19 +392,19 @@ export function saveScriptDraft(
   store: LibraryStore,
   result: Awaited<ReturnType<typeof generateScript>>,
   mock: boolean,
+  brands?: BrandLibrary,
+  costUsd?: number,
+  identity?: { id: string; createdAt: string },
 ) {
-  const id = randomUUID();
-  const now = new Date().toISOString();
-  const folder = join(
-    dataDir,
-    mock ? 'demo-projects' : 'projects',
-    `${now.slice(0, 10)}_script-${id}`,
-  );
+  const id = identity?.id ?? randomUUID();
+  const now = identity?.createdAt ?? new Date().toISOString();
+  const folder = dirname(scriptDraftPath(dataDir, mock, id, now));
   const unique = new Map(result.assets.map((asset) => [asset.id, asset]));
   const { sources, ...brief } = result.brief;
   const project = ProjectSchema.parse({
     schemaVersion: PROJECT_SCHEMA_VERSION,
     meta: {
+      costUsd,
       id,
       title: result.title,
       createdAt: now,
@@ -292,6 +424,7 @@ export function saveScriptDraft(
       status: 'draft',
       brief,
       promptVersion: SCRIPT_PROMPT_VERSION,
+      posts: result.posts,
       scenes: result.scenes.map((scene, i) => ({
         id: `scene-${i + 1}`,
         title: scene.title,
@@ -305,7 +438,7 @@ export function saveScriptDraft(
       })),
     },
     timeline: { fps: 30, durationInFrames: brief.seconds * 30, tracks: [] },
-    settings: { format: brief.format ?? '9:16' },
+    settings: { format: brief.format ?? '9:16', brand: resolveBrand(brands, brief.brandId) },
     assets: [...unique.values()].map((asset) => ({
       id: `library-${asset.id}`,
       type:
@@ -331,6 +464,7 @@ export function saveScriptDraft(
     });
   const staging = folder + '.partial';
   try {
+    rmSync(staging, { recursive: true, force: true });
     mkdirSync(join(staging, 'assets'), { recursive: true });
     for (const asset of project.assets) {
       const original = unique.get(Number(asset.id.slice(8)));
@@ -341,7 +475,7 @@ export function saveScriptDraft(
         );
       else if (original) copyFileSync(join(store.root, original.path), join(staging, asset.file));
     }
-    writeFileSync(join(staging, 'project.json'), JSON.stringify(project, null, 2), { flag: 'wx' });
+    saveProjectBackup(join(staging, 'project.json'), project);
     writeFileSync(
       join(staging, 'run-log.jsonl'),
       JSON.stringify({
@@ -349,6 +483,7 @@ export function saveScriptDraft(
         event: 'script draft generated',
         mock,
         promptVersion: SCRIPT_PROMPT_VERSION,
+        posts: result.posts,
       }) + '\n',
       { flag: 'wx' },
     );

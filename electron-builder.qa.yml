@@ -1,0 +1,13 @@
+extends: ./electron-builder.yml
+appId: org.voxmotion.qa
+productName: VoxMotion QA
+directories:
+  output: release/qa-app
+files:
+  - from: release/qa-out
+    to: out
+    filter:
+      - '**/*'
+  - package.json
+  - '!out/**/*'
+publish: []

@@ -10,10 +10,13 @@ function subscribe<T>(channel: string, listener: (payload: T) => void): () => vo
 
 const api: VoxMotionApi = {
   pronunciationExport: (entries) => ipcRenderer.invoke(IPC.pronunciationExport, entries),
+  exportQueue: (command) => ipcRenderer.invoke(IPC.exportQueue, command),
+  projectAction: (action) => ipcRenderer.invoke(IPC.projectAction, action),
   scriptProjects: () => ipcRenderer.invoke(IPC.scriptProjects),
   onVoiceProgress: (listener) => subscribe(IPC.voiceProgress, listener),
   scriptEdit: (file, command) => ipcRenderer.invoke(IPC.scriptEdit, file, command),
   artwork: (command) => ipcRenderer.invoke(IPC.artwork, command),
+  batch: (command) => ipcRenderer.invoke(IPC.batch, command),
   scriptQuote: (input) => ipcRenderer.invoke(IPC.scriptQuote, input),
   scriptRun: (input, approvedUsd) => ipcRenderer.invoke(IPC.scriptRun, input, approvedUsd),
   aiState: () => ipcRenderer.invoke(IPC.aiState),
@@ -71,6 +74,7 @@ const api: VoxMotionApi = {
   typographyFont: (id) => ipcRenderer.invoke(IPC.typographyFont, id),
   typographySave: (id, style) => ipcRenderer.invoke(IPC.typographySave, id, style),
   pickFlowImages: () => ipcRenderer.invoke(IPC.pickFlowImages),
+  projectQa: (file) => ipcRenderer.invoke(IPC.projectQa, file),
   renderScript: (file) => ipcRenderer.invoke(IPC.renderScript, file),
   renderDemo: (format) => ipcRenderer.invoke(IPC.renderDemo, format),
   cancelRender: () => ipcRenderer.invoke(IPC.cancelRender),

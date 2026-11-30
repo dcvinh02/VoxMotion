@@ -1,0 +1,101 @@
+name: Installer acceptance
+on:
+  push:
+    branches: [codex/b61-installer-acceptance]
+  workflow_dispatch:
+    inputs:
+      save_installers:
+        description: Upload tested installers as workflow artifacts
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  public-audit:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: brew install gitleaks
+      - run: python3 scripts/audit-public.py
+  install:
+    needs: public-audit
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: node node_modules/electron/install.js
+      - run: npm run dist
+      - name: Install the Mac disk image
+        if: runner.os == 'macOS'
+        run: |
+          disk="$RUNNER_TEMP/vox-volume"
+          mkdir -p "$disk"
+          hdiutil attach release/*/*.dmg -readonly -mountpoint "$disk" -nobrowse
+          ditto "$disk/VoxMotion.app" "$RUNNER_TEMP/VoxMotion.app"
+          hdiutil detach "$disk"
+          node scripts/check-installed.mjs "$RUNNER_TEMP/VoxMotion.app/Contents/Resources"
+          echo "VOXMOTION_INSTALLED_EXE=$RUNNER_TEMP/VoxMotion.app/Contents/MacOS/VoxMotion" >> "$GITHUB_ENV"
+      - name: Install the Windows EXE
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem release/*/*.exe | Select-Object -First 1
+          $dest = Join-Path $env:RUNNER_TEMP 'VoxMotion'
+          $run = Start-Process $setup.FullName -ArgumentList "/S","/D=$dest" -Wait -PassThru
+          if ($run.ExitCode) { exit $run.ExitCode }
+          node scripts/check-installed.mjs "$dest/resources"
+          "VOXMOTION_INSTALLED_EXE=$dest/VoxMotion.exe" >> $env:GITHUB_ENV
+      - name: Build the previous-version test fixture
+        shell: pwsh
+        run: |
+          npx electron-builder --dir -c.extraMetadata.version=0.0.99 -c.directories.output=release/qa-previous --publish never
+          $name = if ($IsWindows) { 'VoxMotion.exe' } else { 'VoxMotion' }
+          $exe = Get-ChildItem release/qa-previous -Recurse -File | Where-Object Name -eq $name | Select-Object -First 1
+          if (!$exe) { throw 'Previous executable missing' }
+          "VOXMOTION_PREVIOUS_EXE=$($exe.FullName)" >> $env:GITHUB_ENV
+      - run: npm run test:packaged
+      - run: npm run package:qa
+      - name: Exercise the installed QA engine
+        shell: pwsh
+        run: |
+          $name = if ($IsWindows) { 'VoxMotion QA.exe' } else { 'VoxMotion QA' }
+          $exe = Get-ChildItem release/qa-app -Recurse -File | Where-Object Name -eq $name | Select-Object -First 1
+          if (!$exe) { throw 'QA executable missing' }
+          $env:VOXMOTION_QA_EXECUTABLE = $exe.FullName
+          if ($IsWindows) {
+            $rules = @()
+            try {
+              $dir = Split-Path $exe.FullName
+              $programs = @($exe.FullName) + @(Get-ChildItem "$dir/resources/render-runtime" -Filter *.exe -Recurse | ForEach-Object FullName)
+              foreach ($program in $programs) {
+                $rules += New-NetFirewallRule -DisplayName "VoxMotion QA offline" -Direction Outbound -Action Block -Program $program -RemoteAddress Internet
+              }
+              node scripts/test-packaged-flow.mjs
+              if ($LASTEXITCODE) { throw 'Offline flow failed' }
+            } finally {
+              foreach ($rule in $rules) { Remove-NetFirewallRule -Name $rule.Name }
+            }
+          } else { node scripts/test-packaged-flow.mjs }
+      - if: inputs.save_installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer-${{ matrix.os }}
+          path: |
+            release/*/*.exe
+            release/*/*.dmg
+            release/*/*.zip
+            release/*/*.blockmap
+            release/*/latest*.yml
