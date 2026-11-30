@@ -1,6 +1,7 @@
 import { _electron as electron, expect, test } from '@playwright/test';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { dirname, join } from 'node:path';
 import { createDemoProject } from '../../src/core/project/demo';
 import { makeDataDir, stubOpenDialog } from '../e2e/helpers';
 
@@ -37,7 +38,17 @@ test('the replacement install retains the project, media and settings', async ()
     const saved = result.data;
     const before = readFileSync(saved);
     await app.close();
-    app = await launch(current!);
+    const installer = process.env.VOXMOTION_UPGRADE_INSTALLER;
+    if (installer && process.platform === 'win32') {
+      // NSIS reads everything after its final /D= as the destination, including spaces.
+      const install = spawnSync(installer, ['/S', '/D=' + dirname(previous!)], {
+        env,
+        windowsVerbatimArguments: true,
+      });
+      if (install.error) throw install.error;
+      expect(install.status).toBe(0);
+    }
+    app = await launch(installer && process.platform === 'win32' ? previous! : current!);
     expect(await app.evaluate(({ app }) => app.getVersion())).not.toBe(version);
     const reopened = await app.firstWindow();
     await reopened.getByTestId('sidebar').waitFor();
