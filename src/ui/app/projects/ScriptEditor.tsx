@@ -624,7 +624,9 @@ export function ScriptEditor({
                 <datalist id="script-voices">
                   {voices.map((entry) => (
                     <option key={entry.id} value={entry.id}>
-                      {entry.name}
+                      {entry.tier === 'paid'
+                        ? `${entry.name} (${t('flow.paidVoice')})`
+                        : entry.name}
                     </option>
                   ))}
                 </datalist>

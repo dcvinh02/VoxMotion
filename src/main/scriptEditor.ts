@@ -186,7 +186,9 @@ function view(file: string, project: Project, global: PronunciationDictionary): 
       return {
         ...scene,
         issues: sourceIssues(scene, project),
-        seconds: duration ? Math.round(duration / 100) / 10 : estimateSceneSeconds(scene.narration),
+        seconds: duration
+          ? Math.round(duration / 100) / 10
+          : estimateSceneSeconds(scene.narration, project.meta.language),
         voiceReady: ready,
         voiceRecorded: saved?.recorded,
         assets: draft
@@ -394,6 +396,7 @@ export async function editScript(
         project.settings.format = command.format ?? '9:16';
         project.script.brief.format = command.format;
         project.script.brief.auto = command.auto;
+        if (command.complexity !== undefined) project.script.brief.complexity = command.complexity;
         writeProject(file, project);
         return state();
       case 'pronunciation':
@@ -414,7 +417,7 @@ export async function editScript(
                 ))
             );
           });
-          syncVoiceTimeline(project);
+          syncVoiceTimeline(project, dirname(file));
         }
         writeProject(file, project);
         return state();
@@ -602,7 +605,7 @@ export async function editScript(
                 ...(project.script.voices ?? []).filter((row) => row.sceneId !== scene.id),
                 result,
               ];
-              syncVoiceTimeline(project);
+              syncVoiceTimeline(project, dirname(file));
               writeProject(file, project);
               generated++;
               runtime.progress?.({ sceneId: scene.id, phase: 'done', fraction: 1 });
@@ -621,7 +624,7 @@ export async function editScript(
           !pending.length &&
           !project.timeline.tracks.some((t) => t.id === 'voice-pipeline-voice')
         ) {
-          syncVoiceTimeline(project);
+          syncVoiceTimeline(project, dirname(file));
           writeProject(file, project);
         }
         return { ...state(), generated };

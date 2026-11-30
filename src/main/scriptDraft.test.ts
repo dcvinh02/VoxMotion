@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { LibraryStore } from '../library/store';
-import { generateScript, saveScriptDraft, sourceIssues } from './scriptDraft';
+import { candidatesFor, generateScript, saveScriptDraft, sourceIssues } from './scriptDraft';
 import { mockAdapters } from './dev/providerMock';
 import type { ScriptResponse } from '../core/project/scriptDraft';
 
@@ -159,4 +159,85 @@ it('copies an attached image into the chosen format and rejects missing attachme
   expect(project.settings.format).toBe('16:9');
   expect(project.script.brief.auto).toBe(true);
   expect(readFileSync(join(saved.folder, project.assets[0].file))).toEqual(png);
+});
+
+it('normalizes numeric ranges and ignores non-numeric prose claims while catching fabricated numbers', () => {
+  const sources = [
+    {
+      id: 'source-1',
+      title: 'Hội An',
+      content: 'Từ thế kỷ 16 đến 18, Hội An đón thương thuyền quốc tế.',
+    },
+  ];
+  expect(
+    sourceIssues(
+      {
+        title: 'Thương cảng',
+        narration: 'Hội An phát triển mạnh từ thế kỷ 16 đến 18.',
+        onScreen: 'Thế kỷ 16-18: Thương cảng sầm uất',
+        claims: [
+          { value: 'thế kỷ 16 đến 18', sourceId: 'source-1' },
+          { value: 'Hội An là cảng giao thương nhộn nhịp', sourceId: 'source-1' },
+        ],
+      },
+      { sources },
+    ),
+  ).toEqual([]);
+  expect(
+    sourceIssues(
+      {
+        title: 'Thương cảng',
+        narration: 'Có 999 tàu ghé bến.',
+        onScreen: '999 tàu buôn',
+        claims: [{ value: '999', sourceId: 'source-1' }],
+      },
+      { sources },
+    ),
+  ).toContain('999');
+});
+
+it('strips bracketed categories, resolves music regardless of bogus category, and forwards complexity density', async () => {
+  const nature = store.categories().find((c) => c.slug === 'nature')!;
+  const calm = store.categories().find((c) => c.path === 'audio/music/calm')!;
+  store.upsert([
+    {
+      path: nature.path + '/sky.svg',
+      categoryId: nature.id,
+      kind: 'svg',
+      name: 'Trời xanh',
+      labels: { vi: ['trời xanh'], en: ['sky'] },
+      review: 'approved',
+    },
+    {
+      path: calm.path + '/gentle.ogg',
+      categoryId: calm.id,
+      kind: 'music',
+      name: 'Nhạc nhẹ nhàng',
+      labels: { vi: ['nhẹ nhàng'], en: ['gentle'] },
+      review: 'approved',
+    },
+  ]);
+  expect(
+    candidatesFor(store, {
+      kind: 'visual',
+      category: '[nature]',
+      description: 'sky',
+      tags: ['trời xanh'],
+    }).map((a) => a.name),
+  ).toContain('Trời xanh');
+  expect(
+    candidatesFor(store, {
+      kind: 'music',
+      category: '[backgrounds]',
+      description: 'traditional acoustic tune',
+      tags: ['traditional'],
+    }).map((a) => a.name),
+  ).toContain('Nhạc nhẹ nhàng');
+
+  const generateFor = vi.fn().mockResolvedValue(response(good));
+  await generateScript({ ...brief, complexity: 'rich' }, store, { generateFor });
+  const payload = JSON.parse(
+    generateFor.mock.calls[0]?.[1].prompt.split('\nSCRIPT_BRIEF_JSON\n')[1] ?? '{}',
+  );
+  expect(payload.visualDensity).toEqual({ minLayers: 7, maxLayers: 10, visualRequests: 9 });
 });

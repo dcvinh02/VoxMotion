@@ -5,7 +5,9 @@ import { migrateProject } from '../core/project/migrate';
 import { projectSubtitleClips } from '../core/project/subtitles';
 import { normalizeSpeech } from '../core/speech/normalize';
 import { ProviderError } from '../providers';
-import { runVoiceQueue, sceneAudio } from './voicePipeline';
+import { runVoiceQueue, sceneAudio, syncVoiceTimeline } from './voicePipeline';
+import { estimateSceneSeconds } from '../core/project/scriptEditor';
+import { PNG } from 'pngjs';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -375,4 +377,93 @@ it('upgrades existing B3.4 audio without synthesizing it again', async () => {
   expect(saved.script.voices?.find((row) => row.sceneId === scene.id)?.durationMs).toBeGreaterThan(
     0,
   );
+});
+
+it('auto-composes multi-layer visual tracks with cutout detection, text, audio, and complexity bounds', () => {
+  const raw = migrateProject(JSON.parse(readFileSync(file, 'utf8')));
+  const folder = dirname(file);
+  mkdirSync(join(folder, 'assets'), { recursive: true });
+  const transparentPng = new PNG({ width: 16, height: 16 });
+  for (let i = 0; i < 16 * 16; i++) {
+    transparentPng.data[i * 4] = 200;
+    transparentPng.data[i * 4 + 1] = 100;
+    transparentPng.data[i * 4 + 2] = 50;
+    transparentPng.data[i * 4 + 3] = i < 128 ? 0 : 255;
+  }
+  const opaquePng = new PNG({ width: 16, height: 16 });
+  opaquePng.data.fill(255);
+  writeFileSync(join(folder, 'assets/bg.png'), PNG.sync.write(opaquePng));
+  writeFileSync(join(folder, 'assets/cutout.png'), PNG.sync.write(transparentPng));
+  writeFileSync(join(folder, 'assets/arrow.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
+  writeFileSync(join(folder, 'assets/music.ogg'), 'fake-audio');
+
+  raw.assets.push(
+    {
+      id: 'library-10',
+      type: 'image',
+      file: 'assets/bg.png',
+      name: 'Nền trời',
+      license: '',
+      source: '',
+    },
+    {
+      id: 'library-11',
+      type: 'image',
+      file: 'assets/cutout.png',
+      name: 'Mặt trời',
+      license: '',
+      source: '',
+    },
+    {
+      id: 'library-12',
+      type: 'svg',
+      file: 'assets/arrow.svg',
+      name: 'Mũi tên',
+      license: '',
+      source: '',
+    },
+    {
+      id: 'library-13',
+      type: 'audio',
+      file: 'assets/music.ogg',
+      name: 'Nhạc nền',
+      license: '',
+      source: '',
+    },
+    {
+      id: 'library-14',
+      type: 'svg',
+      file: 'assets/arrow.svg',
+      name: 'Dãy núi',
+      license: '',
+      source: '',
+    },
+  );
+  raw.script.brief = { ...raw.script.brief!, complexity: 'standard' };
+  raw.script.scenes[0]!.draft!.requests = [
+    { kind: 'visual', category: 'backgrounds', description: 'sky background', tags: ['nền'] },
+    { kind: 'visual', category: 'nature', description: 'mountain range', tags: ['núi'] },
+    { kind: 'visual', category: 'science', description: 'prism cutout', tags: ['prism'] },
+    { kind: 'visual', category: 'symbols', description: 'arrow accent', tags: ['mũi tên'] },
+    { kind: 'music', category: '', description: 'gentle music', tags: [] },
+  ];
+  raw.script.scenes[0]!.draft!.matches = [
+    { id: 10, name: 'Nền trời' },
+    { id: 14, name: 'Dãy núi' },
+    { id: 11, name: 'Mặt trời' },
+    { id: 12, name: 'Mũi tên' },
+    { id: 13, name: 'Nhạc nền' },
+  ];
+
+  syncVoiceTimeline(raw, folder);
+  const visualTracks = raw.timeline.tracks.filter((t) => t.kind === 'visual');
+  expect(visualTracks.map((t) => t.depth)).toEqual([0, 1, 2, 3]);
+  const cutoutClip = visualTracks.find((t) => t.depth === 2)?.clips[0];
+  expect(cutoutClip?.props).toMatchObject({ photoStyle: 'cutout', maskAssetRef: 'library-11' });
+  expect(raw.timeline.tracks.some((t) => t.kind === 'text' && t.clips.length > 0)).toBe(true);
+  expect(raw.timeline.tracks.some((t) => t.kind === 'music' && t.clips.length === 1)).toBe(true);
+  expect(estimateSceneSeconds('Một hai ba bốn năm sáu bảy tám chín mười một', 'vi')).toBe(5);
+  expect(
+    estimateSceneSeconds('One two three four five six seven eight nine ten eleven', 'en'),
+  ).toBe(5);
 });

@@ -16,6 +16,15 @@ const palette = [
   '#97a18a',
   '#cecfb9',
   '#eee8dc',
+  '#faf5e8',
+  '#f5c518',
+  '#d9922b',
+  '#c2553a',
+  '#9e3535',
+  '#4f84b3',
+  '#2c5278',
+  '#9bc1db',
+  '#497a74',
 ];
 const shapes = new Set(['path', 'rect', 'circle', 'ellipse', 'polygon', 'polyline', 'line']);
 const attributes = new Set(
@@ -95,12 +104,17 @@ export async function drawArtwork(
   let feedback = '';
   for (let i = 0; i < 3; i++) {
     const prompt =
-      'ARTWORK_V1\nReturn only a layered editorial cut-paper SVG. Each major part needs three tones, overlapping highlight and shadow, recognizable object details and a unique part-name-number group. Use explicit six-digit hex fills on shapes, no CSS, references or text. Approved examples and instructions follow.\n' +
+      'ARTWORK_V1\nReturn ONLY raw <svg ...>...</svg> markup (no markdown fences or explanation) for a richly detailed, layered editorial cut-paper illustration. Fill 40-75% of the viewBox with a clearly recognizable silhouette and fine visual details (curves, seams, textures, layered paper shadows and highlights — never crude isolated rectangles or bare triangles). Use at least three unique <g id="part-name-number"> groups, each containing multiple overlapping shapes and at least three distinct palette tones. Use explicit six-digit hex fills on every shape, no CSS, references or text. Approved examples and instructions follow.\n' +
       JSON.stringify({ description, note, palette, examples, feedback });
     const raw = await draw(prompt);
+    const unwrapped = raw
+      .trim()
+      .replace(/^```(?:svg|xml)?\s*/i, '')
+      .replace(/\s*```$/i, '')
+      .trim();
     let svg: string;
     try {
-      svg = cleanArtwork(raw);
+      svg = cleanArtwork(unwrapped);
     } catch (e) {
       feedback = String(e);
       continue;
@@ -117,7 +131,7 @@ export async function drawArtwork(
       continue;
     }
     const review = await grade?.(png);
-    if (review && review.score < 75) {
+    if (review && review.score < 82) {
       feedback = review.feedback;
       continue;
     }

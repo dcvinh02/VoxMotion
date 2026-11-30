@@ -60,6 +60,13 @@ export const vi = {
     export: 'Xuất MP4',
     next: 'Tiếp tục',
     format: 'Khổ video',
+    complexity: 'Độ chi tiết khung hình',
+    complexityLevel: {
+      light: 'Nhẹ (3–5 lớp/cảnh)',
+      standard: 'Tiêu chuẩn (5–7 lớp/cảnh)',
+      rich: 'Chi tiết cao (7–10+ lớp/cảnh)',
+    },
+    paidVoice: 'gói trả phí',
     auto: 'Tự động hết',
     more: 'Thêm tùy chọn',
     images: 'Ảnh từ kho',

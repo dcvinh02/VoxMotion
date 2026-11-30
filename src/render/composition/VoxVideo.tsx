@@ -343,6 +343,8 @@ function StyledTitle({
   const title =
     motion.value === undefined ? String(clip.props.text ?? '') : String(Math.round(motion.value));
   const subtitle = String(clip.props.subtitle ?? '');
+  const maxShiftX = Math.max(0, ((1 - Math.min(1, clip.transform.scale)) * safe.w) / 2);
+  const shiftX = Math.max(-maxShiftX, Math.min(maxShiftX, (clip.transform.x - 0.5) * width));
   return (
     <div
       style={{
@@ -358,7 +360,7 @@ function StyledTitle({
         style={{
           position: 'absolute',
           top: top - safe.y,
-          translate: (clip.transform.x - 0.5) * width + 'px',
+          translate: shiftX + 'px',
           scale: String(clip.transform.scale),
           rotate: clip.transform.rotation + 'deg',
           ...motionStyle(motion, width, height),

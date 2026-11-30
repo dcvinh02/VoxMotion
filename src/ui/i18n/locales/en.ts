@@ -59,6 +59,13 @@ export const en: Messages = {
     export: 'Export MP4',
     next: 'Continue',
     format: 'Video format',
+    complexity: 'Frame detail level',
+    complexityLevel: {
+      light: 'Light (3–5 layers/scene)',
+      standard: 'Standard (5–7 layers/scene)',
+      rich: 'High detail (7–10+ layers/scene)',
+    },
+    paidVoice: 'paid plan',
     auto: 'Automatic',
     more: 'More options',
     images: 'Library images',

@@ -39,6 +39,7 @@ export type CatalogItem = {
   json?: boolean;
   context?: number;
   languages?: string[];
+  tier?: 'free' | 'paid';
 };
 export const keyHelp: Partial<Record<Vendor, string>> = {
   claude: 'https://platform.claude.com/docs/en/api/authentication',

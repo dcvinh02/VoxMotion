@@ -1,5 +1,39 @@
 # VoxMotion – Tiến độ
 
+## B6.3 – Chạy thật lần đầu, lưu dự án demo và tinh chỉnh (2026-11-30) ✅
+
+- Kiểm tra thật các nhà cung cấp đã cấu hình khóa trong app qua `AiService` + `safeStorage` (không
+  đọc hay in khóa): **OpenAI** (`listModels` 105 model, `generate` văn bản + JSON schema + Vision,
+  `listVoices` 13 giọng, `synthesize` WAV `tts-1`) và **ElevenLabs** (`listVoices` 30 giọng,
+  `synthesize` MP3 tiếng Việt `eleven_multilingual_v2` kèm mốc từng từ).
+- Sửa các sai khác thực tế: tăng timeout yêu cầu POST lên 120s và xếp giọng ElevenLabs `premade`
+  lên trước giọng thư viện `professional` kèm nhãn gói trả phí (`src/providers/index.ts`,
+  `src/ui/app/projects/ScriptEditor.tsx`); chạy chấm điểm Vision cho model không khai báo cờ
+  `capabilities.vision` (`src/main/index.ts`); tự gỡ khung markdown ` ```svg ` khi LLM trả
+  SVG (`src/main/artwork.ts`).
+- Tạo đủ 3 video thật ở 3 lĩnh vực và 3 khổ khác nhau qua đúng luồng duyệt kịch bản → vẽ 3 hình
+  SVG mới duyệt vào kho (`#721`, `#722`, `#723`) → tạo giọng ElevenLabs → dựng đa lớp (44–45 lớp/video)
+  → xuất MP4 + SRT/VTT vào `demo-projects/`: Khoa học 16:9 (31,1s, \$0,1590), Kinh doanh 9:16
+  (30,7s, \$0,1686) và Du lịch Hội An 1:1 (41,2s, \$0,1926). Tổng chi phí thật toàn phiên: \$0,6279.
+- Áp dụng 6 nhóm tinh chỉnh sau khi người dùng duyệt:
+  1. Thêm bộ chọn **Độ chi tiết khung hình** (`Nhẹ 3–5 lớp` / `Tiêu chuẩn 5–7 lớp` / `Chi tiết cao 7–10+ lớp`)
+     ở bước Nhập và nâng cấp `syncVoiceTimeline` tự dựng 4 tầng hình ảnh (`bg`/`mid`/`hero`/`accent`),
+     tự nhận diện PNG nền trong suốt sang chế độ `cutout`, chèn `StyledText`, chuyển cảnh giấy và
+     âm thanh (`music`/`sfx`/`ambience`).
+  2. Nâng cấp `SCRIPT_PROMPT` (ngôn ngữ thống nhất, nhịp tiếng Việt, nhiều `requests` theo lớp,
+     `cue` khớp lời đọc, nhãn song ngữ, không dấu ngoặc vuông ở `category`) và `sourceIssues()`
+     (chuẩn hóa khoảng số `A-B` ↔ `A đến B`, bỏ dương tính giả từ claim văn xuôi không chứa số).
+  3. Chuẩn hóa tên danh mục, bỏ qua danh mục lệch cho nhạc nền và kết hợp xếp hạng ngữ nghĩa MiniLM
+     cục bộ khi chọn tài nguyên (`src/main/scriptDraft.ts`).
+  4. Mở rộng bảng màu editorial cho SVG AI vẽ thêm các tông nhấn Vox, nâng ngưỡng chấm điểm Vision
+     từ 75 lên 82 và siết tiêu chí nhận diện hình khối (`src/main/artwork.ts`).
+  5. Hiệu chỉnh tốc độ ước lượng tiếng Việt (`2,2` từ/giây) và gắn nhãn `gói trả phí` cho giọng
+     thư viện ElevenLabs.
+  6. Kẹp biên ngang cho `StyledTitle` trong `VoxVideo.tsx` để nhãn chữ không bị cắt mép.
+- Thêm kiểm thử adapter thật khóa cờ `VOXMOTION_REAL_API=1 npm run test:real`
+  (`scripts/test-real-adapters.mjs`) kèm unit test xác nhận từ chối chạy khi thiếu cờ. Toàn bộ
+  1.049 ca unit test, `typecheck`, `lint`, `format:check`, `build` và 25 ca Electron E2E đều đạt.
+
 ## B4.2 – Biên tập trên timeline
 
 - Bước 5 mở tám loại track. Có thể kéo clip, cắt hai mép, tách, nhân bản, khóa, ẩn, tắt tiếng,

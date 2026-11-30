@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, copyFileSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { z } from 'zod';
 import { MOTIONS } from '../core/motion';
 import { TEXT_STYLES } from '../core/textStyles';
@@ -8,12 +8,14 @@ import { DEFAULT_SCENE_SUGGESTIONS, SCENE_TEMPLATE_IDS } from '../core/project/s
 import { ProjectSchema, PROJECT_SCHEMA_VERSION } from '../core/project/schema';
 import {
   draftResponse,
+  SCENE_COMPLEXITY_LAYERS,
   scriptBrief,
   type ScriptBrief,
   type ScriptResponse,
   type AssetRequest,
 } from '../core/project/scriptDraft';
 import { LIBRARY_KINDS, type LibraryAsset, type LibraryQuery } from '../core/library';
+import { modelAvailable, semanticSearch } from '../library/semantic';
 import type { LibraryStore } from '../library/store';
 import { ProviderError } from '../providers';
 import type { AiService } from './ai-service';
@@ -33,10 +35,22 @@ const tokens = (value: string) =>
     .match(/[\p{L}\p{N}]+/gu) ?? [];
 const factPattern =
   /\p{N}+(?:[.,:/-]\p{N}+)*(?:[ \u00a0]?(?:%|‰|[₫$€]|tỷ(?!\p{L})|triệu(?!\p{L})|billion\b|million\b|thousand\b))?|[“"]([^”"\n]+)[”"]|‘([^’\n]+)’/giu;
+const rangePattern = /(\p{N}+)\s*(?:[-–—]|đến|tới|to)\s*(\p{N}+)/giu;
 const facts = (text: string) =>
   [...text.matchAll(factPattern)].map((m) =>
     (m[1] ?? m[2] ?? m[0]).trim().normalize('NFC').toLowerCase(),
   );
+const expandedFacts = (text: string) => {
+  const out = new Set(facts(text));
+  for (const m of text.matchAll(rangePattern)) {
+    const a = m[1]!.toLowerCase(),
+      b = m[2]!.toLowerCase();
+    out.add(`${a}-${b}`);
+    out.add(a);
+    out.add(b);
+  }
+  return out;
+};
 
 export function sourceIssues(
   scene: Pick<ScriptResponse['scenes'][number], 'title' | 'narration' | 'onScreen' | 'claims'>,
@@ -45,43 +59,55 @@ export function sourceIssues(
   const byId = new Map(brief.sources.map((s, i) => [s.id ?? `source-${i + 1}`, s]));
   const supported = new Set<string>();
   const issues: string[] = [];
+  const sceneText = [scene.title, scene.narration, scene.onScreen].join('\n');
+  const sceneFacts = facts(sceneText);
   for (const { value, sourceId } of scene.claims) {
     const source = byId.get(sourceId);
     const evidence = source
-      ? new Set(facts(`${source.title} ${source.content}`))
+      ? expandedFacts(`${source.title} ${source.content}`)
       : new Set<string>();
     const values = facts(value);
     const literal = value.trim().normalize('NFC').toLowerCase();
     if (source && values.length && values.every((v) => evidence.has(v))) {
       values.forEach((v) => supported.add(v));
+      for (const m of value.matchAll(rangePattern)) {
+        supported.add(`${m[1]!.toLowerCase()}-${m[2]!.toLowerCase()}`);
+        supported.add(m[1]!.toLowerCase());
+        supported.add(m[2]!.toLowerCase());
+      }
     } else if (
       source &&
       !values.length &&
-      facts(scene.onScreen + '\n' + scene.narration + '\n' + scene.title).includes(literal) &&
+      sceneFacts.includes(literal) &&
       source.content.normalize('NFC').toLowerCase().includes(literal)
     ) {
       supported.add(literal);
-    } else {
+    } else if (values.length || sceneFacts.includes(literal)) {
       issues.push(value);
     }
   }
-  for (const value of facts([scene.title, scene.narration, scene.onScreen].join('\n')))
-    if (!supported.has(value)) issues.push(value);
+  for (const value of sceneFacts) if (!supported.has(value)) issues.push(value);
   return [...new Set(issues)];
 }
+
+const cleanCategory = (raw: string) => raw.replace(/^[\s[\]()]+|[\s[\]()]+$/g, '').trim();
 
 export function candidatesFor(store: LibraryStore, request: AssetRequest) {
   const kinds =
     request.kind === 'visual'
       ? [...LIBRARY_KINDS.filter((k) => ['image', 'svg', 'map'].includes(k))]
       : [request.kind];
-  const categories = store
-    .categories()
-    .filter((c) =>
-      [c.path, c.slug, c.vi, c.en].some(
-        (name) => tokens(name).join(' ') === tokens(request.category).join(' '),
-      ),
-    );
+  const cleanedCat = cleanCategory(request.category);
+  const categories = cleanedCat
+    ? store
+        .categories()
+        .filter((c) =>
+          [c.path, c.slug, c.vi, c.en].some(
+            (name) => tokens(name).join(' ') === tokens(cleanedCat).join(' '),
+          ),
+        )
+        .filter((c) => request.kind !== 'music' || c.path.startsWith('audio/music'))
+    : [];
   const query: LibraryQuery = {
     kinds,
     text: request.description,
@@ -89,10 +115,18 @@ export function candidatesFor(store: LibraryStore, request: AssetRequest) {
     trash: false,
   };
   if (categories.length === 1) query.categoryId = categories[0]?.id;
-  const result = store.candidates(query).items;
-  return result.length || !request.tags.length
-    ? result
-    : store.candidates({ ...query, labels: [] }).items;
+  let result = store.candidates(query).items;
+  if (!result.length && request.tags.length)
+    result = store.candidates({ ...query, labels: [] }).items;
+  if (!result.length && query.categoryId !== undefined) {
+    const { categoryId: _drop, ...withoutCategory } = query;
+    result = store.candidates(withoutCategory).items;
+    if (!result.length && request.tags.length)
+      result = store.candidates({ ...withoutCategory, labels: [] }).items;
+  }
+  if (!result.length && (request.kind === 'music' || request.kind === 'ambience'))
+    result = store.candidates({ kinds, trash: false }).items;
+  return result;
 }
 
 const pickResponse = z.object({
@@ -107,11 +141,13 @@ const read = <T>(schema: z.ZodType<T>, text: string) => {
 };
 const score = (request: AssetRequest, asset: LibraryAsset) => {
   const wanted = new Set(tokens([request.description, ...request.tags].join(' ')));
-  return new Set(
-    tokens(
-      [asset.name, asset.description, ...asset.labels.vi, ...asset.labels.en].join(' '),
-    ).filter((t) => wanted.has(t)),
+  const primary = new Set(
+    tokens([asset.name, ...asset.labels.vi, ...asset.labels.en].join(' ')).filter((t) =>
+      wanted.has(t),
+    ),
   ).size;
+  const secondary = new Set(tokens(asset.description).filter((t) => wanted.has(t))).size;
+  return primary * 2 + secondary;
 };
 
 // The allowance covers the bounded library summary, instruction/schema text and the repair note.
@@ -139,8 +175,10 @@ export async function generateScript(
   )
     throw new ProviderError('invalid');
   const sourceData = brief.sources.map((s, i) => ({ ...s, id: `source-${i + 1}` }));
+  const visualDensity = SCENE_COMPLEXITY_LAYERS[brief.complexity ?? 'standard'];
   const data = JSON.stringify({
     brief: { ...brief, sources: sourceData },
+    visualDensity,
     suppliedImages: images.map(({ id, name }) => ({ id, name: name.slice(0, 100) })),
     templates: SCENE_TEMPLATE_IDS,
     suggestedTemplates: DEFAULT_SCENE_SUGGESTIONS.find((pack) => pack.id === brief.field)
@@ -189,18 +227,45 @@ export async function generateScript(
   if (!latest) throw new ProviderError('response');
   let visualIndex = 0;
   const slots = new Map<string, LibraryAsset[]>();
-  const selected = latest.scenes.map((scene, i) =>
-    scene.requests.map((request, j) => {
-      if (request.kind === 'visual' && images.length) return images[visualIndex++ % images.length];
-      const ranked = candidatesFor(store, request)
-        .map((asset) => ({ asset, score: score(request, asset) }))
-        .sort((a, b) => b.score - a.score);
-      const best = ranked[0];
-      if (!best) return undefined;
-      const tied = ranked.filter((entry) => entry.score === best.score).map((entry) => entry.asset);
-      if (tied.length > 1) slots.set(`${i}:${j}`, tied);
-      return best.asset;
-    }),
+  const dataDir = dirname(store.root);
+  const hasSemantic = modelAvailable(dataDir);
+  const selected = await Promise.all(
+    latest.scenes.map(async (scene, i) =>
+      Promise.all(
+        scene.requests.map(async (request, j) => {
+          if (request.kind === 'visual' && images.length)
+            return images[visualIndex++ % images.length];
+          let items = candidatesFor(store, request);
+          if (hasSemantic && items.length > 1) {
+            const reranked = await semanticSearch(
+              store,
+              dataDir,
+              {
+                text: [request.description, ...request.tags].join(' '),
+                review: 'approved',
+                trash: false,
+              },
+              { items, more: false, total: items.length },
+            ).catch(() => ({ items, more: false, total: items.length }));
+            items = reranked.items;
+          }
+          const ranked = items
+            .map((asset, order) => ({
+              asset,
+              score: score(request, asset),
+              order,
+            }))
+            .sort((a, b) => b.score - a.score || a.order - b.order);
+          const best = ranked[0];
+          if (!best) return undefined;
+          const tied = ranked
+            .filter((entry) => entry.score === best.score)
+            .map((entry) => entry.asset);
+          if (tied.length > 1) slots.set(`${i}:${j}`, tied);
+          return best.asset;
+        }),
+      ),
+    ),
   );
   const shortlist: { slot: string; options: { id: number; description: string }[] }[] = [];
   let remaining = 12;
@@ -318,6 +383,7 @@ export function saveScriptDraft(
       name: asset.name,
       source: asset.source,
       license: asset.license,
+      libraryAssetId: asset.id,
     })),
   });
   for (const attachment of brief.attachments ?? [])

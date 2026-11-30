@@ -3,8 +3,19 @@ import { MOTIONS } from '../motion';
 import { SCENE_TEMPLATE_IDS } from './sceneTemplates';
 
 const short = z.string().trim().min(1).max(300);
+export const SCENE_COMPLEXITY_IDS = ['light', 'standard', 'rich'] as const;
+export type SceneComplexity = (typeof SCENE_COMPLEXITY_IDS)[number];
+export const SCENE_COMPLEXITY_LAYERS: Record<
+  SceneComplexity,
+  { minLayers: number; maxLayers: number; visualRequests: number }
+> = {
+  light: { minLayers: 3, maxLayers: 5, visualRequests: 4 },
+  standard: { minLayers: 5, maxLayers: 7, visualRequests: 6 },
+  rich: { minLayers: 7, maxLayers: 10, visualRequests: 9 },
+};
 export const scriptBrief = z.object({
   format: z.enum(['9:16', '16:9', '1:1', '4:5']).optional(),
+  complexity: z.enum(SCENE_COMPLEXITY_IDS).optional(),
   auto: z.boolean().optional(),
   attachments: z
     .array(z.object({ id: z.string().regex(/^[a-f0-9]{64}$/), name: z.string().min(1).max(200) }))
@@ -43,7 +54,7 @@ export const draftScene = z.object({
   textStyle: z.string().max(80),
   effects: z.array(z.enum(Object.keys(MOTIONS) as [keyof typeof MOTIONS])).max(5),
   cues: z.array(z.object({ at: z.number().min(0).max(7), label: short })).max(6),
-  requests: z.array(assetRequest).max(6),
+  requests: z.array(assetRequest).max(12),
   claims: z.array(z.object({ value: short, sourceId: short })).max(12),
 });
 export const draftResponse = z.object({ title: short, scenes: z.array(draftScene).min(2).max(40) });

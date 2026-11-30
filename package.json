@@ -29,7 +29,8 @@
     "test:render": "npm run prepare:render && vitest run --config vitest.render.config.mts",
     "test:packaged": "playwright test --config playwright.packaged.config.ts",
     "test:recognition": "vitest run --config vitest.recognition.config.mts",
-    "test:flow": "npm run build && npm run prepare:render && node scripts/test-main-flow.mjs"
+    "test:flow": "npm run build && npm run prepare:render && node scripts/test-main-flow.mjs",
+    "test:real": "node scripts/test-real-adapters.mjs"
   },
   "dependencies": {
     "@fontsource/be-vietnam-pro": "^5.3.0",

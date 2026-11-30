@@ -720,7 +720,9 @@ function registerIpc(): void {
         const ai = aiService();
         const route = ai.state().routes.grade;
         const vision = route
-          ? (await ai.list(route.provider, 'models')).some((m) => m.id === route.model && m.image)
+          ? (await ai.list(route.provider, 'models')).some(
+              (m) => m.id === route.model && m.image !== false,
+            )
           : mockMode;
         const drawInput = 32000 + (cmd.id ? statSync(join(folder, cmd.id + '.svg')).size : 0);
         const usd =
@@ -781,7 +783,7 @@ function registerIpc(): void {
                           'grade',
                           {
                             prompt:
-                              'ARTWORK_GRADE Rate visible detail, recognizable silhouette, layered light and shadow from 0 to 100. Return score and actionable feedback.',
+                              'ARTWORK_GRADE Strictly rate this editorial cut-paper illustration from 0 to 100 on: (1) immediately recognizable object silhouette without labels, (2) layered light/shadow paper depth, (3) fine crafted detail (score below 65 if it looks like crude abstract blocks, floating squares, or a bare triangle). Return score and specific actionable feedback.',
                             schema: z.toJSONSchema(gradeSchema),
                             maxTokens: 300,
                             media: { mime: 'image/png', base64: png },

@@ -74,7 +74,7 @@ export const editorCommand = z.discriminatedUnion('action', [
     format: z.enum(['9:16', '16:9', '1:1', '4:5']),
   }),
   scriptBrief
-    .pick({ format: true, auto: true })
+    .pick({ format: true, auto: true, complexity: true })
     .extend({ action: z.literal('production'), revision }),
   z.object({ action: z.literal('pronunciation'), revision, entries: pronunciationDictionary }),
   z.object({ action: z.literal('save'), revision, scenes: sceneEdits }),
@@ -137,8 +137,11 @@ export type EditorResult =
   | { kind: 'audio'; data: string }
   | { kind: 'cut'; document: Project; base: string }
   | { kind: 'asset'; asset?: Asset; style?: TextStyle; updatedAt: string };
-export function estimateSceneSeconds(text: string) {
-  return Math.max(1, Math.ceil((text.trim().match(/\S+/g)?.length ?? 0) / 2.6));
+const VI_DIACRITIC = /[ăâđêôơưàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵ]/i;
+export function estimateSceneSeconds(text: string, language?: 'vi' | 'en') {
+  const words = text.trim().match(/\S+/g)?.length ?? 0;
+  const rate = language === 'vi' || (!language && VI_DIACRITIC.test(text)) ? 2.2 : 2.6;
+  return Math.max(1, Math.ceil(words / rate));
 }
 
 export type VoiceProgress = {

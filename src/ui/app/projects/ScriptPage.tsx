@@ -8,7 +8,13 @@ const TimelineEditor = lazy(async () => ({
 import { ScriptEditor } from './ScriptEditor';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { scriptBrief, type ScriptBrief, type ScriptQuote } from '@core/project/scriptDraft';
+import {
+  SCENE_COMPLEXITY_IDS,
+  scriptBrief,
+  type SceneComplexity,
+  type ScriptBrief,
+  type ScriptQuote,
+} from '@core/project/scriptDraft';
 import { DEFAULT_SCENE_SUGGESTIONS } from '@core/project/sceneTemplates';
 import type { AiError } from '@core/ai';
 import type { VoxMotionApi } from '../../../preload/api';
@@ -378,6 +384,22 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
                   >
                     {VIDEO_FORMAT_IDS.map((f) => (
                       <option key={f}>{f}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  {t('flow.complexity')}
+                  <select
+                    data-testid="flow-complexity"
+                    value={brief.complexity ?? 'standard'}
+                    onChange={(e) =>
+                      change({ ...brief, complexity: e.target.value as SceneComplexity })
+                    }
+                  >
+                    {SCENE_COMPLEXITY_IDS.map((level) => (
+                      <option key={level} value={level}>
+                        {t(`flow.complexityLevel.${level}`)}
+                      </option>
                     ))}
                   </select>
                 </label>

@@ -213,3 +213,20 @@ it('uses xi-api-key and distinguishes an ElevenLabs voice permission restriction
   await expect(adapter.check()).rejects.toThrow('auth');
   expect(simulate).toHaveBeenCalledTimes(3);
 });
+
+it('orders ElevenLabs premade voices ahead of paid-library professional voices', async () => {
+  const simulate = vi.fn<typeof fetch>().mockResolvedValueOnce(
+    Response.json({
+      voices: [
+        { voice_id: 'lib-1', name: 'Library Voice', category: 'professional' },
+        { voice_id: 'pre-1', name: 'Premade Voice', category: 'premade' },
+      ],
+      has_more: false,
+    }),
+  );
+  const voices = await createProvider(config('elevenlabs'), key, simulate).tts?.listVoices();
+  expect(voices?.map((v) => ({ id: v.id, tier: v.tier }))).toEqual([
+    { id: 'pre-1', tier: 'free' },
+    { id: 'lib-1', tier: 'paid' },
+  ]);
+});

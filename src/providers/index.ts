@@ -97,7 +97,7 @@ export function createProvider(config: ProviderConfig, key?: string, fetcher = f
         method: body ? 'POST' : 'GET',
         body: body ? JSON.stringify(body) : undefined,
         redirect: 'error',
-        signal: AbortSignal.timeout(30_000),
+        signal: AbortSignal.timeout(body ? 120_000 : 30_000),
       });
     } catch {
       throw new ProviderError('network');
@@ -344,15 +344,19 @@ export function createProvider(config: ProviderConfig, key?: string, fetcher = f
             return records((await json('/voices')).voices).map((v) =>
               item(v.name, v.name, { languages: strings(v.languageCodes) }),
             );
-          if (vendor === 'elevenlabs')
-            return pages(async (cursor) => {
+          if (vendor === 'elevenlabs') {
+            const categories = new Map<string, string>();
+            const listed = await pages(async (cursor) => {
               const result = await json(
                 '/v2/voices?page_size=100' +
                   (cursor ? '&next_page_token=' + encodeURIComponent(cursor) : ''),
               );
               return {
-                items: records(result.voices).map((v) =>
-                  item(v.voice_id, v.name, {
+                items: records(result.voices).map((v) => {
+                  const id = required(v.voice_id);
+                  const category = str(v.category);
+                  if (category) categories.set(id, category);
+                  return item(id, v.name, {
                     languages: [
                       ...new Set(
                         [
@@ -361,11 +365,18 @@ export function createProvider(config: ProviderConfig, key?: string, fetcher = f
                         ].filter((v): v is string => typeof v === 'string'),
                       ),
                     ],
-                  }),
-                ),
+                    ...(category ? { tier: category === 'professional' ? 'paid' : 'free' } : {}),
+                  });
+                }),
                 next: result.has_more ? required(result.next_page_token) : undefined,
               };
             });
+            return listed.sort(
+              (a, b) =>
+                (categories.get(a.id) === 'professional' ? 1 : 0) -
+                (categories.get(b.id) === 'professional' ? 1 : 0),
+            );
+          }
           if (vendor === 'local') {
             const { voices } = await json('/audio/voices');
             if (!Array.isArray(voices)) throw new ProviderError('response');
