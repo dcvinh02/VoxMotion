@@ -68,7 +68,8 @@ jobs:
       - name: Build the previous-version test fixture
         shell: pwsh
         run: |
-          npx electron-builder --dir -c.extraMetadata.version=0.0.99 -c.directories.output=release/qa-previous --publish never
+          npx electron-builder --dir --config electron-builder.previous.yml --publish never
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $name = if ($IsWindows) { 'VoxMotion.exe' } else { 'VoxMotion' }
           $exe = Get-ChildItem release/qa-previous -Recurse -File | Where-Object Name -eq $name | Select-Object -First 1
           if (!$exe) { throw 'Previous executable missing' }
