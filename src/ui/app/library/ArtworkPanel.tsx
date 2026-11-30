@@ -4,15 +4,33 @@ import type { VoxMotionApi } from '../../../preload/api';
 import { useRunTask } from '../../feedback/TaskContext';
 import { Button } from '../../components/Button';
 import { text } from '../../feedback/types';
-export function ArtworkPanel({ api }: { api: VoxMotionApi }) {
+export function ArtworkPanel({
+  api,
+  initialDescription = '',
+  defaultOpen = false,
+  onSelected,
+}: {
+  api: VoxMotionApi;
+  initialDescription?: string;
+  defaultOpen?: boolean;
+  onSelected?: () => void;
+}) {
   const { t } = useTranslation(),
     run = useRunTask();
-  const [description, setDescription] = useState(''),
+  const [description, setDescription] = useState(initialDescription),
     [base, setBase] = useState<string>(),
     [note, setNote] = useState(''),
+    [mode, setMode] = useState<'svg' | 'raster'>('svg'),
     [usd, setUsd] = useState<number>(),
     [versions, setVersions] = useState<
-      { id: string; png: string; note?: string; costUsd?: number; description: string }[]
+      {
+        id: string;
+        png: string;
+        note?: string;
+        costUsd?: number;
+        description: string;
+        mode?: 'svg' | 'raster';
+      }[]
     >([]),
     [error, setError] = useState('');
   function perform(action: 'list' | 'quote' | 'draw' | 'select', id?: string) {
@@ -26,6 +44,7 @@ export function ArtworkPanel({ api }: { api: VoxMotionApi }) {
           note,
           id: id ?? base,
           approvedUsd: usd,
+          mode,
         }),
     });
     void task.result.then(
@@ -36,7 +55,10 @@ export function ArtworkPanel({ api }: { api: VoxMotionApi }) {
         }
         setError('');
         if (action === 'quote') setUsd(r.data.usd);
-        else setVersions(r.data.versions);
+        else {
+          setVersions(r.data.versions);
+          if (action === 'select') onSelected?.();
+        }
       },
       () => {
         setError(t('ai.errors.response'));
@@ -46,11 +68,25 @@ export function ArtworkPanel({ api }: { api: VoxMotionApi }) {
   return (
     <details
       className="vm-artwork"
+      open={defaultOpen || undefined}
       onToggle={(e) => {
         if (e.currentTarget.open) perform('list');
       }}
     >
       <summary>{t('artwork.title')}</summary>
+      <label>
+        {t('artwork.modeLabel')}
+        <select
+          value={mode}
+          onChange={(e) => {
+            setMode(e.target.value === 'raster' ? 'raster' : 'svg');
+            setUsd(undefined);
+          }}
+        >
+          <option value="svg">{t('artwork.modeSvg')}</option>
+          <option value="raster">{t('artwork.modeRaster')}</option>
+        </select>
+      </label>
       <label>
         {t('artwork.description')}
         <input

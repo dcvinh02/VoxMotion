@@ -13,11 +13,11 @@ import { fontFamilyFor } from './StyledText';
 
 const APPEARANCE = {
   karaoke: {
-    plate: '#211b16f2',
+    plate: '#1a1612d9',
     ink: '#fffaf0',
     activeInk: '#2b1a08',
     highlight: '#f8c345',
-    radius: 0.3,
+    radius: 0.28,
     stroke: false,
   },
   paper: {
@@ -108,9 +108,9 @@ export function SubtitleView({
   const { width, height } = VIDEO_FORMATS[format];
   const unit = Math.min(width, height);
   const look = APPEARANCE[subtitle.style];
-  const padding = unit * 0.028;
+  const padding = unit * 0.022;
   const { lines, size } = useMemo(
-    () => layoutSubtitle(cue, safe.w - padding * 2, unit * 0.058, family),
+    () => layoutSubtitle(cue, safe.w - padding * 2, unit * 0.044, family),
     [cue, safe.w, padding, unit, family],
   );
   return (

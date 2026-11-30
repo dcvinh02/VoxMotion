@@ -1,5 +1,24 @@
 # VoxMotion – Tiến độ
 
+## Nâng cấp chất lượng video, VieNeu-TTS, Storyboard toàn bộ tài nguyên & Cửa sổ Studio riêng (2026-12-01) ✅
+
+- **Khắc phục triệt để chất lượng hình ảnh & nhịp xuất hiện kiểu Vox:**
+  - Căn tâm `parallax` quanh tầng chủ thể (`depth - 2`, mặc định `distance: 0.025`) để tài nguyên không còn bị trượt lệch sang phải (`src/render/composition/VoxVideo.tsx`, `src/main/voicePipeline.ts`).
+  - Thu gọn chữ tiêu đề (`StyledTitle`) và phụ đề karaoke (`SubtitleView.tsx`) để hình ảnh chiếm trọn sân khấu.
+  - Đạo diễn kịch bản AI (`scriptPrompt.v1.ts`, `scriptDraft.ts`) chỉ định rõ `role`, `size`, `zone` và cụm từ kích hoạt `trigger` khớp đúng lời đọc; `PaperShape` giữ nguyên tỷ lệ khung hình tự nhiên (`aspect`) từ SVG `viewBox` / PNG, `cover` phủ kín cho lớp nền, và tự động `fadeOut` chủ thể cũ khi chủ thể mới vào cùng vùng.
+- **Khóa tỉ lệ khung hình theo từng dự án (SPEC 6):**
+  - Khóa `format` (`16:9`, `9:16`, `1:1`, `4:5`) sau khi sinh kịch bản cả ở backend (`scriptEditor.ts`) lẫn giao diện; thêm thao tác **Tạo bản khổ khác** để nhân bản ý tưởng/nguồn sang dự án độc lập mới.
+- **Giọng Việt ngoại tuyến VieNeu-TTS & Thứ tự ưu tiên tự động dự phòng:**
+  - Mặc định không cài sẵn khi cài app; người dùng có thể cài theo yêu cầu ngay trong **Cài đặt** (`VieNeuCard.tsx`, `src/main/vieneuTts.ts`) vào môi trường Python riêng (`<dataDir>/cache/vieneu-tts/venv`, chế độ ONNX `int8`, hỗ trợ hủy và gỡ cài đặt).
+  - Thêm thiết lập `ttsPriority` trong `settings.json` cho phép sắp xếp thứ tự ưu tiên giữa Cloud AI / VieNeu-TTS / Local TTS và tự động chuyển dự phòng khi nguồn chính gặp lỗi hạn mức, mạng hoặc thiếu khóa (`src/main/scriptEditor.ts`, `src/main/voicePipeline.ts`).
+- **Tạo minh họa tách nền AI (PNG) song song với SVG:**
+  - Bổ sung tùy chọn `mode: 'raster'` gọi `/images/generations` kèm tách nền trong suốt trong `src/providers/index.ts`, `src/main/ai-service.ts`, `src/main/index.ts` và `ArtworkPanel.tsx`.
+- **Thiết kế lại Project Hub, Storyboard toàn bộ tài nguyên & Cửa sổ Phòng dựng Timeline riêng:**
+  - **Project Hub** dạng thẻ dự án có bộ lọc (`Tất cả` / `Dự án của tôi` / `Dự án mẫu`), nhãn khổ hình, số cảnh/giọng, nút mở phòng dựng và xóa dự án (`ScriptPage.tsx`, `ScriptPage.css`).
+  - **Storyboard & Tài nguyên cảnh (`SceneAssetsBoard.tsx`):** hiển thị **đầy đủ toàn bộ tài nguyên** đính kèm của mọi cảnh bằng thẻ ảnh thu nhỏ kèm nhãn vai trò/kích thước/vị trí/từ kích hoạt, cho phép người dùng **Đổi từ kho**, **Thêm**, **Bỏ** hoặc **AI vẽ thêm** ngay trên từng ô (`action: 'sceneAsset'`).
+  - **Cửa sổ Phòng dựng Timeline độc lập (`IPC.openStudio`, `#/studio?file=...`, `StudioWindow.tsx`, `TimelineEditor.tsx`):** cửa sổ riêng `1440×900` không sidebar với bố cục 3 ngăn chuẩn NLE (Kho tài nguyên trái — Màn hình xem trước có lưới căn giữa — Thanh thuộc tính phải hỗ trợ Transform, Cutout, Audio, Giấy nền & Phụ đề + Checklist kiểm tra trước xuất + Xuất MP4 trực tiếp) và Timeline đa track bên dưới.
+- **Kiểm thử đạt:** `format:check`, `typecheck`, `lint`, `build`, `check-release-bundle`, `no-hardcoded-text` (55/55), `vieneuTts.test.ts` (3/3), `scriptEditor.test.ts` (15/15), `npm run test:flow` (đối chiếu MP4 MAE 8.13, benchmark 300 clip 167,2 ms) và 25/25 Electron E2E.
+
 ## B6.3 – Chạy thật lần đầu, lưu dự án demo và tinh chỉnh (2026-11-30) ✅
 
 - Kiểm tra thật các nhà cung cấp đã cấu hình khóa trong app qua `AiService` + `safeStorage` (không

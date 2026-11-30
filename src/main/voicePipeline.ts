@@ -4,7 +4,13 @@ import { basename, dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { PNG } from 'pngjs';
 import { z } from 'zod';
-import { SCENE_COMPLEXITY_LAYERS, type AssetRequest } from '../core/project/scriptDraft';
+import {
+  SCENE_COMPLEXITY_LAYERS,
+  type AssetRequest,
+  type AssetRole,
+  type AssetSize,
+  type AssetZone,
+} from '../core/project/scriptDraft';
 import { TEXT_STYLES } from '../core/textStyles';
 import { cueFrame, originalWordTimes, type WordTime } from '../core/speech/voiceTiming';
 import type { NormalizedSpeech } from '../core/speech/normalize';
@@ -21,6 +27,8 @@ import { ProviderError, type Speech } from '../providers';
 import type { AiService } from './ai-service';
 import { audioDuration, audioPreview } from '../audio/decode';
 import { alignRecording } from './voiceAlignment';
+import { VIENEU_PROVIDER_ID } from '../core/speech/vieneu';
+import { estimateProportionalWords, synthesizeVieNeu } from './vieneuTts';
 
 export type VoiceRuntime = {
   binaries?: string | null;
@@ -31,6 +39,7 @@ export type VoiceRuntime = {
     seconds: number,
     progress: (n: number) => void,
   ) => Promise<WordTime[]>;
+  synthesizeVieNeu?: (input: { text: string; voice: string; language?: string }) => Promise<Speech>;
 };
 export const voiceHash = (text: string, voice: VoiceChoice) =>
   createHash('sha256')
@@ -73,6 +82,7 @@ async function synthesized(
   voice: VoiceChoice,
   text: string,
   ai: Pick<AiService, 'synthesize'>,
+  runtime?: VoiceRuntime,
 ) {
   const existing = cachedVoice(dir, hash);
   if (existing) return existing;
@@ -81,12 +91,18 @@ async function synthesized(
   if (current) return current;
   const pending = (async () => {
     let speech: Speech;
-    try {
-      speech = await ai.synthesize(voice.provider, { ...voice, text });
-    } catch (error) {
-      if (!(error instanceof ProviderError) || error.code !== 'network') throw error;
-      await delay(350);
-      speech = await ai.synthesize(voice.provider, { ...voice, text });
+    if (voice.provider === VIENEU_PROVIDER_ID) {
+      speech = await (runtime?.synthesizeVieNeu
+        ? runtime.synthesizeVieNeu({ text, voice: voice.voice, language: voice.language })
+        : synthesizeVieNeu(dir, { text, voice: voice.voice, language: voice.language }));
+    } else {
+      try {
+        speech = await ai.synthesize(voice.provider, { ...voice, text });
+      } catch (error) {
+        if (!(error instanceof ProviderError) || error.code !== 'network') throw error;
+        await delay(350);
+        speech = await ai.synthesize(voice.provider, { ...voice, text });
+      }
     }
     const data = cachedSpeech.parse({
       format: speech.format,
@@ -130,7 +146,7 @@ export async function sceneAudio(options: {
   } else if (legacy) {
     const format = legacy.file.endsWith('.wav') ? 'wav' : 'mp3';
     cached = { format, audio: readFileSync(legacy.file).toString('base64'), words: legacy.words };
-  } else cached = await synthesized(dataDir, hash, voice, text.spoken, ai);
+  } else cached = await synthesized(dataDir, hash, voice, text.spoken, ai, runtime);
 
   const fileHash = recording ? createHash('sha256').update(cached.audio).digest('hex') : hash;
   const file = `assets/voice-${fileHash}.${cached.format}`;
@@ -147,20 +163,35 @@ export async function sceneAudio(options: {
       const onDownload = (fraction: number) =>
         progress(fraction < 1 ? 'download' : 'alignment', fraction);
       progress('alignment');
-      const observed = await (runtime.align
-        ? runtime.align(temporary, voice.language, seconds, onDownload)
-        : alignRecording(
-            dataDir,
-            temporary,
-            text.spoken,
-            voice.language,
-            seconds,
-            binaries,
-            onDownload,
-          ));
+      let observed: WordTime[];
+      try {
+        observed = await (runtime.align
+          ? runtime.align(temporary, voice.language, seconds, onDownload)
+          : alignRecording(
+              dataDir,
+              temporary,
+              text.spoken,
+              voice.language,
+              seconds,
+              binaries,
+              onDownload,
+            ));
+      } catch (error) {
+        if (voice.provider === VIENEU_PROVIDER_ID && !runtime.align) {
+          observed = estimateProportionalWords(text.spoken, durationMs);
+        } else {
+          throw error;
+        }
+      }
       words = originalWordTimes(text, observed, durationMs);
-      if (words.length < Math.max(1, Math.ceil(expected / 2)))
-        throw new ProviderError('alignmentFailed');
+      if (words.length < Math.max(1, Math.ceil(expected / 2))) {
+        if (voice.provider === VIENEU_PROVIDER_ID && !runtime.align) {
+          observed = estimateProportionalWords(text.spoken, durationMs);
+          words = originalWordTimes(text, observed, durationMs);
+        } else {
+          throw new ProviderError('alignmentFailed');
+        }
+      }
       cached.words = observed;
       cached.aligned = true;
       wroteAlignment = true;
@@ -199,32 +230,64 @@ export async function runVoiceQueue<T>(items: T[], work: (item: T) => Promise<vo
 }
 
 const prefix = 'voice-pipeline-';
-type VisualRole = 'bg' | 'mid' | 'hero' | 'accent';
+type VisualRole = AssetRole;
+interface VisualMetrics {
+  transparent: boolean;
+  aspect: number;
+}
 const TRANSITIONS = ['paperSlide', 'paperTear', 'paperFlip'] as const;
 const BREATHING = ['breathe', 'float', 'sway'] as const;
 const ENTRANCES = ['popIn', 'slideIn', 'fadeIn'] as const;
 
-function hasTransparentAlpha(projectDir: string | undefined, asset: Asset): boolean {
-  if (!projectDir || asset.type !== 'image' || !asset.file.toLowerCase().endsWith('.png'))
-    return false;
-  if (asset.paperMask) return true;
+function inspectVisualMetrics(projectDir: string | undefined, asset: Asset): VisualMetrics {
+  if (!projectDir) return { transparent: Boolean(asset.paperMask), aspect: 1 };
   const full = join(projectDir, asset.file);
-  if (!existsSync(full)) return false;
-  try {
-    const png = PNG.sync.read(readFileSync(full));
-    const pixels = png.width * png.height;
-    if (!pixels) return false;
-    const step = Math.max(1, Math.floor(pixels / 4096));
-    let sampled = 0,
-      transparent = 0;
-    for (let i = 0; i < pixels; i += step) {
-      sampled++;
-      if ((png.data[i * 4 + 3] ?? 255) < 128) transparent++;
+  if (!existsSync(full)) return { transparent: Boolean(asset.paperMask), aspect: 1 };
+  const lower = asset.file.toLowerCase();
+  if (lower.endsWith('.svg')) {
+    try {
+      const svg = readFileSync(full, 'utf8');
+      const vb = svg.match(
+        /viewBox\s*=\s*["']\s*[-+]?[\d.]+\s+[-+]?[\d.]+\s+([\d.]+)\s+([\d.]+)\s*["']/i,
+      );
+      let aspect = 1;
+      if (vb) {
+        const w = Number(vb[1]);
+        const h = Number(vb[2]);
+        if (w > 0 && h > 0) aspect = w / h;
+      } else {
+        const wm = svg.match(/\bwidth\s*=\s*["']([\d.]+)/i);
+        const hm = svg.match(/\bheight\s*=\s*["']([\d.]+)/i);
+        const w = Number(wm?.[1] ?? 0);
+        const h = Number(hm?.[1] ?? 0);
+        if (w > 0 && h > 0) aspect = w / h;
+      }
+      return { transparent: true, aspect: Math.min(2.6, Math.max(0.4, aspect)) };
+    } catch {
+      return { transparent: true, aspect: 1 };
     }
-    return transparent / Math.max(1, sampled) >= 0.08;
-  } catch {
-    return false;
   }
+  if (lower.endsWith('.png')) {
+    try {
+      const png = PNG.sync.read(readFileSync(full));
+      const pixels = png.width * png.height;
+      const aspect =
+        png.width > 0 && png.height > 0 ? Math.min(2.6, Math.max(0.4, png.width / png.height)) : 1;
+      if (asset.paperMask) return { transparent: true, aspect };
+      if (!pixels) return { transparent: false, aspect };
+      const step = Math.max(1, Math.floor(pixels / 4096));
+      let sampled = 0,
+        transparent = 0;
+      for (let i = 0; i < pixels; i += step) {
+        sampled++;
+        if ((png.data[i * 4 + 3] ?? 255) < 128) transparent++;
+      }
+      return { transparent: transparent / Math.max(1, sampled) >= 0.08, aspect };
+    } catch {
+      return { transparent: Boolean(asset.paperMask), aspect: 1 };
+    }
+  }
+  return { transparent: Boolean(asset.paperMask), aspect: 1.4 };
 }
 
 function classifyVisualRole(
@@ -232,6 +295,7 @@ function classifyVisualRole(
   asset: Asset,
   transparent: boolean,
 ): VisualRole {
+  if (request?.role) return request.role;
   const cat = (request?.category ?? '').replace(/^[\s[\]()]+|[\s[\]()]+$/g, '').toLowerCase();
   const text =
     `${cat} ${request?.description ?? ''} ${(request?.tags ?? []).join(' ')} ${asset.name}`.toLowerCase();
@@ -240,7 +304,7 @@ function classifyVisualRole(
     /\b(background|backdrop|wallpaper|canvas|sky|nền)\b/i.test(text) ||
     (asset.type === 'image' && !transparent && !asset.paperMask)
   )
-    return 'bg';
+    return 'background';
   if (
     cat === 'symbols' ||
     /\b(arrow|mũi tên|circle|vòng|pin|ghim|star|huy hiệu|badge|question|dấu hỏi|highlight|vệt|chevron|check|tích)\b/i.test(
@@ -260,66 +324,111 @@ function classifyVisualRole(
       'nature',
     ].includes(cat)
   )
-    return 'mid';
+    return 'midground';
   return 'hero';
+}
+
+function zoneCoords(
+  zone: AssetZone,
+  format: Project['settings']['format'],
+): { x: number; y: number } {
+  const vertical = format === '9:16';
+  const square = format === '1:1' || format === '4:5';
+  const dx = vertical ? 0.17 : square ? 0.19 : 0.2;
+  const cy = vertical ? 0.49 : 0.5;
+  const dy = vertical ? 0.13 : 0.13;
+  switch (zone) {
+    case 'left':
+      return { x: 0.5 - dx, y: cy };
+    case 'right':
+      return { x: 0.5 + dx, y: cy };
+    case 'top':
+      return { x: 0.5, y: cy - dy };
+    case 'bottom':
+      return { x: 0.5, y: cy + dy };
+    case 'upper-left':
+      return { x: 0.5 - dx, y: cy - dy };
+    case 'upper-right':
+      return { x: 0.5 + dx, y: cy - dy };
+    case 'lower-left':
+      return { x: 0.5 - dx, y: cy + dy };
+    case 'lower-right':
+      return { x: 0.5 + dx, y: cy + dy };
+    default:
+      return { x: 0.5, y: cy };
+  }
+}
+
+function scaleForSize(
+  size: AssetSize | undefined,
+  role: VisualRole,
+  format: Project['settings']['format'],
+  fallback: number,
+): number {
+  if (!size) return fallback;
+  const vertical = format === '9:16';
+  if (size === 'full' || role === 'background') return 1;
+  if (size === 'large') return vertical ? 1.08 : 1.15;
+  if (size === 'medium') return vertical ? 0.86 : 0.92;
+  if (size === 'small') return vertical ? 0.64 : 0.7;
+  return vertical ? 0.45 : 0.5;
 }
 
 function layoutSlots(role: VisualRole, count: number, format: Project['settings']['format']) {
   const vertical = format === '9:16';
-  const square = format === '1:1' || format === '4:5';
-  if (role === 'bg') {
-    return [{ x: 0.5, y: 0.5, scale: square ? 3.2 : 5.1, rot: 3 }];
+  if (role === 'background') {
+    return [{ x: 0.5, y: 0.5, scale: 1, rot: 0 }];
   }
-  if (role === 'mid') {
+  if (role === 'midground') {
     if (count === 1)
-      return [{ x: 0.5, y: vertical ? 0.42 : 0.5, scale: vertical ? 1.18 : 1.24, rot: 0 }];
+      return [{ x: 0.5, y: vertical ? 0.47 : 0.5, scale: vertical ? 1.02 : 1.08, rot: 0 }];
     return [
       {
-        x: vertical ? 0.34 : 0.24,
-        y: vertical ? 0.38 : 0.52,
-        scale: vertical ? 0.96 : 1.12,
+        x: vertical ? 0.34 : 0.3,
+        y: vertical ? 0.43 : 0.5,
+        scale: vertical ? 0.84 : 0.92,
         rot: 0,
       },
       {
-        x: vertical ? 0.68 : 0.76,
-        y: vertical ? 0.44 : 0.52,
-        scale: vertical ? 0.96 : 1.12,
+        x: vertical ? 0.66 : 0.7,
+        y: vertical ? 0.51 : 0.5,
+        scale: vertical ? 0.84 : 0.92,
         rot: 0,
       },
-      { x: 0.5, y: vertical ? 0.52 : 0.48, scale: 0.95, rot: 0 },
+      { x: 0.5, y: vertical ? 0.53 : 0.49, scale: 0.85, rot: 0 },
     ];
   }
   if (role === 'hero') {
     if (count === 1)
-      return [{ x: 0.5, y: vertical ? 0.5 : 0.49, scale: vertical ? 1.05 : 1.1, rot: 0 }];
+      return [{ x: 0.5, y: vertical ? 0.49 : 0.5, scale: vertical ? 0.94 : 1.0, rot: 0 }];
     if (count === 2)
       return vertical
         ? [
-            { x: 0.32, y: 0.43, scale: 0.92, rot: 0 },
-            { x: 0.68, y: 0.55, scale: 0.92, rot: 0 },
+            { x: 0.33, y: 0.44, scale: 0.84, rot: 0 },
+            { x: 0.67, y: 0.54, scale: 0.84, rot: 0 },
           ]
         : [
-            { x: 0.32, y: 0.49, scale: 0.96, rot: 0 },
-            { x: 0.68, y: 0.49, scale: 0.96, rot: 0 },
+            { x: 0.32, y: 0.5, scale: 0.88, rot: 0 },
+            { x: 0.68, y: 0.5, scale: 0.88, rot: 0 },
           ];
     return vertical
       ? [
-          { x: 0.28, y: 0.39, scale: 0.82, rot: 0 },
-          { x: 0.72, y: 0.44, scale: 0.82, rot: 0 },
-          { x: 0.5, y: 0.56, scale: 0.88, rot: 0 },
-          { x: 0.28, y: 0.57, scale: 0.76, rot: 0 },
+          { x: 0.31, y: 0.41, scale: 0.76, rot: 0 },
+          { x: 0.69, y: 0.46, scale: 0.76, rot: 0 },
+          { x: 0.5, y: 0.56, scale: 0.82, rot: 0 },
+          { x: 0.32, y: 0.58, scale: 0.72, rot: 0 },
         ]
       : [
-          { x: 0.24, y: 0.5, scale: 0.86, rot: 0 },
-          { x: 0.5, y: 0.48, scale: 0.96, rot: 0 },
-          { x: 0.76, y: 0.5, scale: 0.86, rot: 0 },
-          { x: 0.38, y: 0.44, scale: 0.78, rot: 0 },
+          { x: 0.28, y: 0.5, scale: 0.8, rot: 0 },
+          { x: 0.5, y: 0.49, scale: 0.88, rot: 0 },
+          { x: 0.72, y: 0.5, scale: 0.8, rot: 0 },
+          { x: 0.4, y: 0.45, scale: 0.74, rot: 0 },
         ];
   }
   return [
-    { x: vertical ? 0.76 : 0.65, y: vertical ? 0.34 : 0.42, scale: 0.56, rot: 0 },
-    { x: vertical ? 0.24 : 0.35, y: vertical ? 0.55 : 0.42, scale: 0.54, rot: 0 },
-    { x: 0.5, y: vertical ? 0.58 : 0.36, scale: 0.52, rot: 0 },
+    { x: vertical ? 0.7 : 0.66, y: vertical ? 0.36 : 0.39, scale: 0.48, rot: 0 },
+    { x: vertical ? 0.3 : 0.34, y: vertical ? 0.58 : 0.39, scale: 0.46, rot: 0 },
+    { x: 0.5, y: vertical ? 0.6 : 0.36, scale: 0.46, rot: 0 },
   ];
 }
 
@@ -370,12 +479,12 @@ export function syncVoiceTimeline(project: Project, projectDir?: string) {
 
   const density = SCENE_COMPLEXITY_LAYERS[script.brief?.complexity ?? 'standard'];
   const maxVisualLayers = Math.max(2, density.maxLayers - 1);
-  const alphaCache = new Map<string, boolean>();
-  const isTransparent = (asset: Asset) => {
-    let cached = alphaCache.get(asset.id);
-    if (cached === undefined) {
-      cached = hasTransparentAlpha(projectDir, asset);
-      alphaCache.set(asset.id, cached);
+  const metricsCache = new Map<string, VisualMetrics>();
+  const metricsOf = (asset: Asset) => {
+    let cached = metricsCache.get(asset.id);
+    if (!cached) {
+      cached = inspectVisualMetrics(projectDir, asset);
+      metricsCache.set(asset.id, cached);
     }
     return cached;
   };
@@ -465,7 +574,9 @@ export function syncVoiceTimeline(project: Project, projectDir?: string) {
           ? [{ name: TRANSITIONS[(index - 1) % TRANSITIONS.length]!, params: {}, startFrame: 0 }]
           : []),
         ...effects,
-        ...(effects.some((e) => e.name === 'parallax') ? [] : [{ name: 'parallax', params: {} }]),
+        ...(effects.some((e) => e.name === 'parallax')
+          ? []
+          : [{ name: 'parallax', params: { distance: 0.025 } }]),
       ];
       scenes.clips.push(
         ClipSchema.parse({
@@ -481,42 +592,75 @@ export function syncVoiceTimeline(project: Project, projectDir?: string) {
 
       const grouped: Record<
         VisualRole,
-        { asset: Asset; request?: AssetRequest; transparent: boolean }[]
+        { asset: Asset; request?: AssetRequest; transparent: boolean; aspect: number }[]
       > = {
-        bg: [],
-        mid: [],
+        background: [],
+        midground: [],
         hero: [],
         accent: [],
       };
       for (const item of matchedVisuals) {
-        const transparent = isTransparent(item.asset);
-        const role = classifyVisualRole(item.request, item.asset, transparent);
-        if (role === 'bg' && grouped.bg.length >= 1) grouped.mid.push({ ...item, transparent });
-        else grouped[role].push({ ...item, transparent });
+        const metrics = metricsOf(item.asset);
+        const role = classifyVisualRole(item.request, item.asset, metrics.transparent);
+        if (role === 'background' && grouped.background.length >= 1)
+          grouped.midground.push({ ...item, ...metrics });
+        else grouped[role].push({ ...item, ...metrics });
       }
       const roleTracks: Record<VisualRole, Track> = {
-        bg: bgTrack,
-        mid: midTrack,
+        background: bgTrack,
+        midground: midTrack,
         hero: heroTrack,
         accent: accentTrack,
       };
+      const totalBeats = Math.max(
+        1,
+        grouped.midground.length + grouped.hero.length + grouped.accent.length,
+      );
       let layerOrder = 0;
-      for (const role of ['bg', 'mid', 'hero', 'accent'] as const) {
+      for (const role of ['background', 'midground', 'hero', 'accent'] as const) {
         const list = grouped[role];
         const slots = layoutSlots(role, list.length, project.settings.format);
+        const created: { clip: Clip; offset: number }[] = [];
         for (const [slotIdx, entry] of list.entries()) {
-          const slot = slots[slotIdx % slots.length]!;
-          const cueOffset = role === 'bg' ? 0 : cues[layerOrder]?.frame;
-          const autoOffset =
-            role === 'bg'
+          const fallbackSlot = slots[slotIdx % slots.length]!;
+          const pos =
+            role === 'background'
+              ? { x: 0.5, y: 0.5 }
+              : entry.request?.zone
+                ? zoneCoords(entry.request.zone, project.settings.format)
+                : { x: fallbackSlot.x, y: fallbackSlot.y };
+          const scale = scaleForSize(
+            entry.request?.size,
+            role,
+            project.settings.format,
+            fallbackSlot.scale,
+          );
+          const triggerOffset =
+            role === 'background'
               ? 0
-              : Math.min(
-                  Math.round(duration * 0.4),
-                  layerOrder * Math.max(6, Math.round(fps * 0.35)),
-                );
-          const offset = Math.min(Math.max(0, duration - 12), cueOffset ?? autoOffset);
-          const props: Record<string, unknown> = { editorLayer: true };
-          if (role === 'bg' && entry.asset.type === 'image') {
+              : entry.request?.trigger
+                ? cueFrame(words, entry.request.trigger, fps)
+                : undefined;
+          const cueOffset = role === 'background' ? 0 : cues[layerOrder]?.frame;
+          const autoOffset =
+            role === 'background'
+              ? 0
+              : layerOrder === 0
+                ? 0
+                : Math.min(
+                    Math.round(duration * 0.72),
+                    Math.round((duration * 0.72 * layerOrder) / totalBeats),
+                  );
+          const rawOffset = triggerOffset ?? cueOffset ?? autoOffset;
+          const offset = Math.min(Math.max(0, duration - 12), Math.max(0, rawOffset));
+          const props: Record<string, unknown> = {
+            editorLayer: true,
+            aspect: Number(entry.aspect.toFixed(3)),
+          };
+          if (role === 'background' || entry.request?.size === 'full') {
+            props.cover = true;
+          }
+          if (role === 'background' && entry.asset.type === 'image') {
             props.photoStyle = 'pasted';
           } else if (entry.asset.type === 'image' && entry.transparent) {
             props.photoStyle = 'cutout';
@@ -525,32 +669,60 @@ export function syncVoiceTimeline(project: Project, projectDir?: string) {
             props.photoStyle = 'pasted';
           }
           const clipEffects: Clip['effects'] =
-            role === 'bg'
+            role === 'background'
               ? [{ name: 'fadeIn', params: {} }]
               : [
                   { name: ENTRANCES[(layerOrder + slotIdx) % ENTRANCES.length]!, params: {} },
                   { name: BREATHING[(layerOrder + slotIdx) % BREATHING.length]!, params: {} },
                 ];
-          roleTracks[role].clips.push(
-            ClipSchema.parse({
-              id: `${id}-${role}-${slotIdx}`,
-              track: 'visual',
-              start: start + offset,
-              duration: Math.max(1, duration - offset),
-              assetRef: entry.asset.id,
-              transform: {
-                x: slot.x,
-                y: slot.y,
-                scale: slot.scale,
-                rotation: slot.rot,
-                opacity: 1,
-              },
-              effects: clipEffects,
-              props,
-            }),
-          );
-          if (role !== 'bg') layerOrder++;
+          const clip = ClipSchema.parse({
+            id: `${id}-${role === 'background' ? 'bg' : role === 'midground' ? 'mid' : role}-${slotIdx}`,
+            track: 'visual',
+            start: start + offset,
+            duration: Math.max(1, duration - offset),
+            assetRef: entry.asset.id,
+            transform: {
+              x: pos.x,
+              y: pos.y,
+              scale,
+              rotation: fallbackSlot.rot,
+              opacity: 1,
+            },
+            effects: clipEffects,
+            props,
+          });
+          created.push({ clip, offset });
+          if (role !== 'background') layerOrder++;
         }
+
+        // Beat transitions: if two hero assets occupy the same zone at different spoken beats,
+        // fade out the earlier hero smoothly when the next hero enters.
+        if (role === 'hero' && created.length >= 2) {
+          const ordered = [...created].sort((a, b) => a.offset - b.offset);
+          const minGap = Math.round(fps * 0.9);
+          for (let i = 0; i < ordered.length; i++) {
+            const cur = ordered[i]!;
+            const next = ordered.slice(i + 1).find((cand) => {
+              if (cand.offset - cur.offset < minGap) return false;
+              const dx = cand.clip.transform.x - cur.clip.transform.x;
+              const dy = cand.clip.transform.y - cur.clip.transform.y;
+              return Math.hypot(dx, dy) < 0.14;
+            });
+            if (next) {
+              const fadeFrames = Math.round(fps * 0.25);
+              cur.clip.duration = Math.max(
+                Math.round(fps * 0.6),
+                next.offset - cur.offset + fadeFrames,
+              );
+              cur.clip.effects = [
+                ...cur.clip.effects,
+                { name: 'fadeOut', params: { duration: 0.25 } },
+              ];
+            }
+          }
+        }
+
+        for (const item of created) roleTracks[role].clips.push(item.clip);
       }
 
       const headline = (draft?.onScreen || scene.title).trim();
@@ -565,8 +737,8 @@ export function syncVoiceTimeline(project: Project, projectDir?: string) {
             assetRef: null,
             transform: {
               x: 0.5,
-              y: project.settings.format === '9:16' ? 0.14 : 0.12,
-              scale: 0.86,
+              y: project.settings.format === '9:16' ? 0.11 : 0.1,
+              scale: 0.78,
               rotation: 0,
               opacity: 1,
             },

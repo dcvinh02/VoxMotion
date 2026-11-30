@@ -4,7 +4,15 @@ import type { AiError } from '../ai';
 import { pronunciationDictionary, type PronunciationDictionary } from '../speech/pronunciation';
 import { speechSpan } from '../speech/normalize';
 import { z } from 'zod';
-import { draftDetails, draftScene, scriptBrief, type ScriptBrief } from './scriptDraft';
+import {
+  assetRequest,
+  draftDetails,
+  draftScene,
+  scriptBrief,
+  type SceneComplexity,
+  type ScriptBrief,
+} from './scriptDraft';
+import type { VideoFormat } from './formats';
 
 export const editableScene = z.object({
   id: z.string().min(1).max(120),
@@ -108,10 +116,32 @@ export const editorCommand = z.discriminatedUnion('action', [
     sample: z.string().trim().min(1).max(300),
     approvedUsd,
   }),
+  z.object({
+    action: z.literal('sceneAsset'),
+    revision,
+    sceneId: z.string().min(1).max(120),
+    op: z.enum(['replace', 'add', 'remove']),
+    slot: z.number().int().min(0).max(30).optional(),
+    libraryId: z.number().int().positive().optional(),
+    request: assetRequest.optional(),
+  }),
 ]);
 export type EditorCommand = z.infer<typeof editorCommand>;
+export type ScriptProjectSummary = {
+  file: string;
+  title: string;
+  date: string;
+  format: VideoFormat;
+  complexity: SceneComplexity;
+  sceneCount: number;
+  approved: boolean;
+  voiceCount: number;
+  demo: boolean;
+  hasExport: boolean;
+};
 export type EditorState = {
   output?: string;
+  format: VideoFormat;
   brief?: ScriptBrief;
   timeline?: { track: string; start: number; duration: number }[];
   fps?: number;
@@ -132,9 +162,11 @@ export type EditorResult =
       project: EditorState;
       generated?: number;
       voiceError?: AiError;
+      usedVoice?: VoiceChoice;
+      fallbackFrom?: string;
     }
   | { kind: 'quote'; usd: number; characters?: number }
-  | { kind: 'audio'; data: string }
+  | { kind: 'audio'; data: string; usedVoice?: VoiceChoice; fallbackFrom?: string }
   | { kind: 'cut'; document: Project; base: string }
   | { kind: 'asset'; asset?: Asset; style?: TextStyle; updatedAt: string };
 const VI_DIACRITIC = /[ăâđêôơưàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵ]/i;

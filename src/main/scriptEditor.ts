@@ -22,6 +22,7 @@ import {
   readdirSync,
   realpathSync,
   renameSync,
+  rmSync,
   writeFileSync,
   statSync,
 } from 'node:fs';
@@ -34,8 +35,12 @@ import {
   type EditableScene,
   type EditorResult,
   type EditorState,
+  type ScriptProjectSummary,
   type VoiceChoice,
 } from '../core/project/scriptEditor';
+import { VIENEU_PROVIDER_ID } from '../core/speech/vieneu';
+import { synthesizeVieNeu } from './vieneuTts';
+import type { LogInput } from '../logging/events';
 import { migrateProject } from '../core/project/migrate';
 import {
   ProjectSchema,
@@ -52,8 +57,8 @@ import { sourceIssues } from './scriptDraft';
 type ScriptAi = Pick<AiService, 'quoteSpeech' | 'synthesize' | 'quoteScript' | 'generateFor'>;
 const directoryName = /^\d{4}-\d{2}-\d{2}_script-[0-9a-f-]{36}$/i;
 
-export function scriptProjects(dataDir: string) {
-  const files: { file: string; title: string; date: string }[] = [];
+export function scriptProjects(dataDir: string): ScriptProjectSummary[] {
+  const files: ScriptProjectSummary[] = [];
   for (const area of ['projects', 'demo-projects']) {
     const root = join(dataDir, area);
     if (!existsSync(root)) continue;
@@ -62,13 +67,37 @@ export function scriptProjects(dataDir: string) {
       const file = join(root, dir.name, 'project.json');
       try {
         const project = readScript(dataDir, file);
-        files.push({ file, title: project.meta.title, date: project.meta.updatedAt });
+        const output = exportFileFor(dirname(file), project.settings.format);
+        files.push({
+          file,
+          title: project.meta.title,
+          date: project.meta.updatedAt,
+          format: project.settings.format,
+          complexity: project.script.brief?.complexity ?? 'standard',
+          sceneCount: project.script.scenes.length,
+          approved: project.script.status === 'approved',
+          voiceCount: project.script.voices?.filter((v) => v.durationMs).length ?? 0,
+          demo: area === 'demo-projects',
+          hasExport: existsSync(output),
+        });
       } catch {
         /* A damaged draft must not hide the other projects. */
       }
     }
   }
   return files.sort((a, b) => b.date.localeCompare(a.date));
+}
+
+export function deleteScriptProject(dataDir: string, file: string): void {
+  const parts = file.split(/[/\\]/);
+  const folder = parts.at(-2) ?? '';
+  if (!directoryName.test(folder)) throw new ProviderError('invalid');
+  const expected = join(dataDir, 'projects', folder, 'project.json');
+  if (file !== expected) throw new ProviderError('invalid');
+  if (realpathSync(file) !== join(realpathSync(dataDir), 'projects', folder, 'project.json'))
+    throw new ProviderError('invalid');
+  if (busyFiles.has(file)) throw new ProviderError('staleScript');
+  rmSync(dirname(file), { recursive: true, force: true });
 }
 
 function readScript(dataDir: string, file: string) {
@@ -142,6 +171,7 @@ function view(file: string, project: Project, global: PronunciationDictionary): 
   const output = exportFileFor(dirname(file), project.settings.format);
   return {
     output: lastExport && existsSync(output) ? output : undefined,
+    format: project.settings.format,
     brief: project.script.brief
       ? {
           ...project.script.brief,
@@ -308,13 +338,95 @@ export async function withApprovedCut<T>(
     busyFiles.delete(file);
   }
 }
+function attachLibraryAsset(
+  file: string,
+  project: Project,
+  store: LibraryStore,
+  libraryId: number,
+  dataDir: string,
+) {
+  const item = store.get(libraryId);
+  if (!item || item.review !== 'approved') throw new ProviderError('invalid');
+  let path = store.file(item.path);
+  const style =
+    item.kind === 'text-style'
+      ? textStyleSchema.parse(JSON.parse(readFileSync(path, 'utf8')))
+      : undefined;
+  if (style) {
+    if (!FONT_ID.test(style.font)) return { style, asset: undefined, item };
+    const font = listTypography(dataDir).fonts.find((f) => f.id === style.font);
+    if (!font) throw new ProviderError('invalid');
+    path = store.file('fonts/' + font.file);
+  }
+  const isFont = item.kind === 'font' || !!style;
+  const id = isFont ? inspectFont(path).font.id : 'library-' + item.id;
+  let asset = project.assets.find((a) => a.id === id);
+  if (!asset) {
+    const relative = 'assets/' + id + extname(path).toLowerCase();
+    asset = AssetSchema.parse({
+      id,
+      file: relative,
+      name: item.name,
+      source: item.source,
+      license: item.license,
+      libraryAssetId: item.id,
+      type: isFont
+        ? 'font'
+        : ['svg', 'image', 'map'].includes(item.kind)
+          ? extname(path).toLowerCase() === '.svg'
+            ? 'svg'
+            : 'image'
+          : 'audio',
+      audio: { bpm: item.audio?.bpm },
+    });
+    mkdirSync(join(dirname(file), 'assets'), { recursive: true });
+    const dest = join(dirname(file), relative);
+    if (realpathSync(dirname(dest)) !== join(realpathSync(dirname(file)), 'assets'))
+      throw new ProviderError('storage');
+    const temp = join(dirname(dest), randomUUID() + '.tmp');
+    copyFileSync(path, temp);
+    renameSync(temp, dest);
+    project.assets.push(asset);
+  }
+  return { asset, style, item };
+}
+
+const RECOVERABLE_TTS_ERRORS = new Set([
+  'quota',
+  'network',
+  'auth',
+  'missingKey',
+  'permission',
+  'response',
+  'price',
+]);
+
+function dedupeVoices(primary: VoiceChoice, fallbacks: VoiceChoice[] = []): VoiceChoice[] {
+  const list = primary.provider === 'auto' ? [...fallbacks] : [primary, ...fallbacks];
+  const seen = new Set<string>();
+  const out: VoiceChoice[] = [];
+  for (const item of list) {
+    const key = `${item.provider}|${item.model}|${item.voice}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(item);
+    }
+  }
+  return out;
+}
+
 export async function editScript(
   dataDir: string,
   file: string,
   raw: unknown,
   ai: ScriptAi,
   global: PronunciationDictionary = [],
-  runtime: VoiceRuntime & { recording?: string; library?: LibraryStore } = {},
+  runtime: VoiceRuntime & {
+    recording?: string;
+    library?: LibraryStore;
+    ttsFallbacks?: VoiceChoice[];
+    log?: (entry: LogInput) => void;
+  } = {},
 ): Promise<EditorResult> {
   const command = editorCommand.parse(raw);
   if (busyFiles.has(file)) throw new ProviderError('staleScript');
@@ -326,51 +438,10 @@ export async function editScript(
   if (command.action === 'cutAsset') {
     if (command.updatedAt !== project.meta.updatedAt) throw new ProviderError('staleScript');
     const store = runtime.library;
-    const item = store?.get(command.id);
-    if (!store || item?.review !== 'approved') throw new ProviderError('invalid');
-    let path = store.file(item.path);
-    const style =
-      item.kind === 'text-style'
-        ? textStyleSchema.parse(JSON.parse(readFileSync(path, 'utf8')))
-        : undefined;
-    if (style) {
-      if (!FONT_ID.test(style.font))
-        return { kind: 'asset', style, updatedAt: project.meta.updatedAt };
-      const font = listTypography(dataDir).fonts.find((f) => f.id === style.font);
-      if (!font) throw new ProviderError('invalid');
-      path = store.file('fonts/' + font.file);
-    }
-    const isFont = item.kind === 'font' || !!style;
-    const id = isFont ? inspectFont(path).font.id : 'library-' + item.id;
-    let asset = project.assets.find((a) => a.id === id);
-    if (!asset) {
-      const relative = 'assets/' + id + extname(path).toLowerCase();
-      asset = AssetSchema.parse({
-        id,
-        file: relative,
-        name: item.name,
-        source: item.source,
-        license: item.license,
-        libraryAssetId: item.id,
-        type: isFont
-          ? 'font'
-          : ['svg', 'image', 'map'].includes(item.kind)
-            ? extname(path).toLowerCase() === '.svg'
-              ? 'svg'
-              : 'image'
-            : 'audio',
-        audio: { bpm: item.audio?.bpm },
-      });
-      mkdirSync(join(dirname(file), 'assets'), { recursive: true });
-      const dest = join(dirname(file), relative);
-      if (realpathSync(dirname(dest)) !== join(realpathSync(dirname(file)), 'assets'))
-        throw new ProviderError('storage');
-      const temp = join(dirname(dest), randomUUID() + '.tmp');
-      copyFileSync(path, temp);
-      renameSync(temp, dest);
-      project.assets.push(asset);
-      writeProject(file, project);
-    }
+    if (!store) throw new ProviderError('invalid');
+    const beforeCount = project.assets.length;
+    const { asset, style } = attachLibraryAsset(file, project, store, command.id, dataDir);
+    if (project.assets.length !== beforeCount) writeProject(file, project);
     return { kind: 'asset', asset, style, updatedAt: readScript(dataDir, file).meta.updatedAt };
   }
   if (command.revision !== project.script.history?.at(-1)?.id)
@@ -380,9 +451,8 @@ export async function editScript(
     switch (command.action) {
       case 'cutSave': {
         if (project.meta.updatedAt !== command.updatedAt) throw new ProviderError('staleScript');
+        if (command.format !== project.settings.format) throw new ProviderError('invalid');
         project.timeline = TimelineSchema.parse(command.timeline);
-        project.settings.format = command.format;
-        if (project.script.brief) project.script.brief.format = command.format;
         if (timelineProblems(project).length) throw new ProviderError('invalid');
         writeProject(file, project);
         return {
@@ -393,12 +463,73 @@ export async function editScript(
       }
       case 'production':
         if (!project.script.brief) throw new ProviderError('invalid');
-        project.settings.format = command.format ?? '9:16';
-        project.script.brief.format = command.format;
+        if (command.format && command.format !== project.settings.format)
+          throw new ProviderError('invalid');
         project.script.brief.auto = command.auto;
         if (command.complexity !== undefined) project.script.brief.complexity = command.complexity;
         writeProject(file, project);
         return state();
+      case 'sceneAsset': {
+        const scene = project.script.scenes.find((s) => s.id === command.sceneId);
+        if (!scene?.draft) throw new ProviderError('invalid');
+        const reqs = [...scene.draft.requests];
+        const matches = [...scene.draft.matches];
+        if (command.op === 'replace') {
+          if (command.slot === undefined || command.slot >= reqs.length || !command.libraryId)
+            throw new ProviderError('invalid');
+          const store = runtime.library;
+          if (!store) throw new ProviderError('invalid');
+          const { item } = attachLibraryAsset(file, project, store, command.libraryId, dataDir);
+          matches[command.slot] = { id: item.id, name: item.name };
+          if (command.request) reqs[command.slot] = command.request;
+        } else if (command.op === 'add') {
+          const store = runtime.library;
+          let matched: { id: number; name: string } | null = null;
+          let inferredKind: 'visual' | 'music' | 'sfx' | 'ambience' =
+            command.request?.kind ?? 'visual';
+          let inferredCategory = command.request?.category ?? 'objects';
+          let inferredDesc = command.request?.description ?? 'Custom asset';
+          if (command.libraryId) {
+            if (!store) throw new ProviderError('invalid');
+            const { item } = attachLibraryAsset(file, project, store, command.libraryId, dataDir);
+            matched = { id: item.id, name: item.name };
+            inferredKind =
+              item.kind === 'music'
+                ? 'music'
+                : item.kind === 'sfx'
+                  ? 'sfx'
+                  : item.kind === 'ambience'
+                    ? 'ambience'
+                    : 'visual';
+            inferredCategory = item.categoryId ? String(item.categoryId) : inferredCategory;
+            inferredDesc = command.request?.description || item.name;
+          }
+          reqs.push(
+            command.request ?? {
+              kind: inferredKind,
+              category: inferredCategory,
+              description: inferredDesc,
+              tags: [],
+              role: inferredKind === 'visual' ? 'hero' : undefined,
+              size: inferredKind === 'visual' ? 'medium' : undefined,
+              zone: inferredKind === 'visual' ? 'center' : undefined,
+            },
+          );
+          matches.push(matched);
+        } else {
+          if (command.slot === undefined || command.slot >= reqs.length)
+            throw new ProviderError('invalid');
+          reqs.splice(command.slot, 1);
+          matches.splice(command.slot, 1);
+        }
+        scene.draft.requests = reqs;
+        scene.draft.matches = matches;
+        if (project.timeline.tracks.some((t) => t.id.startsWith('voice-pipeline-'))) {
+          syncVoiceTimeline(project, dirname(file));
+        }
+        writeProject(file, project);
+        return state();
+      }
       case 'pronunciation':
         project.script.pronunciation = command.entries;
         if (project.script.voiceChoice) {
@@ -494,7 +625,7 @@ export async function editScript(
             statSync(recording).size > 32_000_000)
         )
           throw new ProviderError('invalid');
-        const voice =
+        const rawVoice =
           command.action === 'recording'
             ? (project.script.voiceChoice ?? {
                 provider: 'recorded',
@@ -503,6 +634,12 @@ export async function editScript(
                 language: project.meta.language,
               })
             : command.voice;
+        const candidates =
+          command.action === 'recording'
+            ? [rawVoice]
+            : dedupeVoices(rawVoice, runtime.ttsFallbacks);
+        if (!candidates.length) throw new ProviderError('missingKey');
+        const voice = candidates[0]!;
         const sample =
           command.action === 'voice' || command.action === 'recording' ? undefined : command.sample;
         if (command.action === 'voice' || command.action === 'recording') {
@@ -510,6 +647,10 @@ export async function editScript(
           if (edits(project).some((scene) => sourceIssues(scene, project).length))
             throw new ProviderError('unsupportedClaims');
         }
+        const quoteFor = (choice: VoiceChoice, chars: number) =>
+          !chars || choice.provider === VIENEU_PROVIDER_ID || choice.provider === 'recorded'
+            ? 0
+            : ai.quoteSpeech(choice.provider, choice.model, chars);
         const preview = sample ? normalized(project, sample, voice, global) : undefined;
         const pending = preview
           ? []
@@ -564,21 +705,61 @@ export async function editScript(
                   .map((scene) => [voiceHash(scene.text.spoken, voice), scene.text.spoken]),
               ).values(),
             ].reduce((total, spoken) => total + [...spoken].length, 0);
-        const usd = characters ? ai.quoteSpeech(voice.provider, voice.model, characters) : 0;
+        const usd = quoteFor(voice, characters);
         if (command.action === 'voiceQuote') return { kind: 'quote', usd, characters };
         if (command.action !== 'recording' && usd > command.approvedUsd)
           throw new ProviderError('price');
         if (preview) {
-          const speech = await ai.synthesize(voice.provider, { ...voice, text: preview.spoken });
-          return {
-            kind: 'audio',
-            data: `data:audio/${speech.format === 'mp3' ? 'mpeg' : 'wav'};base64,${speech.audio.toString('base64')}`,
-          };
+          let lastError: unknown;
+          for (const [idx, candidate] of candidates.entries()) {
+            try {
+              const speech =
+                candidate.provider === VIENEU_PROVIDER_ID
+                  ? await (runtime.synthesizeVieNeu
+                      ? runtime.synthesizeVieNeu({
+                          text: preview.spoken,
+                          voice: candidate.voice,
+                          language: candidate.language,
+                        })
+                      : synthesizeVieNeu(dataDir, {
+                          text: preview.spoken,
+                          voice: candidate.voice,
+                          language: candidate.language,
+                        }))
+                  : await ai.synthesize(candidate.provider, {
+                      ...candidate,
+                      text: preview.spoken,
+                    });
+              return {
+                kind: 'audio',
+                data: `data:audio/${speech.format === 'mp3' ? 'mpeg' : 'wav'};base64,${speech.audio.toString('base64')}`,
+                usedVoice: candidate,
+                fallbackFrom: idx > 0 ? voice.provider : undefined,
+              };
+            } catch (error) {
+              lastError = error;
+              const code = error instanceof ProviderError ? error.code : 'response';
+              if (!RECOVERABLE_TTS_ERRORS.has(code) || idx === candidates.length - 1) throw error;
+              runtime.log?.({
+                level: 'warn',
+                category: 'ai',
+                message: 'TTS preview fallback triggered',
+                data: {
+                  from: candidate.provider,
+                  to: candidates[idx + 1]?.provider,
+                  error: code,
+                },
+              });
+            }
+          }
+          throw lastError ?? new ProviderError('response');
         }
         const dir = join(dirname(file), 'assets');
         mkdirSync(dir, { recursive: true });
         if (lstatSync(dir).isSymbolicLink()) throw new ProviderError('storage');
-        project.script.voiceChoice = voice;
+        let activeVoice = voice;
+        let fallbackFrom: string | undefined;
+        project.script.voiceChoice = activeVoice;
         project.script.voices = project.script.voices?.filter((row) => {
           const next = pending.find((scene) => scene.id === row.sceneId);
           return !next || !!next.legacy || !!row.recorded || command.action === 'recording';
@@ -589,36 +770,77 @@ export async function editScript(
         try {
           await runVoiceQueue(pending, async (scene) => {
             started.add(scene.id);
-            try {
-              const result = await sceneAudio({
-                dataDir,
-                folder: dirname(file),
-                id: scene.id,
-                text: scene.text,
-                voice,
-                ai,
-                runtime,
-                recording: scene.recording,
-                legacy: scene.legacy,
-              });
-              project.script.voices = [
-                ...(project.script.voices ?? []).filter((row) => row.sceneId !== scene.id),
-                result,
-              ];
-              syncVoiceTimeline(project, dirname(file));
-              writeProject(file, project);
-              generated++;
-              runtime.progress?.({ sceneId: scene.id, phase: 'done', fraction: 1 });
-            } catch (error) {
-              runtime.progress?.({ sceneId: scene.id, phase: 'error' });
-              throw error;
+            const attemptVoices = scene.recording
+              ? [activeVoice]
+              : [
+                  activeVoice,
+                  ...candidates.filter(
+                    (c) =>
+                      c.provider !== activeVoice.provider ||
+                      c.model !== activeVoice.model ||
+                      c.voice !== activeVoice.voice,
+                  ),
+                ];
+            let lastError: unknown;
+            for (const [idx, candidate] of attemptVoices.entries()) {
+              try {
+                const result = await sceneAudio({
+                  dataDir,
+                  folder: dirname(file),
+                  id: scene.id,
+                  text: scene.text,
+                  voice: candidate,
+                  ai,
+                  runtime,
+                  recording: scene.recording,
+                  legacy: idx === 0 ? scene.legacy : undefined,
+                });
+                if (idx > 0) {
+                  fallbackFrom = fallbackFrom ?? activeVoice.provider;
+                  activeVoice = candidate;
+                  project.script.voiceChoice = activeVoice;
+                }
+                project.script.voices = [
+                  ...(project.script.voices ?? []).filter((row) => row.sceneId !== scene.id),
+                  result,
+                ];
+                syncVoiceTimeline(project, dirname(file));
+                writeProject(file, project);
+                generated++;
+                runtime.progress?.({ sceneId: scene.id, phase: 'done', fraction: 1 });
+                return;
+              } catch (error) {
+                lastError = error;
+                const code = error instanceof ProviderError ? error.code : 'response';
+                const canFallback =
+                  !scene.recording &&
+                  RECOVERABLE_TTS_ERRORS.has(code) &&
+                  idx < attemptVoices.length - 1;
+                if (!canFallback) {
+                  runtime.progress?.({ sceneId: scene.id, phase: 'error' });
+                  throw error;
+                }
+                runtime.log?.({
+                  level: 'warn',
+                  category: 'ai',
+                  message: 'TTS fallback triggered',
+                  data: {
+                    sceneId: scene.id,
+                    from: candidate.provider,
+                    to: attemptVoices[idx + 1]?.provider,
+                    error: code,
+                  },
+                });
+              }
             }
+            runtime.progress?.({ sceneId: scene.id, phase: 'error' });
+            throw lastError ?? new ProviderError('response');
           });
         } catch (error) {
           for (const scene of pending)
             if (!started.has(scene.id)) runtime.progress?.({ sceneId: scene.id, phase: 'skipped' });
           const voiceError = error instanceof ProviderError ? error.code : 'response';
-          return { ...state(), generated, voiceError };
+          return { ...state(), generated, voiceError, usedVoice: activeVoice, fallbackFrom };
         }
         if (
           !pending.length &&
@@ -627,7 +849,7 @@ export async function editScript(
           syncVoiceTimeline(project, dirname(file));
           writeProject(file, project);
         }
-        return { ...state(), generated };
+        return { ...state(), generated, usedVoice: activeVoice, fallbackFrom };
       }
     }
   } finally {

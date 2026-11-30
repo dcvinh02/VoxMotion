@@ -39,11 +39,38 @@ export const scriptBrief = z.object({
     )
     .max(12),
 });
+export const ASSET_ROLES = ['background', 'midground', 'hero', 'accent'] as const;
+export const ASSET_SIZES = ['full', 'large', 'medium', 'small'] as const;
+export const ASSET_ZONES = [
+  'center',
+  'left',
+  'right',
+  'top',
+  'bottom',
+  'upper-left',
+  'upper-right',
+  'lower-left',
+  'lower-right',
+] as const;
+export type AssetRole = (typeof ASSET_ROLES)[number];
+export type AssetSize = (typeof ASSET_SIZES)[number];
+export type AssetZone = (typeof ASSET_ZONES)[number];
+
 export const assetRequest = z.object({
   kind: z.enum(['visual', 'music', 'sfx', 'ambience']),
   description: z.string().trim().min(1).max(160),
   category: z.string().max(80),
   tags: z.array(z.string().trim().min(1).max(80)).max(5),
+  role: z.enum(ASSET_ROLES).optional(),
+  size: z.enum(ASSET_SIZES).optional(),
+  zone: z.enum(ASSET_ZONES).optional(),
+  trigger: z.string().trim().max(80).optional(),
+});
+export const strictAssetRequest = assetRequest.extend({
+  role: z.enum(ASSET_ROLES),
+  size: z.enum(ASSET_SIZES),
+  zone: z.enum(ASSET_ZONES),
+  trigger: z.string().trim().max(80),
 });
 export const draftScene = z.object({
   title: short,
@@ -58,6 +85,13 @@ export const draftScene = z.object({
   claims: z.array(z.object({ value: short, sourceId: short })).max(12),
 });
 export const draftResponse = z.object({ title: short, scenes: z.array(draftScene).min(2).max(40) });
+export const strictDraftResponse = z.object({
+  title: short,
+  scenes: z
+    .array(draftScene.extend({ requests: z.array(strictAssetRequest).max(12) }))
+    .min(2)
+    .max(40),
+});
 export const draftDetails = draftScene.extend({
   cues: z
     .array(

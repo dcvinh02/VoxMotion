@@ -1,5 +1,11 @@
 import { vi, type Mock } from 'vitest';
-import { DEFAULT_SETTINGS, type AppSettings, type BootstrapInfo } from '@core/index';
+import {
+  DEFAULT_SETTINGS,
+  VIENEU_SIZE_MB,
+  VIENEU_VOICES,
+  type AppSettings,
+  type BootstrapInfo,
+} from '@core/index';
 import type { LogEvent } from '@logging/events';
 import type { VoxMotionApi } from '../../preload/api';
 
@@ -11,7 +17,35 @@ export function fakeApi(bootstrap: BootstrapInfo, events: LogEvent[] = []): Fake
   const api = {
     onVoiceProgress: vi.fn(() => () => {}),
     pronunciationExport: vi.fn(async () => ({ ok: true as const, data: false })),
+    vieneuStatus: vi.fn(async () => ({
+      installed: false,
+      installing: false,
+      sizeMb: VIENEU_SIZE_MB,
+      pythonFound: true,
+      voices: VIENEU_VOICES,
+    })),
+    vieneuInstall: vi.fn(async () => ({
+      ok: true as const,
+      value: {
+        installed: true,
+        installing: false,
+        sizeMb: VIENEU_SIZE_MB,
+        pythonFound: true,
+        voices: VIENEU_VOICES,
+      },
+    })),
+    vieneuCancel: vi.fn(async () => {}),
+    vieneuUninstall: vi.fn(async () => ({
+      installed: false,
+      installing: false,
+      sizeMb: VIENEU_SIZE_MB,
+      pythonFound: true,
+      voices: VIENEU_VOICES,
+    })),
+    onVieNeuProgress: vi.fn(() => () => {}),
     scriptProjects: vi.fn(async () => ({ ok: true as const, data: [] })),
+    scriptDelete: vi.fn(async () => ({ ok: true as const, data: true })),
+    openStudio: vi.fn(async () => ({ ok: true as const, data: true })),
     scriptEdit: vi.fn(async () => ({ ok: false, error: 'invalid' }) as const),
     artwork: vi.fn(async () => ({ ok: true as const, data: { usd: 0, versions: [] } })),
     scriptQuote: vi.fn(async () => ({ ok: false, error: 'missingKey' }) as const),

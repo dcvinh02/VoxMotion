@@ -10,6 +10,7 @@ import {
   draftResponse,
   SCENE_COMPLEXITY_LAYERS,
   scriptBrief,
+  strictDraftResponse,
   type ScriptBrief,
   type ScriptResponse,
   type AssetRequest,
@@ -201,7 +202,7 @@ export async function generateScript(
   for (let attempt = 0; attempt < 3; attempt++) {
     const result = read(
       draftResponse,
-      (await ask(basePrompt + correction, draftResponse, maxOutput)).text,
+      (await ask(basePrompt + correction, strictDraftResponse, maxOutput)).text,
     );
     const validStructure =
       result &&

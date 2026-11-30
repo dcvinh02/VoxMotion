@@ -19,6 +19,9 @@ export const THEME_PREFERENCES = ['system', 'light', 'dark'] as const;
 export type ThemePreference = (typeof THEME_PREFERENCES)[number];
 export type ResolvedTheme = Exclude<ThemePreference, 'system'>;
 
+export const TTS_SOURCES = ['cloud', 'vieneu', 'local'] as const;
+export type TtsSource = (typeof TTS_SOURCES)[number];
+
 export const SETTINGS_VERSION = 1;
 
 /** App-wide settings stored in settings.json inside the data folder. */
@@ -36,6 +39,8 @@ export interface AppSettings {
   subtitlePreference: SubtitlePreference | null;
   loudness: number;
   pronunciation: PronunciationDictionary;
+  /** Ordered TTS priority & automatic fallback chain (default: Cloud -> VieNeu-TTS -> Local server). */
+  ttsPriority: TtsSource[];
 }
 
 export type SettingsPatch = Partial<Omit<AppSettings, 'version'>>;
@@ -53,10 +58,31 @@ export const DEFAULT_SETTINGS: AppSettings = {
   subtitlePreference: null,
   loudness: DEFAULT_LUFS,
   pronunciation: [],
+  ttsPriority: ['cloud', 'vieneu', 'local'],
 };
 
 export function isThemePreference(value: unknown): value is ThemePreference {
   return typeof value === 'string' && (THEME_PREFERENCES as readonly string[]).includes(value);
+}
+
+export function normalizeTtsPriority(value: unknown): TtsSource[] {
+  if (!Array.isArray(value)) return [...DEFAULT_SETTINGS.ttsPriority];
+  const valid = value.filter(
+    (entry): entry is TtsSource =>
+      typeof entry === 'string' && (TTS_SOURCES as readonly string[]).includes(entry),
+  );
+  const seen = new Set<TtsSource>();
+  const ordered: TtsSource[] = [];
+  for (const item of valid) {
+    if (!seen.has(item)) {
+      seen.add(item);
+      ordered.push(item);
+    }
+  }
+  for (const fallback of TTS_SOURCES) {
+    if (!seen.has(fallback)) ordered.push(fallback);
+  }
+  return ordered;
 }
 
 /** Turns any parsed JSON into valid settings, dropping unknown or broken values. */
@@ -80,6 +106,7 @@ export function normalizeSettings(raw: unknown): AppSettings {
       : DEFAULT_PAPER_INTENSITY,
     showLogTab:
       typeof source.showLogTab === 'boolean' ? source.showLogTab : DEFAULT_SETTINGS.showLogTab,
+    ttsPriority: normalizeTtsPriority(source.ttsPriority),
   };
 }
 
@@ -110,5 +137,8 @@ export function applySettingsPatch(current: AppSettings, patch: unknown): AppSet
   if (dictionary.success) next.pronunciation = dictionary.data;
   const loudness = loudnessSchema.safeParse(source.loudness);
   if (loudness.success) next.loudness = loudness.data;
+  if ('ttsPriority' in source && Array.isArray(source.ttsPriority)) {
+    next.ttsPriority = normalizeTtsPriority(source.ttsPriority);
+  }
   return next;
 }

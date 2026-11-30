@@ -10,6 +10,7 @@ import type {
   ResolvedTheme,
   SettingsPatch,
   ThemePreference,
+  TtsSource,
 } from '@core/index';
 import type { VoxMotionApi } from '../../preload/api';
 
@@ -35,6 +36,8 @@ export interface Preferences {
   subtitlePreference: SubtitlePreference | null;
   loudness: number;
   setLoudness(value: number): void;
+  ttsPriority: TtsSource[];
+  setTtsPriority(priority: TtsSource[]): void;
   saveSubtitlePreference(preference: SubtitlePreference): void;
   saveSceneSuggestions(packs: SceneSuggestion[]): void;
   savePaper(paper: string, paperIntensity: number): void;
@@ -99,6 +102,8 @@ export function usePreferences(
     subtitlePreference: settings.subtitlePreference,
     loudness: settings.loudness,
     setLoudness: (loudness) => save({ loudness }),
+    ttsPriority: settings.ttsPriority,
+    setTtsPriority: (ttsPriority) => save({ ttsPriority }),
     saveSubtitlePreference: (subtitlePreference) => save({ subtitlePreference }),
     saveSceneSuggestions: (sceneSuggestions) => save({ sceneSuggestions }),
     savePaper: (paper, paperIntensity) => save({ paper, paperIntensity }),

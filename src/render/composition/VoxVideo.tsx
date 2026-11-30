@@ -111,7 +111,11 @@ function sceneCamera(clip: Clip | undefined, frame: number, depth?: number) {
             : [
                 {
                   ...effect,
-                  params: { depth: Math.min(1, Math.max(-1, (depth + 2) / 6)), ...effect.params },
+                  params: {
+                    distance: 0.03,
+                    depth: Math.min(1, Math.max(-1, (depth - 2) / 4)),
+                    ...effect.params,
+                  },
                 },
               ];
         return depth === undefined && name && MOTIONS[name].group === 'camera' ? [effect] : [];
@@ -140,6 +144,16 @@ function PaperShape({
   const { width, height } = useVideoConfig();
   const unit = Math.min(width, height);
   const size = unit * 0.42 * clip.transform.scale;
+  const cover = clip.props.cover === true;
+  const rawAspect =
+    typeof clip.props.aspect === 'number' &&
+    Number.isFinite(clip.props.aspect) &&
+    clip.props.aspect > 0
+      ? clip.props.aspect
+      : 1;
+  const aspect = Math.max(0.45, Math.min(2.4, rawAspect));
+  const boxW = cover ? width * 1.1 : Math.min(width * 0.9, size * Math.sqrt(aspect));
+  const boxH = cover ? height * 1.1 : Math.min(height * 0.78, size / Math.sqrt(aspect));
   const shape = String(clip.props.shape ?? 'sun');
   const effects = [...clip.effects];
   const groups = effects.flatMap(({ name }) => {
@@ -156,10 +170,10 @@ function PaperShape({
   const style: CSSProperties = {
     ...placement,
     position: 'absolute',
-    left: clip.transform.x * width - size / 2,
-    top: clip.transform.y * height - size / 2,
-    width: size,
-    height: size,
+    left: clip.transform.x * width - boxW / 2,
+    top: clip.transform.y * height - boxH / 2,
+    width: boxW,
+    height: boxH,
     transform: `${placement.transform} rotate(${clip.transform.rotation}deg)`,
     opacity: motion.opacity * clip.transform.opacity,
   };
@@ -335,7 +349,7 @@ function StyledTitle({
   );
   const safe = sceneSafeRect(project.settings.format, 'auto');
   if (contentBottom !== undefined) safe.h = Math.min(safe.h, contentBottom - safe.y);
-  const titleHeight = Math.min(safe.h * 0.34, Math.min(width, height) * 0.3);
+  const titleHeight = Math.min(safe.h * 0.16, Math.min(width, height) * 0.145);
   const top = Math.max(
     safe.y,
     Math.min(safe.y + safe.h - titleHeight, clip.transform.y * height - titleHeight / 2),
@@ -571,7 +585,7 @@ export function VoxVideo({ project, assetBaseUrl }: VoxVideoProps) {
   const active = (clip: Clip) => clip.start <= frame && frame < clip.start + clip.duration;
   const timedSubtitles = useMemo(() => projectSubtitleClips(project), [project]);
   const safe = sceneSafeRect(project.settings.format, 'auto');
-  const captionTop = safe.y + safe.h - Math.min(width, height) * 0.2;
+  const captionTop = safe.y + safe.h - Math.min(width, height) * 0.15;
   const contentBottom = (target: Clip) =>
     timedSubtitles.some(({ clip, cues }) =>
       cues.some(

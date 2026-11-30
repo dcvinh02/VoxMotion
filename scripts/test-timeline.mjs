@@ -28,13 +28,13 @@ export async function editTimeline(page, home) {
       await api.libraryReview(a.id, 'approved');
   });
   await row.locator('header button').click();
-  await tl.getByRole('button', { name: 'Ochre', exact: true }).click();
+  await page.locator('.vm-tl-results').getByRole('button', { name: 'Ochre', exact: true }).click();
   await expect(clips).toHaveCount(1);
   const clip = clips.first();
   const geometry = () => clip.evaluate((e) => [e.dataset.start, e.dataset.duration, e.dataset.id]);
   const original = await geometry();
   await clip.click({ button: 'right' });
-  await tl.getByRole('button', { name: 'Slate', exact: true }).click();
+  await page.locator('.vm-tl-results').getByRole('button', { name: 'Slate', exact: true }).click();
   await expect(clip).toHaveAttribute('title', 'Slate');
   expect(await geometry()).toEqual(original);
   await cmd('undo').click();
@@ -108,15 +108,14 @@ export async function editTimeline(page, home) {
     await expect(clip.locator('.vm-tl-key')).toHaveCount(0);
   }
   await row.locator('header button').click();
-  await tl
+  await page
+    .locator('.vm-tl-results')
     .getByRole('button', { name: 'Ochre', exact: true })
     .dragTo(lane, { targetPosition: { x: Math.round(width * 0.5), y: 18 } });
   await expect(clips).toHaveCount(2);
   await cmd('undo').click();
   await expect(clips).toHaveCount(1);
-  await tl.locator('.vm-tl-bar select').selectOption('16:9');
-  await cmd('undo').click();
-  await expect(tl.locator('.vm-tl-bar select')).toHaveValue('1:1');
+  await expect(tl.getByTestId('studio-format-pill')).toContainText('1:1');
   const zoom = tl.locator('input[type=range]').nth(1);
   await zoom.focus();
   await page.keyboard.press('ArrowRight');

@@ -467,3 +467,228 @@ it('auto-composes multi-layer visual tracks with cutout detection, text, audio, 
     estimateSceneSeconds('One two three four five six seven eight nine ten eleven', 'en'),
   ).toBe(5);
 });
+
+it('locks aspect ratio after script creation and supports per-scene asset replace/add/remove', async () => {
+  const opened = project(await editScript(data, file, { action: 'open' }, ai));
+  expect(opened.format).toBe('9:16');
+  await expect(
+    editScript(
+      data,
+      file,
+      { action: 'production', revision: opened.revision, format: '16:9', auto: false },
+      ai,
+    ),
+  ).rejects.toThrow('invalid');
+
+  const store = new LibraryStore(data);
+  try {
+    const category = store.categories().find((c) => c.root === 'images')!;
+    mkdirSync(join(data, 'library', category.path), { recursive: true });
+    writeFileSync(
+      join(data, 'library', category.path, 'lantern.svg'),
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100"><rect width="200" height="100" fill="#d97706"/></svg>',
+    );
+    const lanternId = store.upsert([
+      {
+        kind: 'svg',
+        path: `${category.path}/lantern.svg`,
+        name: 'Đèn lồng',
+        categoryId: category.id,
+        tags: ['đèn lồng'],
+        source: 'test',
+        license: 'CC0',
+        review: 'approved',
+      },
+    ])[0]!;
+    const sceneId = opened.scenes[0]!.id;
+    const added = project(
+      await editScript(
+        data,
+        file,
+        {
+          action: 'sceneAsset',
+          revision: opened.revision,
+          sceneId,
+          op: 'add',
+          libraryId: lanternId,
+        },
+        ai,
+        [],
+        { library: store },
+      ),
+    );
+    const addedCount = added.scenes[0]!.assets!.requests.length;
+    expect(added.scenes[0]!.assets!.matches.at(-1)?.id).toBe(lanternId);
+
+    const replaced = project(
+      await editScript(
+        data,
+        file,
+        {
+          action: 'sceneAsset',
+          revision: added.revision,
+          sceneId,
+          op: 'replace',
+          slot: addedCount - 1,
+          libraryId: lanternId,
+        },
+        ai,
+        [],
+        { library: store },
+      ),
+    );
+    expect(replaced.scenes[0]!.assets!.matches[addedCount - 1]?.id).toBe(lanternId);
+
+    const removed = project(
+      await editScript(
+        data,
+        file,
+        {
+          action: 'sceneAsset',
+          revision: replaced.revision,
+          sceneId,
+          op: 'remove',
+          slot: addedCount - 1,
+        },
+        ai,
+        [],
+        { library: store },
+      ),
+    );
+    expect(removed.scenes[0]!.assets!.requests).toHaveLength(addedCount - 1);
+  } finally {
+    store.close();
+  }
+});
+
+it('staggers assets strictly on spoken triggers, preserves SVG aspect ratio, and fades out replaced same-zone heroes', () => {
+  const raw = migrateProject(JSON.parse(readFileSync(file, 'utf8')));
+  const folder = dirname(file);
+  mkdirSync(join(folder, 'assets'), { recursive: true });
+  writeFileSync(
+    join(folder, 'assets/wide.svg'),
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 200"><rect width="400" height="200"/></svg>',
+  );
+  writeFileSync(
+    join(folder, 'assets/tall.svg'),
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 200"><rect width="100" height="200"/></svg>',
+  );
+  raw.assets.push(
+    {
+      id: 'library-50',
+      type: 'svg',
+      file: 'assets/wide.svg',
+      name: 'Nền rộng',
+      license: '',
+      source: '',
+    },
+    {
+      id: 'library-51',
+      type: 'svg',
+      file: 'assets/wide.svg',
+      name: 'Chủ thể 1',
+      license: '',
+      source: '',
+    },
+    {
+      id: 'library-52',
+      type: 'svg',
+      file: 'assets/tall.svg',
+      name: 'Chủ thể 2',
+      license: '',
+      source: '',
+    },
+  );
+  raw.script.scenes[0]!.narration = 'Mở đầu là bầu trời rồi mặt trời hiện ra cuối cùng';
+  raw.script.scenes[0]!.draft!.requests = [
+    {
+      kind: 'visual',
+      category: 'backgrounds',
+      description: 'background sky',
+      tags: [],
+      role: 'background',
+      size: 'full',
+      zone: 'center',
+    },
+    {
+      kind: 'visual',
+      category: 'science',
+      description: 'first hero',
+      tags: [],
+      role: 'hero',
+      size: 'large',
+      zone: 'center',
+      trigger: 'bầu trời',
+    },
+    {
+      kind: 'visual',
+      category: 'science',
+      description: 'second hero',
+      tags: [],
+      role: 'hero',
+      size: 'medium',
+      zone: 'center',
+      trigger: 'mặt trời',
+    },
+  ];
+  raw.script.scenes[0]!.draft!.matches = [
+    { id: 50, name: 'Nền rộng' },
+    { id: 51, name: 'Chủ thể 1' },
+    { id: 52, name: 'Chủ thể 2' },
+  ];
+  raw.script.voices = [
+    {
+      sceneId: raw.script.scenes[0]!.id,
+      signature: 'a'.repeat(64),
+      file: 'assets/voice-' + 'a'.repeat(64) + '.mp3',
+      durationMs: 6000,
+      words: [
+        { text: 'Mở', startMs: 0, endMs: 400 },
+        { text: 'đầu', startMs: 400, endMs: 800 },
+        { text: 'là', startMs: 800, endMs: 1100 },
+        { text: 'bầu', startMs: 1200, endMs: 1600 },
+        { text: 'trời', startMs: 1600, endMs: 2000 },
+        { text: 'rồi', startMs: 2200, endMs: 2600 },
+        { text: 'mặt', startMs: 3600, endMs: 4100 },
+        { text: 'trời', startMs: 4100, endMs: 4600 },
+        { text: 'hiện', startMs: 4700, endMs: 5200 },
+        { text: 'ra', startMs: 5200, endMs: 5600 },
+        { text: 'cuối', startMs: 5600, endMs: 5800 },
+        { text: 'cùng', startMs: 5800, endMs: 6000 },
+      ],
+    },
+  ];
+  syncVoiceTimeline(raw, folder);
+  const bgClip = raw.timeline.tracks.find((t) => t.id === 'voice-pipeline-visual-bg')!.clips[0]!;
+  expect(bgClip.props.cover).toBe(true);
+  expect(bgClip.props.aspect).toBe(2);
+
+  const heroClips = raw.timeline.tracks.find((t) => t.id === 'voice-pipeline-visual-hero')!.clips;
+  expect(heroClips).toHaveLength(2);
+  expect(heroClips[0]!.start).toBe(Math.round((1200 * raw.timeline.fps) / 1000));
+  expect(heroClips[1]!.start).toBe(Math.round((3600 * raw.timeline.fps) / 1000));
+  expect(heroClips[0]!.props.aspect).toBe(2);
+  expect(heroClips[1]!.props.aspect).toBe(0.5);
+  expect(heroClips[0]!.effects.some((e) => e.name === 'fadeOut')).toBe(true);
+});
+
+it('automatically falls back to VieNeu-TTS when primary cloud TTS hits quota', async () => {
+  await editScript(data, file, { action: 'approve' }, ai);
+  synthesize.mockRejectedValue(new ProviderError('quota'));
+  const sampleAudio = await mockAdapters.tts.synthesize({ ...voice, text: 'Một câu thử' });
+  const vieneuSpy = vi.fn(async () => sampleAudio);
+  const result = await editScript(data, file, { action: 'voice', voice, approvedUsd: 0 }, ai, [], {
+    ttsFallbacks: [
+      { provider: 'vieneu-local', model: 'vieneu-tts-int8', voice: 'Binh', language: 'vi-VN' },
+    ],
+    synthesizeVieNeu: vieneuSpy,
+  });
+  expect(result).toMatchObject({
+    kind: 'project',
+    generated: 2,
+    fallbackFrom: 'mock',
+    usedVoice: { provider: 'vieneu-local' },
+  });
+  expect(vieneuSpy).toHaveBeenCalledTimes(2);
+  synthesize.mockImplementation(async (_p, input) => mockAdapters.tts.synthesize(input));
+});

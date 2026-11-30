@@ -79,6 +79,7 @@ try {
   const button = (id) => page.getByTestId(id);
   await button('nav-projects').click();
   await button('flow-topic').fill('Urban trees');
+  await button('flow-format').selectOption('1:1');
   await page.locator('input[type=number]').fill('6');
   await button('flow-estimate').click();
   await button('flow-generate').click();
@@ -89,7 +90,7 @@ try {
   const scripted = await calls();
   await button('flow-step-0').click();
   await expect(button('flow-topic')).toHaveValue('Urban trees');
-  await button('flow-format').selectOption('1:1');
+  await expect(button('flow-format')).toBeDisabled();
   await button('flow-estimate').click();
   await button('flow-approve').click();
   await button('flow-step-2').click();

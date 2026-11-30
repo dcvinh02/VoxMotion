@@ -1,7 +1,15 @@
 /** Names of IPC channels shared by the main process and the preload bridge. */
 export const IPC = {
   pronunciationExport: 'speech:pronunciationExport',
+  vieneuStatus: 'speech:vieneuStatus',
+  vieneuInstall: 'speech:vieneuInstall',
+  vieneuCancel: 'speech:vieneuCancel',
+  vieneuUninstall: 'speech:vieneuUninstall',
+  /** main → renderer */
+  vieneuProgress: 'speech:vieneuProgress',
   scriptProjects: 'script:projects',
+  scriptDelete: 'script:delete',
+  openStudio: 'studio:open',
   voiceProgress: 'script:voiceProgress',
   scriptEdit: 'script:edit',
   artwork: 'artwork:edit',

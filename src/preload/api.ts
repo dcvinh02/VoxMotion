@@ -1,6 +1,11 @@
-import type { VoiceProgress } from '../core/project/scriptEditor';
+import type {
+  EditorCommand,
+  EditorResult,
+  ScriptProjectSummary,
+  VoiceProgress,
+} from '../core/project/scriptEditor';
 import type { PronunciationDictionary } from '../core/speech/pronunciation';
-import type { EditorCommand, EditorResult } from '../core/project/scriptEditor';
+import type { VieNeuProgress, VieNeuStatus } from '../core/speech/vieneu';
 import type { AiResult } from '../core/ai';
 import type { ScriptBrief, ScriptQuote, ScriptRun } from '../core/project/scriptDraft';
 import type { AiApi } from '../core/ai';
@@ -49,7 +54,14 @@ export type LogExportFormat = 'jsonl' | 'txt';
 /** The only bridge between the interface and the main process. */
 export interface VoxMotionApi {
   pronunciationExport(entries: PronunciationDictionary): Promise<AiResult<boolean>>;
-  scriptProjects(): Promise<AiResult<{ file: string; title: string; date: string }[]>>;
+  vieneuStatus(): Promise<VieNeuStatus>;
+  vieneuInstall(): Promise<IpcResult<VieNeuStatus>>;
+  vieneuCancel(): Promise<void>;
+  vieneuUninstall(): Promise<VieNeuStatus>;
+  onVieNeuProgress(listener: (value: VieNeuProgress) => void): () => void;
+  scriptProjects(): Promise<AiResult<ScriptProjectSummary[]>>;
+  scriptDelete(file: string): Promise<AiResult<boolean>>;
+  openStudio(file: string): Promise<AiResult<boolean>>;
   onVoiceProgress(listener: (value: VoiceProgress & { file: string }) => void): () => void;
   scriptEdit(file: string, command: EditorCommand): Promise<AiResult<EditorResult>>;
   artwork(command: {
@@ -58,10 +70,18 @@ export interface VoxMotionApi {
     note?: string;
     id?: string;
     approvedUsd?: number;
+    mode?: 'svg' | 'raster';
   }): Promise<
     AiResult<{
       usd: number;
-      versions: { id: string; png: string; note?: string; costUsd?: number; description: string }[];
+      versions: {
+        id: string;
+        png: string;
+        note?: string;
+        costUsd?: number;
+        description: string;
+        mode?: 'svg' | 'raster';
+      }[];
     }>
   >;
   scriptQuote(input: ScriptBrief): Promise<AiResult<ScriptQuote>>;

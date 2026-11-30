@@ -60,3 +60,56 @@
   inset-inline-end: 0;
   inset-block-start: 0;
 }
+.vm-vieneu__status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.vm-vieneu__priority {
+  display: grid;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--vm-color-border);
+}
+.vm-vieneu__subhead {
+  margin: 0;
+  font-size: 0.96rem;
+}
+.vm-priority-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.vm-priority-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--vm-color-border);
+  background: var(--vm-color-surface-sunken);
+}
+.vm-priority-rank {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.8rem;
+  font-weight: 700;
+  background: color-mix(in srgb, var(--vm-color-accent) 20%, transparent);
+  color: var(--vm-color-accent);
+}
+.vm-priority-name {
+  flex: 1;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+.vm-priority-controls {
+  display: flex;
+  gap: 4px;
+}

@@ -10,7 +10,14 @@ function subscribe<T>(channel: string, listener: (payload: T) => void): () => vo
 
 const api: VoxMotionApi = {
   pronunciationExport: (entries) => ipcRenderer.invoke(IPC.pronunciationExport, entries),
+  vieneuStatus: () => ipcRenderer.invoke(IPC.vieneuStatus),
+  vieneuInstall: () => ipcRenderer.invoke(IPC.vieneuInstall),
+  vieneuCancel: () => ipcRenderer.invoke(IPC.vieneuCancel),
+  vieneuUninstall: () => ipcRenderer.invoke(IPC.vieneuUninstall),
+  onVieNeuProgress: (listener) => subscribe(IPC.vieneuProgress, listener),
   scriptProjects: () => ipcRenderer.invoke(IPC.scriptProjects),
+  scriptDelete: (file) => ipcRenderer.invoke(IPC.scriptDelete, file),
+  openStudio: (file) => ipcRenderer.invoke(IPC.openStudio, file),
   onVoiceProgress: (listener) => subscribe(IPC.voiceProgress, listener),
   scriptEdit: (file, command) => ipcRenderer.invoke(IPC.scriptEdit, file, command),
   artwork: (command) => ipcRenderer.invoke(IPC.artwork, command),

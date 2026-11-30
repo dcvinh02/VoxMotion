@@ -1,8 +1,11 @@
 import { Dialog } from '../../components/Dialog';
 import type { VoiceProgress } from '../../../core/project/scriptEditor';
 import { PronunciationEditor } from '../settings/PronunciationCard';
+import { SceneAssetsBoard } from './SceneAssetsBoard';
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { VIENEU_MODEL_ID, VIENEU_PROVIDER_ID, VIENEU_VOICES, type VieNeuStatus } from '@core/index';
+import { routeHref } from '../routes';
 import {
   estimateSceneSeconds,
   sceneEdits,
@@ -54,6 +57,8 @@ export function ScriptEditor({
   const [thumbnails, setThumbnails] = useState<Record<number, string>>({});
   const [error, setError] = useState<AiError>();
   const [providers, setProviders] = useState<AiState['providers']>([]);
+  const [vieneu, setVieNeu] = useState<VieNeuStatus | null>(null);
+  const [fallbackNotice, setFallbackNotice] = useState('');
   const [voices, setVoices] = useState<CatalogItem[]>([]);
   const [voice, setVoice] = useState<VoiceChoice>({
     provider: mock ? 'mock' : '',
@@ -136,6 +141,12 @@ export function ScriptEditor({
               (p) => p.group !== 'tasks' && providerGroups.speech.some((v) => v === p.vendor),
             ),
           );
+      })
+      .catch(() => undefined);
+    void api
+      .vieneuStatus()
+      .then((status) => {
+        if (active) setVieNeu(status);
       })
       .catch(() => undefined);
     return () => {
@@ -242,6 +253,18 @@ export function ScriptEditor({
           accept(result.data.project);
           setGenerated(result.data.generated);
           setError(result.data.voiceError);
+          if (result.data.fallbackFrom && result.data.usedVoice) {
+            setFallbackNotice(
+              t('vieneu.fallbackNotice', {
+                provider:
+                  result.data.usedVoice.provider === VIENEU_PROVIDER_ID
+                    ? t('vieneu.providerOption')
+                    : result.data.usedVoice.provider,
+              }),
+            );
+          } else {
+            setFallbackNotice('');
+          }
           if (command.action === 'approve') {
             onApproved?.();
             if (auto && voiceChoice.safeParse(voice).success) quoteVoice();
@@ -253,7 +276,19 @@ export function ScriptEditor({
           )
             onVoiced?.();
         }
-        if (result.data.kind === 'audio') setAudio(result.data.data);
+        if (result.data.kind === 'audio') {
+          setAudio(result.data.data);
+          if (result.data.fallbackFrom && result.data.usedVoice) {
+            setFallbackNotice(
+              t('vieneu.fallbackNotice', {
+                provider:
+                  result.data.usedVoice.provider === VIENEU_PROVIDER_ID
+                    ? t('vieneu.providerOption')
+                    : result.data.usedVoice.provider,
+              }),
+            );
+          }
+        }
         done?.(result.data);
       },
       () => undefined,
@@ -308,14 +343,26 @@ export function ScriptEditor({
 
   return (
     <Card>
-      <header className="vm-script__actions">
-        <h2>{project?.title ?? t('scriptEditor.title')}</h2>
-        <Button size="sm" onClick={() => void api.showItemInFolder(file)}>
+      <header className="vm-script__actions vm-script__editor-head">
+        <div>
+          <h2>{project?.title ?? t('scriptEditor.title')}</h2>
+          {project && (
+            <span className="vm-pill vm-pill--accent" data-testid="locked-format-badge">
+              {t('hub.formatLocked', { format: project.format })}
+            </span>
+          )}
+        </div>
+        <Button size="sm" variant="secondary" onClick={() => void api.showItemInFolder(file)}>
           {t('scriptPage.reveal')}
         </Button>
       </header>
       {task?.visible && task.status === 'running' && <TaskProgress task={task} compact />}
       {error && <p role="alert">{t(`ai.errors.${error}`)}</p>}
+      {fallbackNotice && (
+        <p role="status" className="vm-meta-note">
+          {fallbackNotice}
+        </p>
+      )}
       {project && (
         <>
           {dirty && <p role="status">{t('scriptEditor.unsaved')}</p>}
@@ -387,24 +434,41 @@ export function ScriptEditor({
                         {t('scriptPage.unsupported', { values: stored.issues.join(', ') })}
                       </p>
                     ) : null}
-                    {!!stored?.assets?.requests.length && (
-                      <div className="vm-script__assets">
-                        {stored.assets.requests.map((request, j) => {
-                          const match = stored.assets?.matches[j];
-                          const image = match && thumbnails[match.id];
-                          return (
-                            <figure key={j}>
-                              {image && (
-                                <img src={`data:image/png;base64,${image}`} alt="" loading="lazy" />
-                              )}
-                              <figcaption>
-                                <strong>{match?.name ?? t('scriptPage.missing')}</strong>
-                                <span>{request.description}</span>
-                              </figcaption>
-                            </figure>
-                          );
-                        })}
-                      </div>
+                    {stored && (
+                      <SceneAssetsBoard
+                        api={api}
+                        scene={stored}
+                        thumbnails={thumbnails}
+                        disabled={busy || dirty}
+                        onReplace={(slot, libraryId) =>
+                          perform({
+                            action: 'sceneAsset',
+                            revision: project.revision,
+                            sceneId: scene.id,
+                            op: 'replace',
+                            slot,
+                            libraryId,
+                          })
+                        }
+                        onAdd={(libraryId) =>
+                          perform({
+                            action: 'sceneAsset',
+                            revision: project.revision,
+                            sceneId: scene.id,
+                            op: 'add',
+                            libraryId,
+                          })
+                        }
+                        onRemove={(slot) =>
+                          perform({
+                            action: 'sceneAsset',
+                            revision: project.revision,
+                            sceneId: scene.id,
+                            op: 'remove',
+                            slot,
+                          })
+                        }
+                      />
                     )}
                     {voiceProgress[scene.id] && (
                       <p role="status">
@@ -584,12 +648,43 @@ export function ScriptEditor({
                   <select
                     value={voice.provider}
                     onChange={(e) => {
-                      setVoice({ ...voice, provider: e.target.value, voice: '', model: '' });
+                      const nextProvider = e.target.value;
+                      if (nextProvider === VIENEU_PROVIDER_ID) {
+                        setVoice({
+                          ...voice,
+                          provider: VIENEU_PROVIDER_ID,
+                          model: VIENEU_MODEL_ID,
+                          voice: VIENEU_VOICES[0]!.id,
+                          language: 'vi-VN',
+                        });
+                        setVoices(
+                          VIENEU_VOICES.map((v) => ({
+                            id: v.id,
+                            name: v.name,
+                            languages: ['vi-VN'],
+                            tier: 'free',
+                          })),
+                        );
+                      } else if (nextProvider === 'auto') {
+                        setVoice({
+                          ...voice,
+                          provider: 'auto',
+                          model: 'auto',
+                          voice: 'auto',
+                        });
+                        setVoices([]);
+                      } else {
+                        setVoice({ ...voice, provider: nextProvider, voice: '', model: '' });
+                        setVoices([]);
+                      }
                       setQuote(undefined);
-                      setVoices([]);
                     }}
                   >
                     <option value="">{t('scriptPage.choose')}</option>
+                    <option value="auto">{t('vieneu.autoOption')}</option>
+                    {vieneu?.installed && (
+                      <option value={VIENEU_PROVIDER_ID}>{t('vieneu.providerOption')}</option>
+                    )}
                     {mock && <option value="mock">{t('scriptEditor.mockVoice')}</option>}
                     {providers.map((provider) => (
                       <option key={provider.id} value={provider.id}>
@@ -631,6 +726,11 @@ export function ScriptEditor({
                   ))}
                 </datalist>
               </div>
+              {!vieneu?.installed && (
+                <p className="vm-meta-note">
+                  {t('vieneu.installHint')} <a href={routeHref('settings')}>{t('nav.settings')}</a>
+                </p>
+              )}
               <ol>
                 {project.scenes.map((scene) => (
                   <li key={scene.id}>
@@ -669,7 +769,12 @@ export function ScriptEditor({
               <Button
                 size="sm"
                 hidden={!voiceStep}
-                disabled={!voice.provider || voice.provider === 'mock'}
+                disabled={
+                  !voice.provider ||
+                  voice.provider === 'mock' ||
+                  voice.provider === 'auto' ||
+                  voice.provider === VIENEU_PROVIDER_ID
+                }
                 onClick={() => {
                   void api.aiList(voice.provider, 'voices').then(
                     (result) => (result.ok ? setVoices(result.data) : setError(result.error)),

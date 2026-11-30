@@ -375,6 +375,41 @@ export class AiService {
       tts.synthesize(request),
     );
   }
+
+  generateImageFor(
+    prompt: string,
+    artworkId?: string,
+    size: '1024x1024' | '1536x1024' | '1024x1536' = '1024x1024',
+  ): Promise<{ png: Buffer; usage: Usage }> {
+    const route = this.data.routes.draw ?? this.data.routes.script;
+    if (!route && this.mock) {
+      const tinyPng = Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+        'base64',
+      );
+      return Promise.resolve({ png: tinyPng, usage: {} });
+    }
+    if (!route) throw new ProviderError('missingKey');
+    const adapter = this.adapters(route.provider).llm;
+    if (!adapter?.generateImage) throw new ProviderError('invalid');
+    const providerConfig = this.config(route.provider);
+    const model =
+      providerConfig.vendor === 'openai'
+        ? this.data.budget.rates.some(
+            (r) => r.provider === route.provider && r.model === 'gpt-image-1',
+          )
+          ? 'gpt-image-1'
+          : route.model
+        : route.model;
+    const imageModel = providerConfig.vendor === 'openai' ? 'gpt-image-1' : route.model;
+    return this.run(
+      route.provider,
+      model,
+      { input: 1000, output: 4000 },
+      () => adapter.generateImage!({ model: imageModel, prompt, size }),
+      artworkId,
+    );
+  }
 }
 
 export async function aiResult<T>(fn: () => T | Promise<T>): Promise<AiResult<T>> {

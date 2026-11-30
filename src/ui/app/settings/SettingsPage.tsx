@@ -24,6 +24,7 @@ import type { Preferences } from '../usePreferences';
 import { SubtitleCard } from './SubtitleCard';
 import { TypographyCard } from './TypographyCard';
 import { AiSettings } from './AiSettings';
+import { VieNeuCard } from './VieNeuCard';
 import { SceneTemplateCard } from './SceneTemplateCard';
 import { MotionDemoCard } from './MotionDemoCard';
 import { PaperDemoCard } from './PaperDemoCard';
@@ -231,6 +232,7 @@ export function SettingsPage({ api, preferences, platform }: SettingsPageProps) 
         </ul>
       </Card>
       <AiSettings api={api} />
+      <VieNeuCard api={api} preferences={preferences} />
       <PronunciationCard api={api} />
 
       <ConfirmDialog

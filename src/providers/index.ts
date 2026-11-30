@@ -10,9 +10,15 @@ export type LLMRequest = {
   media?: { mime: string; base64: string };
 };
 export type Usage = { input?: number; output?: number; chars?: number };
+export type ImageRequest = {
+  model: string;
+  prompt: string;
+  size?: '1024x1024' | '1536x1024' | '1024x1536';
+};
 export interface LLMProvider {
   listModels(): Promise<CatalogItem[]>;
   generate(input: LLMRequest): Promise<{ text: string; usage: Usage }>;
+  generateImage?(input: ImageRequest): Promise<{ png: Buffer; usage: Usage }>;
 }
 export type SpeechRequest = { model: string; voice: string; language: string; text: string };
 export type Speech = {
@@ -335,6 +341,31 @@ export function createProvider(config: ProviderConfig, key?: string, fetcher = f
             usage: { input: num(usage.prompt_tokens), output: num(usage.completion_tokens) },
           };
         },
+        ...(vendor === 'openai' || vendor === 'compatible'
+          ? {
+              async generateImage({ model, prompt, size }: ImageRequest) {
+                const isGptImage = model.startsWith('gpt-image');
+                const result = await json('/images/generations', {
+                  model,
+                  prompt,
+                  size: size ?? '1024x1024',
+                  ...(isGptImage
+                    ? { background: 'transparent', output_format: 'png' }
+                    : { response_format: 'b64_json' }),
+                });
+                const first = records(result.data)[0];
+                const b64 = required(first?.b64_json);
+                const usage = row(result.usage);
+                return {
+                  png: Buffer.from(b64, 'base64'),
+                  usage: {
+                    input: num(usage.input_tokens) ?? 1000,
+                    output: num(usage.output_tokens) ?? 4000,
+                  },
+                };
+              },
+            }
+          : {}),
       }
     : undefined;
   const tts: TTSProvider | undefined = ['openai', 'google', 'elevenlabs', 'local'].includes(vendor)

@@ -16,7 +16,7 @@ Tên: VoxMotion. Màu thương hiệu giao diện: vàng #F5C518 + đen #111111 
 - Khóa API: Electron safeStorage. Không bao giờ ghi ra log, file dự án, thông báo lỗi hay git.
 - AI qua lớp Provider chung, không khóa vào nhà cung cấp nào:
   - LLMProvider: Claude, OpenAI, Gemini, OpenAI-compatible (endpoint tùy chỉnh, ví dụ Ollama/LM Studio chạy trên máy). Bắt buộc: listModels() lấy TOÀN BỘ model từ API của nhà cung cấp, hiện hết cho người dùng chọn (kèm khả năng: đọc ảnh, JSON có cấu trúc, độ dài ngữ cảnh nếu API cho biết). Không ghi cứng tên model trong code, chỉ có gợi ý mặc định.
-  - TTSProvider: ElevenLabs, OpenAI, Google Cloud, Local (tùy chọn). listVoices() hiện toàn bộ giọng/model. Giọng local KHÔNG cài sẵn: người dùng bật thì app tải model về (báo dung lượng, có thanh tiến trình) hoặc trỏ tới máy chủ TTS local người dùng tự có. Thiếu mốc thời gian từng chữ -> căn khớp bằng mô hình nhận dạng giọng nói chạy trên máy (tải khi cần).
+  - TTSProvider: ElevenLabs, OpenAI, Google Cloud, Local (tùy chọn, gồm VieNeu-TTS tiếng Việt cài theo yêu cầu). listVoices() hiện toàn bộ giọng/model. Giọng local KHÔNG cài sẵn: người dùng bấm cài trong Cài đặt thì app tải gói/model về (báo dung lượng, có thanh tiến trình) hoặc trỏ tới máy chủ TTS local người dùng tự có; cho phép cấu hình thứ tự ưu tiên giữa các nguồn giọng và tự động chuyển dự phòng khi nguồn ưu tiên lỗi hoặc chưa cấu hình. Thiếu mốc thời gian từng chữ -> căn khớp bằng mô hình nhận dạng giọng nói chạy trên máy (tải khi cần).
   - Mỗi việc (kịch bản, vẽ hình, chấm hình, tóm tắt, bài đăng, nhận diện) chọn nhà cung cấp + model riêng. Thêm nhà cung cấp mới = thêm 1 adapter.
 - Mô hình nhỏ chạy trên máy qua onnxruntime: tách nền, phân loại âm thanh, embedding để tìm kiếm theo nghĩa. Tải khi cần, giấy phép cho phép dùng thương mại.
 - i18next vi/en. Kiểm thử: Vitest, Playwright for Electron, visual regression.
@@ -47,7 +47,7 @@ library/{images/<danh-mục>/<nhóm-con>, maps, text-styles, fonts, audio/{music
 - Chữ trên màn hình (không phải phụ đề) dùng "Text style": kiểu chữ nghệ thuật có nền, viền, cắt giấy, chữ dán từng ký tự, nhãn xé, băng dính, dấu mực... Có kho text style, thay đổi và tạo mới được. Font nhập được (TTF/OTF/WOFF/WOFF2), kiểm tra đủ dấu tiếng Việt.
 - Thực đơn chuyển động cố định (vào, ra, thở, nhấn, camera, số chạy, biểu đồ mọc, chuyển cảnh giấy). AI KHÔNG viết code chuyển động, chỉ chọn tên + tham số.
 - Sau khi tự động dựng, MỌI thứ tự động chọn đều đổi được trong bảng Thuộc tính: chất liệu giấy, bộ phong cách, bảng màu, text style, hiệu ứng, chuyển cảnh, kiểu phụ đề, nhạc, độ to từng track. Áp dụng cho 1 cảnh hoặc cả video.
-- Không tràn khung, vùng an toàn theo nền tảng, dựng cho mọi khổ (9:16, 16:9, 1:1, 4:5).
+- Không tràn khung, vùng an toàn theo nền tảng, hỗ trợ đủ 4 khổ (9:16, 16:9, 1:1, 4:5). Tỷ lệ khung hình được chọn khi tạo dự án và khóa cố định sau khi sinh kịch bản để bố cục tối ưu cho đúng khổ đó; muốn đổi sang khổ khác thì tạo dự án mới (nhân bản brief/dữ kiện) và chạy lại từ đầu.
 
 ## 7. Quy tắc nội dung
 - Chống bịa số liệu: con số/ngày/trích dẫn trên màn hình phải gắn với một sourceId; không có nguồn -> đánh dấu và chặn xuất tới khi người dùng xác nhận/xóa. Người dùng tắt được cho video giải trí, kèm cảnh báo rõ.

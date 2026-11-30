@@ -3,9 +3,17 @@ import cameraExample from '../library/artwork-examples/camera.svg?raw';
 import { createHash, randomUUID } from 'node:crypto';
 import { cleanArtwork, drawArtwork, gradeSchema } from './artwork';
 import { audioDuration, audioPreview } from '../audio/decode';
-import { editorCommand } from '@core/project/scriptEditor';
+import { editorCommand, type VoiceChoice } from '@core/project/scriptEditor';
 import { pronunciationFile } from '../core/speech/pronunciation';
-import { editScript, withApprovedCut, scriptProjects } from './scriptEditor';
+import { deleteScriptProject, editScript, withApprovedCut, scriptProjects } from './scriptEditor';
+import {
+  VIENEU_MODEL_ID,
+  VIENEU_PROVIDER_ID,
+  VIENEU_VOICES,
+  type VieNeuProgress,
+} from '../core/speech/vieneu';
+import { installVieNeu, uninstallVieNeu, vieneuStatus } from './vieneuTts';
+import { PNG } from 'pngjs';
 import { generateScript, saveScriptDraft, scriptQuote } from './scriptDraft';
 import { readWavInfo } from '../audio/wav';
 import {
@@ -209,6 +217,179 @@ function createWindow(): void {
     void mainWindow.loadURL(devUrl);
   } else {
     void mainWindow.loadFile(join(__dirname, '../renderer/index.html'));
+  }
+}
+
+const studioWindows = new Map<string, BrowserWindow>();
+let vieneuController: AbortController | null = null;
+
+function openStudioWindow(file: string): boolean {
+  const existing = studioWindows.get(file);
+  if (existing && !existing.isDestroyed()) {
+    if (existing.isMinimized()) existing.restore();
+    existing.focus();
+    return true;
+  }
+  const win = new BrowserWindow({
+    width: 1440,
+    height: 900,
+    minWidth: 1120,
+    minHeight: 720,
+    title: `${APP_NAME} Studio`,
+    show: false,
+    backgroundColor: WINDOW_BACKGROUND[resolvedTheme()],
+    ...(process.platform === 'darwin'
+      ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 14, y: 14 } }
+      : {}),
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      spellcheck: false,
+      autoplayPolicy: 'no-user-gesture-required',
+    },
+  });
+  studioWindows.set(file, win);
+  win.once('ready-to-show', () => win.show());
+  win.on('closed', () => {
+    studioWindows.delete(file);
+  });
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith('https://')) void shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  win.webContents.on('will-navigate', (event, url) => {
+    const devUrl = process.env.ELECTRON_RENDERER_URL;
+    if (devUrl && url.startsWith(devUrl)) return;
+    if (url.startsWith('file://')) return;
+    event.preventDefault();
+  });
+  const hash = `/studio?file=${encodeURIComponent(file)}`;
+  const devUrl = process.env.ELECTRON_RENDERER_URL;
+  if (!app.isPackaged && devUrl) {
+    void win.loadURL(`${devUrl}#${hash}`);
+  } else {
+    void win.loadFile(join(__dirname, '../renderer/index.html'), { hash });
+  }
+  return true;
+}
+
+function buildTtsFallbacks(language: string): VoiceChoice[] {
+  const priority = settings.get().ttsPriority;
+  const aiState = ai ? ai.state() : undefined;
+  const providers = aiState?.providers ?? [];
+  const installedVieNeu = vieneuStatus(dataDir).installed;
+  const out: VoiceChoice[] = [];
+  for (const source of priority) {
+    if (source === 'vieneu' && installedVieNeu) {
+      out.push({
+        provider: VIENEU_PROVIDER_ID,
+        model: VIENEU_MODEL_ID,
+        voice: VIENEU_VOICES[0]!.id,
+        language,
+      });
+    } else if (source === 'cloud') {
+      for (const p of providers) {
+        if (!p.hasKey) continue;
+        if (p.vendor === 'openai') {
+          out.push({ provider: p.id, model: 'tts-1', voice: 'alloy', language });
+        } else if (p.vendor === 'elevenlabs') {
+          out.push({
+            provider: p.id,
+            model: 'eleven_multilingual_v2',
+            voice: 'SAz9YHcvj6GT2YYXdXww',
+            language,
+          });
+        } else if (p.vendor === 'google') {
+          out.push({
+            provider: p.id,
+            model: 'standard',
+            voice: language.startsWith('vi') ? 'vi-VN-Standard-A' : 'en-US-Standard-C',
+            language,
+          });
+        }
+      }
+    } else if (source === 'local') {
+      for (const p of providers) {
+        if (p.vendor === 'local' && p.endpoint) {
+          out.push({ provider: p.id, model: 'local', voice: 'default', language });
+        }
+      }
+    }
+  }
+  return out;
+}
+
+function softBorderCutout(pngBuf: Buffer): Buffer {
+  try {
+    const png = PNG.sync.read(pngBuf);
+    const { width, height, data } = png;
+    const total = width * height;
+    if (!total) return pngBuf;
+    let transparent = 0;
+    const step = Math.max(1, Math.floor(total / 2048));
+    for (let i = 0; i < total; i += step) {
+      if ((data[i * 4 + 3] ?? 255) < 128) transparent++;
+    }
+    if (transparent / Math.max(1, Math.ceil(total / step)) >= 0.08) return pngBuf;
+    // Sample 4 corners to estimate solid backdrop color, then flood-fill from edges.
+    const corners = [
+      0,
+      (width - 1) * 4,
+      (height - 1) * width * 4,
+      ((height - 1) * width + (width - 1)) * 4,
+    ];
+    let br = 0,
+      bg = 0,
+      bb = 0;
+    for (const o of corners) {
+      br += data[o] ?? 255;
+      bg += data[o + 1] ?? 255;
+      bb += data[o + 2] ?? 255;
+    }
+    br /= 4;
+    bg /= 4;
+    bb /= 4;
+    const visited = new Uint8Array(total);
+    const queue = new Int32Array(total);
+    let head = 0,
+      tail = 0;
+    const closeToBg = (idx: number) => {
+      const o = idx * 4;
+      const dr = (data[o] ?? 0) - br;
+      const dg = (data[o + 1] ?? 0) - bg;
+      const db = (data[o + 2] ?? 0) - bb;
+      return dr * dr + dg * dg + db * db < 42 * 42;
+    };
+    const seed = (x: number, y: number) => {
+      const idx = y * width + x;
+      if (!visited[idx] && closeToBg(idx)) {
+        visited[idx] = 1;
+        queue[tail++] = idx;
+      }
+    };
+    for (let x = 0; x < width; x++) {
+      seed(x, 0);
+      seed(x, height - 1);
+    }
+    for (let y = 0; y < height; y++) {
+      seed(0, y);
+      seed(width - 1, y);
+    }
+    while (head < tail) {
+      const idx = queue[head++]!;
+      data[idx * 4 + 3] = 0;
+      const x = idx % width;
+      const y = (idx - x) / width;
+      if (x > 0) seed(x - 1, y);
+      if (x + 1 < width) seed(x + 1, y);
+      if (y > 0) seed(x, y - 1);
+      if (y + 1 < height) seed(x, y + 1);
+    }
+    return PNG.sync.write(png);
+  } catch {
+    return pngBuf;
   }
 }
 
@@ -623,7 +804,53 @@ function registerIpc(): void {
       return true;
     }),
   );
+  ipcMain.handle(IPC.vieneuStatus, () => vieneuStatus(dataDir));
+  ipcMain.handle(IPC.vieneuInstall, async (event) => {
+    if (vieneuController) return asError(new AppError('unknown', 'Already installing'));
+    vieneuController = new AbortController();
+    const sender = event.sender;
+    const onProgress = (progress: VieNeuProgress) => {
+      if (!sender.isDestroyed()) sender.send(IPC.vieneuProgress, progress);
+    };
+    try {
+      const status = await installVieNeu(dataDir, {
+        signal: vieneuController.signal,
+        onProgress,
+      });
+      log().info('VieNeu-TTS installed', { version: status.version });
+      return { ok: true, value: status };
+    } catch (error) {
+      log().warn('VieNeu-TTS installation failed', { error: String(error) });
+      return asError(error);
+    } finally {
+      vieneuController = null;
+    }
+  });
+  ipcMain.handle(IPC.vieneuCancel, () => {
+    vieneuController?.abort();
+  });
+  ipcMain.handle(IPC.vieneuUninstall, () => {
+    const status = uninstallVieNeu(dataDir);
+    log().info('VieNeu-TTS uninstalled');
+    return status;
+  });
   ipcMain.handle(IPC.scriptProjects, () => aiResult(() => scriptProjects(dataDir)));
+  ipcMain.handle(IPC.scriptDelete, (_event, path: unknown) =>
+    aiResult(() => {
+      const file = z.string().max(4096).parse(path);
+      const win = studioWindows.get(file);
+      if (win && !win.isDestroyed()) win.close();
+      deleteScriptProject(dataDir, file);
+      return true;
+    }),
+  );
+  ipcMain.handle(IPC.openStudio, (_event, path: unknown) =>
+    aiResult(() => {
+      const file = z.string().max(4096).parse(path);
+      if (!scriptProjects(dataDir).some((p) => p.file === file)) throw new ProviderError('invalid');
+      return openStudioWindow(file);
+    }),
+  );
   ipcMain.handle(IPC.scriptEdit, (event, path: unknown, input: unknown) =>
     aiResult(() =>
       withLibrary(async (_store, dir) => {
@@ -641,6 +868,10 @@ function registerIpc(): void {
             : await dialog.showOpenDialog(options);
           if (!selected.canceled) recording = selected.filePaths[0];
         }
+        const voiceLang =
+          command.action === 'voice' || command.action === 'preview'
+            ? command.voice.language
+            : 'vi-VN';
         const result = await editScript(
           dir,
           file,
@@ -651,6 +882,11 @@ function registerIpc(): void {
             library: _store,
             recording,
             binaries: libraryBinaries(),
+            ttsFallbacks:
+              command.action === 'voice' || command.action === 'preview'
+                ? buildTtsFallbacks(voiceLang)
+                : undefined,
+            log: (entry) => log().event(entry),
             progress: (value) => {
               if (!event.sender.isDestroyed())
                 event.sender.send(IPC.voiceProgress, { file, ...value });
@@ -674,6 +910,7 @@ function registerIpc(): void {
             note: z.string().max(800).default(''),
             id: z.string().uuid().optional(),
             approvedUsd: z.number().nonnegative().optional(),
+            mode: z.enum(['svg', 'raster']).default('svg'),
           })
           .parse(raw);
         const folder = join(dir, 'artwork-versions');
@@ -688,13 +925,17 @@ function registerIpc(): void {
                   id: string;
                   description: string;
                   png: string;
+                  mode?: 'svg' | 'raster';
                 },
             );
         const thumbnail = (file: string, kind: Parameters<typeof captureThumbnail>[1]) =>
           captureThumbnail(file, kind, dir, libraryBinaries());
         if (cmd.action === 'select' && cmd.id) {
           const metadata = z
-            .object({ description: z.string() })
+            .object({
+              description: z.string(),
+              mode: z.enum(['svg', 'raster']).optional(),
+            })
             .parse(JSON.parse(readFileSync(join(folder, cmd.id + '.json'), 'utf8')));
           const staging = join(folder, randomUUID());
           mkdirSync(staging);
@@ -704,8 +945,9 @@ function registerIpc(): void {
                 .slice(0, 8)
                 .join('-')
                 .slice(0, 70) || 'artwork';
-            const selected = join(staging, name + '.svg');
-            copyFileSync(join(folder, cmd.id + '.svg'), selected);
+            const ext = metadata.mode === 'raster' ? '.png' : '.svg';
+            const selected = join(staging, name + ext);
+            copyFileSync(join(folder, cmd.id + ext), selected);
             const result = await stageImports(store, [selected], thumbnail, {
               signal: new AbortController().signal,
               progress: () => {},
@@ -718,6 +960,47 @@ function registerIpc(): void {
         if (cmd.action === 'list' || cmd.action === 'select')
           return { usd: 0, versions: versions() };
         const ai = aiService();
+        if (cmd.mode === 'raster') {
+          const usd = ai.quoteScript(1000, 4000, 'draw').usd;
+          if (cmd.action === 'quote') return { usd, versions: [] };
+          if (cmd.approvedUsd === undefined || usd > cmd.approvedUsd || !cmd.description)
+            throw new ProviderError('price');
+          const id = randomUUID();
+          const pngFile = join(folder, id + '.png');
+          try {
+            const prompt = [
+              'Flat-lit Vox editorial paper cut-out illustration:',
+              cmd.description,
+              cmd.note ? `Style/revision note: ${cmd.note}` : '',
+              'Crisp layered matte paper craft, warm vintage editorial palette, single isolated centered subject with generous margin, transparent background, no text, no watermark.',
+            ]
+              .filter(Boolean)
+              .join(' ');
+            const generated = await ai.generateImageFor(prompt, id, '1024x1024');
+            const cutout = softBorderCutout(generated.png);
+            writeFileSync(pngFile, cutout);
+            const thumb = await captureThumbnail(pngFile, 'image', dir, libraryBinaries());
+            writeFileSync(
+              join(folder, id + '.json'),
+              JSON.stringify({
+                id,
+                png: thumb.toString('base64'),
+                description: cmd.description,
+                note: cmd.note,
+                parent: cmd.id,
+                mode: 'raster',
+                costUsd: ai
+                  .state()
+                  .history.filter((row) => row.artworkId === id)
+                  .reduce((sum, row) => sum + row.usd, 0),
+              }),
+            );
+          } catch (e) {
+            rmSync(pngFile, { force: true });
+            throw e;
+          }
+          return { usd, versions: versions() };
+        }
         const route = ai.state().routes.grade;
         const vision = route
           ? (await ai.list(route.provider, 'models')).some(

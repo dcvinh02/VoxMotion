@@ -1,4 +1,5 @@
 import { ScriptPage } from './projects/ScriptPage';
+import { StudioWindow } from './projects/StudioWindow';
 import { LibraryPage } from './library/LibraryPage';
 import { Suspense, useCallback, useEffect, useMemo } from 'react';
 import { I18nextProvider, useTranslation } from 'react-i18next';
@@ -113,6 +114,13 @@ interface ShellProps {
   onErrorAction: (id: ErrorActionId) => void;
 }
 
+function studioFileFromHash(): string | null {
+  const hash = window.location.hash.replace(/^#/, '');
+  if (!hash.startsWith('/studio')) return null;
+  const query = hash.includes('?') ? hash.slice(hash.indexOf('?') + 1) : '';
+  return new URLSearchParams(query).get('file') ?? '';
+}
+
 function Shell({
   api,
   platform,
@@ -123,6 +131,7 @@ function Shell({
   onErrorAction,
 }: ShellProps) {
   const { t } = useTranslation();
+  const studioFile = studioFileFromHash();
   const { showLogTab, setShowLogTab } = preferences;
   const ids: string[] = [
     ...MAIN_IDS,
@@ -134,6 +143,7 @@ function Shell({
 
   // Ctrl/Cmd+Shift+L shows the hidden Logs tab (and opens it), or hides it again.
   useEffect(() => {
+    if (studioFile !== null) return;
     const onKey = (event: KeyboardEvent) => {
       if (!isLogShortcut(event, platform === 'darwin')) return;
       event.preventDefault();
@@ -149,7 +159,17 @@ function Shell({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [api, platform, showLogTab, setShowLogTab]);
+  }, [api, platform, showLogTab, setShowLogTab, studioFile]);
+
+  if (studioFile !== null) {
+    return (
+      <div className="vm-studio-app">
+        <StudioWindow api={api} file={studioFile} />
+        <NoticeToasts />
+        <TaskCenter onErrorAction={onErrorAction} />
+      </div>
+    );
+  }
 
   let page;
   if (devPage) {
