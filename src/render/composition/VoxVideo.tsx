@@ -49,6 +49,7 @@ function SceneBackground({ clip, settings }: { clip: Clip; settings: Project['se
   const material = paperMaterial(name, settings.customPapers);
   const color =
     name === 'cream' && typeof clip.props.color === 'string' ? clip.props.color : material.color;
+  const still = clip.props.staticBackdrop === true;
   return (
     <AbsoluteFill style={{ backgroundColor: color }}>
       <PaperLayer
@@ -56,7 +57,8 @@ function SceneBackground({ clip, settings }: { clip: Clip; settings: Project['se
         material={{ ...material, color }}
         intensity={settings.paperIntensity}
         depth={0}
-        style={{ position: 'absolute', inset: '-3%' }}
+        jitterScale={still ? 0 : 1}
+        style={{ position: 'absolute', inset: still ? 0 : '-3%' }}
       />
       <AbsoluteFill
         style={{
@@ -151,19 +153,75 @@ function PaperShape({
     clip.props.aspect > 0
       ? clip.props.aspect
       : 1;
-  const aspect = Math.max(0.45, Math.min(2.4, rawAspect));
-  const boxW = cover ? width * 1.1 : Math.min(width * 0.9, size * Math.sqrt(aspect));
-  const boxH = cover ? height * 1.1 : Math.min(height * 0.78, size / Math.sqrt(aspect));
+  const aspect = Math.max(0.42, Math.min(2.4, rawAspect));
+  const maxWProp =
+    typeof clip.props.maxW === 'number' && Number.isFinite(clip.props.maxW) && clip.props.maxW > 0
+      ? clip.props.maxW
+      : undefined;
+  const maxHProp =
+    typeof clip.props.maxH === 'number' && Number.isFinite(clip.props.maxH) && clip.props.maxH > 0
+      ? clip.props.maxH
+      : undefined;
+  let boxW: number;
+  let boxH: number;
+  if (cover) {
+    boxW = width;
+    boxH = height;
+  } else if (maxWProp !== undefined && maxHProp !== undefined) {
+    const limitW = maxWProp * width * clip.transform.scale;
+    const limitH = maxHProp * height * clip.transform.scale;
+    if (limitW / limitH > aspect) {
+      boxH = limitH;
+      boxW = limitH * aspect;
+    } else {
+      boxW = limitW;
+      boxH = limitW / aspect;
+    }
+  } else {
+    boxW = Math.min(width * 0.9, size * Math.sqrt(aspect));
+    boxH = Math.min(height * 0.78, size / Math.sqrt(aspect));
+  }
   const shape = String(clip.props.shape ?? 'sun');
+  const asset = project.assets.find((candidate) => candidate.id === clip.assetRef);
+  const src =
+    asset && ['image', 'svg'].includes(asset.type) ? assetUrl(project, base, asset.id) : null;
+
+  // Full-bleed background cover renders rock-solid & flat (zero tilt, zero tape, zero shake!).
+  if (cover && src) {
+    const fadeEffects = clip.effects.filter((e) => motionName(e.name) === 'fadeIn');
+    const bgMotion = fadeEffects.length
+      ? clipMotion({ ...clip, effects: fadeEffects }, frame, 0)
+      : { opacity: 1 };
+    return (
+      <AbsoluteFill
+        style={{
+          opacity: bgMotion.opacity * clip.transform.opacity,
+          overflow: 'hidden',
+        }}
+      >
+        <Img
+          src={src}
+          style={{
+            width: '100%',
+            height: '100%',
+            objectFit: 'cover',
+            display: 'block',
+          }}
+        />
+      </AbsoluteFill>
+    );
+  }
+
   const effects = [...clip.effects];
   const groups = effects.flatMap(({ name }) => {
     const known = motionName(name);
     return known ? [MOTIONS[known].group] : [];
   });
   if (!groups.includes('enter')) effects.push({ name: 'popIn', params: {} });
-  const breathing = defaultBreathing(
-    clip.props.partType ?? (shape === 'bars' ? 'chart' : 'object'),
-  );
+  const breathing =
+    clip.props.noAutoMotion === true
+      ? undefined
+      : defaultBreathing(clip.props.partType ?? (shape === 'bars' ? 'chart' : 'object'));
   if (breathing && !groups.includes('breathing')) effects.push({ name: breathing, params: {} });
   const motion = clipMotion({ ...clip, effects }, frame, delay);
   const placement = motionStyle(motion, width, height);
@@ -177,9 +235,6 @@ function PaperShape({
     transform: `${placement.transform} rotate(${clip.transform.rotation}deg)`,
     opacity: motion.opacity * clip.transform.opacity,
   };
-  const asset = project.assets.find((candidate) => candidate.id === clip.assetRef);
-  const src =
-    asset && ['image', 'svg'].includes(asset.type) ? assetUrl(project, base, asset.id) : null;
   const maskAsset = project.assets.find(
     (candidate) =>
       candidate.id === clip.props.maskAssetRef && ['image', 'svg'].includes(candidate.type),
@@ -193,6 +248,7 @@ function PaperShape({
           : null
       : null;
   const mode = src && asset?.type === 'image' ? (mask ? 'cutout' : 'pasted') : 'silhouette';
+  const jitterScale = clip.props.editorLayer === true ? 0.22 : 1;
   return (
     <PaperLayer
       seed={paperSeed(clip.id)}
@@ -206,6 +262,7 @@ function PaperShape({
       mode={mode}
       mask={mask ?? undefined}
       progress={frame / Math.max(1, clip.duration - 1)}
+      jitterScale={jitterScale}
       style={style}
     >
       {src ? (
@@ -340,10 +397,16 @@ function StyledTitle({
     const known = motionName(name);
     return !known || (MOTIONS[known].group !== 'enter' && MOTIONS[known].group !== 'exit');
   });
+  const enterParams = clip.props.editorLayer === true ? { frames: 10 } : {};
+  const exitParams = clip.props.editorLayer === true ? { frames: 5 } : {};
   const motion = clipMotion(
     {
       ...clip,
-      effects: [...effects, { name: style.enter, params: {} }, { name: style.exit, params: {} }],
+      effects: [
+        ...effects,
+        { name: style.enter, params: enterParams },
+        { name: style.exit, params: exitParams },
+      ],
     },
     frame,
   );
@@ -602,9 +665,10 @@ export function VoxVideo({ project, assetBaseUrl }: VoxVideoProps) {
     const cue = subtitleCueAt(cues, local, fps);
     return cue ? [{ clip, subtitle, cue, local }] : [];
   })[0];
-  const camera = sceneCamera(activeScene, frame);
-  const background = sceneCamera(activeScene, frame, -1);
-  background.scale = 1 + 2 * Math.abs(background.x);
+  const staticScene = activeScene?.props.staticBackdrop === true;
+  const camera = staticScene ? undefined : sceneCamera(activeScene, frame);
+  const background = staticScene ? undefined : sceneCamera(activeScene, frame, -1);
+  if (background) background.scale = 1 + 2 * Math.abs(background.x);
   return (
     <AbsoluteFill style={{ backgroundColor: '#F6EBD0', overflow: 'hidden' }}>
       {activeScene && activeTemplate && (
@@ -618,7 +682,7 @@ export function VoxVideo({ project, assetBaseUrl }: VoxVideoProps) {
         />
       )}
       {
-        <AbsoluteFill style={motionStyle(camera, width, height)}>
+        <AbsoluteFill style={camera ? motionStyle(camera, width, height) : undefined}>
           {!activeTemplate &&
             scenes.filter(active).map((clip) => (
               <Sequence
@@ -627,7 +691,9 @@ export function VoxVideo({ project, assetBaseUrl }: VoxVideoProps) {
                 durationInFrames={clip.duration}
                 layout="none"
               >
-                <AbsoluteFill style={motionStyle(background, width, height)}>
+                <AbsoluteFill
+                  style={background ? motionStyle(background, width, height) : undefined}
+                >
                   <SceneBackground clip={clip} settings={project.settings} />
                 </AbsoluteFill>
               </Sequence>
@@ -642,7 +708,11 @@ export function VoxVideo({ project, assetBaseUrl }: VoxVideoProps) {
                 layout="none"
               >
                 <AbsoluteFill
-                  style={motionStyle(sceneCamera(activeScene, frame, depth), width, height)}
+                  style={
+                    staticScene || clip.props.cover === true || depth === 0
+                      ? undefined
+                      : motionStyle(sceneCamera(activeScene, frame, depth), width, height)
+                  }
                 >
                   <PaperShape
                     clip={clip}

@@ -13,6 +13,8 @@ type PaperLayerProps = {
   mode?: 'sheet' | 'silhouette' | 'pasted' | 'cutout';
   mask?: string;
   progress?: number;
+  /** Scales stop-motion jitter (0 = rock-solid static background, 1 = default paper jitter). */
+  jitterScale?: number;
 };
 
 export function PaperLayer({
@@ -26,6 +28,7 @@ export function PaperLayer({
   mode = 'sheet',
   mask,
   progress = 0,
+  jitterScale = 1,
 }: PaperLayerProps) {
   const id = useId();
   const strength = intensity / 100;
@@ -38,10 +41,13 @@ export function PaperLayer({
     [seed, strength, pasted, silhouette],
   );
   const jitter = paperRandom(paperSeed(`${seed}:${Math.floor(frame / 3)}`));
-  const tilt = pasted ? -3 : 0;
+  const tilt = pasted ? (jitterScale === 0 ? 0 : -2.2 * Math.max(0.45, jitterScale)) : 0;
   const lift = Math.min(12, Math.max(0, depth));
   const shadow = `drop-shadow(0 ${(2 + lift * 1.5) * strength}px ${(1 + lift) * strength}px rgba(40,25,5,${0.34 * strength}))`;
   const maskImage = cutout ? `url(${JSON.stringify(mask)})` : undefined;
+  const jx = jitterScale > 0 ? (jitter() - 0.5) * strength * 4 * jitterScale : 0;
+  const jy = jitterScale > 0 ? (jitter() - 0.5) * strength * 4 * jitterScale : 0;
+  const jr = jitterScale > 0 ? (jitter() - 0.5) * strength * 1.5 * jitterScale : 0;
 
   return (
     <span
@@ -58,7 +64,10 @@ export function PaperLayer({
           width: '100%',
           height: '100%',
           filter: strength && lift ? shadow : undefined,
-          transform: `translate3d(${(jitter() - 0.5) * strength * 4}px,${(jitter() - 0.5) * strength * 4}px,0) rotate(${tilt + (jitter() - 0.5) * strength * 1.5}deg)`,
+          transform:
+            jx || jy || tilt || jr
+              ? `translate3d(${jx}px,${jy}px,0) rotate(${tilt + jr}deg)`
+              : undefined,
         }}
       >
         {silhouette && strength > 0 && (

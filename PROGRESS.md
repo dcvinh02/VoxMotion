@@ -1,5 +1,21 @@
 # VoxMotion – Tiến độ
 
+## Nâng cấp chất lượng tự vận hành video chuẩn Vox (2026-12-01) ✅
+
+- **Cố định hoàn toàn nền cảnh & giảm độ rung vật thể về mức tự nhiên chuẩn Vox:**
+  - Nền giấy (`SceneBackground`) và ảnh nền phủ kín (`cover`) khóa phẳng tuyệt đối (`staticBackdrop: true`, `jitterScale={0}`, loại bỏ nghiêng `-3deg`, băng dính, viền ảnh, rung stop-motion và hiệu ứng `camera`/`parallax`/`breathing` trên lớp nền) trong `src/render/composition/PaperLayer.tsx`, `src/render/composition/VoxVideo.tsx` và `src/main/voicePipeline.ts`.
+  - Lớp tiền cảnh (`editorLayer`) giảm biên độ rung stop-motion xuống `jitterScale={0.22}` và dùng chuyển động `subtleEntrance`/`subtleBreathing` êm nhẹ (`breathe` 1,4% chu kỳ 4,8s; `float` 0,7%; `sway` 0,75°), không tự tiêm `defaultBreathing` ồn ào (`noAutoMotion: true`).
+  - Tiêu đề cảnh (`StyledTitle`) vào nhanh 10 khung và thoát gọn 5 khung cuối để không còn bị mờ mất sớm khi lời thoại vẫn đang đọc; tự chuyển sang nhãn giấy tương phản cao (`classic`) khi đặt trên nền ảnh phủ kín.
+- **Tỉ lệ bounding-box chuẩn xác, hết cảnh trống chữ và nhịp xuất hiện thông minh:**
+  - `PaperShape` tính kích thước theo hộp chứa `maxW`/`maxH` bảo toàn tỉ lệ tự nhiên (`aspect`) cho từng khổ hình (`16:9`, `9:16`, `1:1`, `4:5`), khắc phục lỗi `size="full"` ở lớp tiền cảnh và giữ biểu tượng phụ (`accent`) nhỏ gọn thay vì bị phóng to.
+  - Bật bố cục đa lớp khi có từ 1 tài nguyên thị giác trở lên, tự dàn vùng chống chồng chéo, neo chủ thể chính (`hero`/`midground`) xuất hiện sớm trong 0,3 giây đầu trên cảnh không có nền phủ kín và để biểu tượng nhấn (`accent`) vào sau chủ thể chính đúng nhịp lời nói.
+- **Cải tiến prompt kịch bản & độ khớp kho tài nguyên tự động (`scriptDraft.ts`, `scriptPrompt.v1.ts`):**
+  - Cung cấp danh mục tài nguyên gợi ý theo chủ đề (`libraryCatalog`) cho AI, lọc bỏ tài nguyên bản đồ ở chủ đề phi địa lý, gộp `description + tags` khi tìm FTS và quét toàn bộ kho đã duyệt (`store.assets()`) có trừ điểm lặp giữa các cảnh.
+  - Bắt buộc tiêu đề màn hình `onScreen` trọn nghĩa 4–8 từ (không cắt cụt 2 từ) và 2–4 lớp tiền cảnh rõ nét mỗi cảnh.
+- **Nghiệm thu thực tế & kiểm thử:**
+  - Chạy thực tế 100% tự động (không sửa tay) video 16:9 `2026-12-01_khoa-hoc-tieng-mua-giac-ngu` (14,1s, tổng chi phí \$0,0745), kiểm tra trực quan bảng 9 khung hình xác nhận nền phẳng cố định, không cảnh trống, tỉ lệ cân đối, nhãn tương phản rõ nét và nhịp xuất hiện khớp lời đọc.
+  - Toàn bộ kiểm thử đạt: `format:check`, `typecheck`, `lint`, toàn bộ `vitest`, `build`, `check-release-bundle`, `tests/e2e/paper.spec.ts` (2/2) và `scripts/test-main-flow.mjs` (MAE 7,54, seek 45,8 ms).
+
 ## Nâng cấp chất lượng video, VieNeu-TTS, Storyboard toàn bộ tài nguyên & Cửa sổ Studio riêng (2026-12-01) ✅
 
 - **Khắc phục triệt để chất lượng hình ảnh & nhịp xuất hiện kiểu Vox:**

@@ -669,7 +669,36 @@ it('staggers assets strictly on spoken triggers, preserves SVG aspect ratio, and
   expect(heroClips[1]!.start).toBe(Math.round((3600 * raw.timeline.fps) / 1000));
   expect(heroClips[0]!.props.aspect).toBe(2);
   expect(heroClips[1]!.props.aspect).toBe(0.5);
+  expect(heroClips[0]!.props.maxW).toBeGreaterThan(0);
+  expect(heroClips[0]!.props.maxH).toBeGreaterThan(0);
   expect(heroClips[0]!.effects.some((e) => e.name === 'fadeOut')).toBe(true);
+
+  const sceneClip = raw.timeline.tracks.find((t) => t.id === 'voice-pipeline-scenes')!.clips[0]!;
+  expect(sceneClip.props.staticBackdrop).toBe(true);
+  expect(sceneClip.effects).toEqual([]);
+  expect(bgClip.props.noAutoMotion).toBe(true);
+  expect(bgClip.effects).toEqual([{ name: 'fadeIn', params: { frames: 10 } }]);
+
+  // Solo foreground hero with size="full" and a late trigger must stay well-sized and enter promptly.
+  raw.script.scenes[0]!.draft!.requests = [
+    {
+      kind: 'visual',
+      category: 'nature',
+      description: 'Solo framed visual',
+      tags: ['solo'],
+      role: 'hero',
+      size: 'full',
+      zone: 'center',
+      trigger: 'cuối cùng',
+    },
+  ];
+  raw.script.scenes[0]!.draft!.matches = [{ id: 51, name: 'Chủ thể 1' }];
+  syncVoiceTimeline(raw, folder);
+  const soloHero = raw.timeline.tracks.find((t) => t.id === 'voice-pipeline-visual-hero')!
+    .clips[0]!;
+  expect(soloHero.props.maxW).toBeGreaterThanOrEqual(0.4);
+  expect(soloHero.props.maxH).toBeGreaterThanOrEqual(0.32);
+  expect(soloHero.start).toBeLessThanOrEqual(Math.round(raw.timeline.fps * 0.35));
 });
 
 it('automatically falls back to VieNeu-TTS when primary cloud TTS hits quota', async () => {

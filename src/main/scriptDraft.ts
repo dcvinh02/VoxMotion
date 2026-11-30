@@ -93,10 +93,98 @@ export function sourceIssues(
 
 const cleanCategory = (raw: string) => raw.replace(/^[\s[\]()]+|[\s[\]()]+$/g, '').trim();
 
-export function candidatesFor(store: LibraryStore, request: AssetRequest) {
+const GEO_HINT =
+  /\b(map|maps|bản đồ|vietnam|việt nam|country|quốc gia|world|thế giới|province|tỉnh|city|thành phố|travel|du lịch|route|hành trình|port|cảng|island|đảo)\b/iu;
+
+function isMapAsset(asset: LibraryAsset): boolean {
+  return asset.kind === 'map' || /\b(map|bản đồ|vietnam|việt nam)\b/iu.test(asset.name);
+}
+
+function isBackgroundAsset(asset: LibraryAsset, bgCategoryIds: ReadonlySet<number>): boolean {
+  return (
+    bgCategoryIds.has(asset.categoryId) ||
+    /^(nền\b|background\b|backdrop\b)/iu.test(asset.name.trim())
+  );
+}
+
+function approvedVisuals(store: LibraryStore, geoBrief: boolean): LibraryAsset[] {
+  const allowed = new Set<LibraryAsset['kind']>(
+    geoBrief ? ['svg', 'image', 'map'] : ['svg', 'image'],
+  );
+  const out: LibraryAsset[] = [];
+  for (const asset of store.assets()) {
+    if (asset.review !== 'approved' || !allowed.has(asset.kind)) continue;
+    if (!geoBrief && isMapAsset(asset)) continue;
+    out.push(asset);
+  }
+  return out;
+}
+
+function buildLibraryCatalog(
+  store: LibraryStore,
+  brief: ScriptBrief,
+  geoBrief: boolean,
+  maxChars = 1400,
+): string {
+  const categories = store.categories();
+  const catById = new Map(categories.map((c) => [c.id, c]));
+  const all = approvedVisuals(store, geoBrief);
+  if (!all.length) return '';
+  const queryText = [
+    brief.topic,
+    brief.purpose,
+    ...brief.sources.map((s) => `${s.title} ${s.content}`),
+  ].join(' ');
+  const queryTokens = new Set(tokens(queryText));
+  const scored = all
+    .map((asset, order) => {
+      const nameToks = tokens([asset.name, ...asset.labels.vi, ...asset.labels.en].join(' '));
+      const descToks = tokens(asset.description);
+      const primary = new Set(nameToks.filter((t) => queryTokens.has(t))).size;
+      const secondary = new Set(descToks.filter((t) => queryTokens.has(t))).size;
+      return { asset, score: primary * 3 + secondary, order };
+    })
+    .sort((a, b) => b.score - a.score || a.order - b.order);
+
+  const chosen: LibraryAsset[] = [];
+  const seen = new Set<number>();
+  const add = (asset: LibraryAsset) => {
+    if (seen.has(asset.id)) return;
+    seen.add(asset.id);
+    chosen.push(asset);
+  };
+  for (const row of scored) {
+    if (row.score > 0 && chosen.length < 24) add(row.asset);
+  }
+  const editorialSlugs = new Set(['symbols', 'charts', 'science', 'nature', 'objects', 'people']);
+  for (const row of scored) {
+    if (chosen.length >= 40) break;
+    const slug = catById.get(row.asset.categoryId)?.slug ?? '';
+    if (editorialSlugs.has(slug)) add(row.asset);
+  }
+  const parts: string[] = [];
+  let length = 0;
+  for (const asset of chosen) {
+    const slug = catById.get(asset.categoryId)?.slug ?? '';
+    const entry = slug ? `${asset.name} [${slug}]` : asset.name;
+    if (length + entry.length + 3 > maxChars) break;
+    parts.push(entry);
+    length += entry.length + 3;
+  }
+  return parts.join(' · ');
+}
+
+export function candidatesFor(store: LibraryStore, request: AssetRequest, topicContext = '') {
+  const geoTopic = GEO_HINT.test(
+    `${topicContext} ${request.category} ${request.description} ${request.tags.join(' ')}`,
+  );
   const kinds =
     request.kind === 'visual'
-      ? [...LIBRARY_KINDS.filter((k) => ['image', 'svg', 'map'].includes(k))]
+      ? [
+          ...LIBRARY_KINDS.filter((k) =>
+            (geoTopic ? ['image', 'svg', 'map'] : ['image', 'svg']).includes(k),
+          ),
+        ]
       : [request.kind];
   const cleanedCat = cleanCategory(request.category);
   const categories = cleanedCat
@@ -109,6 +197,7 @@ export function candidatesFor(store: LibraryStore, request: AssetRequest) {
         )
         .filter((c) => request.kind !== 'music' || c.path.startsWith('audio/music'))
     : [];
+  const combinedText = [request.description, ...request.tags].join(' ').trim();
   const query: LibraryQuery = {
     kinds,
     text: request.description,
@@ -116,14 +205,29 @@ export function candidatesFor(store: LibraryStore, request: AssetRequest) {
     trash: false,
   };
   if (categories.length === 1) query.categoryId = categories[0]?.id;
-  let result = store.candidates(query).items;
+  const filterRelevant = (items: LibraryAsset[]) =>
+    request.kind === 'visual' && !geoTopic ? items.filter((a) => !isMapAsset(a)) : items;
+
+  let result = filterRelevant(store.candidates(query).items);
   if (!result.length && request.tags.length)
-    result = store.candidates({ ...query, labels: [] }).items;
+    result = filterRelevant(store.candidates({ ...query, text: combinedText, labels: [] }).items);
   if (!result.length && query.categoryId !== undefined) {
     const { categoryId: _drop, ...withoutCategory } = query;
-    result = store.candidates(withoutCategory).items;
+    result = filterRelevant(store.candidates(withoutCategory).items);
     if (!result.length && request.tags.length)
-      result = store.candidates({ ...withoutCategory, labels: [] }).items;
+      result = filterRelevant(
+        store.candidates({ ...withoutCategory, text: combinedText, labels: [] }).items,
+      );
+  }
+  if (!result.length && request.kind === 'visual') {
+    for (const tag of request.tags) {
+      if (!tag.trim()) continue;
+      const byTag = filterRelevant(store.candidates({ kinds, text: tag, trash: false }).items);
+      if (byTag.length) {
+        result = byTag;
+        break;
+      }
+    }
   }
   if (!result.length && (request.kind === 'music' || request.kind === 'ambience'))
     result = store.candidates({ kinds, trash: false }).items;
@@ -177,6 +281,9 @@ export async function generateScript(
     throw new ProviderError('invalid');
   const sourceData = brief.sources.map((s, i) => ({ ...s, id: `source-${i + 1}` }));
   const visualDensity = SCENE_COMPLEXITY_LAYERS[brief.complexity ?? 'standard'];
+  const topicContext = `${brief.topic} ${brief.purpose}`;
+  const geoBrief = GEO_HINT.test(topicContext);
+  const libraryCatalog = buildLibraryCatalog(store, brief, geoBrief);
   const data = JSON.stringify({
     brief: { ...brief, sources: sourceData },
     visualDensity,
@@ -187,6 +294,7 @@ export async function generateScript(
     effects: Object.keys(MOTIONS),
     textStyles: styles,
     librarySummary: store.summary(SCRIPT_SUMMARY_LIMIT),
+    ...(libraryCatalog ? { libraryCatalog } : {}),
   });
   const basePrompt = `${SCRIPT_PROMPT_VERSION}\n${SCRIPT_PROMPT}\nSCRIPT_BRIEF_JSON\n${data}`;
   let latest: ScriptResponse | undefined;
@@ -236,7 +344,7 @@ export async function generateScript(
         scene.requests.map(async (request, j) => {
           if (request.kind === 'visual' && images.length)
             return images[visualIndex++ % images.length];
-          let items = candidatesFor(store, request);
+          let items = candidatesFor(store, request, topicContext);
           if (hasSemantic && items.length > 1) {
             const reranked = await semanticSearch(
               store,
@@ -259,6 +367,15 @@ export async function generateScript(
             .sort((a, b) => b.score - a.score || a.order - b.order);
           const best = ranked[0];
           if (!best) return undefined;
+          // If a background request has zero topical relevance, leave it unset so clean Vox paper shines!
+          if (
+            request.kind === 'visual' &&
+            (request.role === 'background' || cleanCategory(request.category) === 'backgrounds') &&
+            best.score === 0 &&
+            !hasSemantic
+          ) {
+            return undefined;
+          }
           const tied = ranked
             .filter((entry) => entry.score === best.score)
             .map((entry) => entry.asset);
@@ -268,6 +385,62 @@ export async function generateScript(
       ),
     ),
   );
+
+  // Guarantee no scene is ever left blank/text-only when approved library visuals exist:
+  // search across the FULL approved library (not just top 12) and avoid repeating fallbacks.
+  const bgCategoryIds = new Set(
+    store
+      .categories()
+      .filter((c) => c.slug === 'backgrounds' || c.path.endsWith('/backgrounds'))
+      .map((c) => c.id),
+  );
+  const allApprovedVisuals = approvedVisuals(store, geoBrief);
+  if (allApprovedVisuals.length) {
+    const globalUsedIds = new Set(
+      selected
+        .flat()
+        .filter(Boolean)
+        .map((a) => a!.id),
+    );
+    for (const [i, scene] of latest.scenes.entries()) {
+      const row = selected[i]!;
+      const usedIds = new Set(row.filter(Boolean).map((a) => a!.id));
+      for (const [j, request] of scene.requests.entries()) {
+        if (request.kind !== 'visual' || row[j]) continue;
+        if (request.role === 'background') continue;
+        const queryText = `${request.description} ${request.tags.join(' ')} ${scene.title} ${scene.narration}`;
+        const foregroundPool = allApprovedVisuals.filter(
+          (a) => !usedIds.has(a.id) && !isBackgroundAsset(a, bgCategoryIds),
+        );
+        let pool = foregroundPool.length
+          ? foregroundPool
+          : allApprovedVisuals.filter((a) => !usedIds.has(a.id));
+        if (hasSemantic && pool.length > 1) {
+          const reranked = await semanticSearch(
+            store,
+            dataDir,
+            { text: queryText, review: 'approved', trash: false },
+            { items: pool, more: false, total: pool.length },
+          ).catch(() => ({ items: pool, more: false, total: pool.length }));
+          pool = reranked.items;
+        }
+        const pick = pool
+          .map((asset, order) => ({
+            asset,
+            score:
+              score({ ...request, description: queryText }, asset) -
+              (globalUsedIds.has(asset.id) ? 1.5 : 0),
+            order,
+          }))
+          .sort((a, b) => b.score - a.score || a.order - b.order)[0]?.asset;
+        if (pick) {
+          row[j] = pick;
+          usedIds.add(pick.id);
+          globalUsedIds.add(pick.id);
+        }
+      }
+    }
+  }
   const shortlist: { slot: string; options: { id: number; description: string }[] }[] = [];
   let remaining = 12;
   for (const [slot, assets] of slots) {

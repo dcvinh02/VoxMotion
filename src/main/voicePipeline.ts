@@ -359,19 +359,64 @@ function zoneCoords(
   }
 }
 
-function scaleForSize(
+function boundsForSize(
   size: AssetSize | undefined,
   role: VisualRole,
   format: Project['settings']['format'],
-  fallback: number,
-): number {
-  if (!size) return fallback;
+  crowded: boolean,
+  solo: boolean,
+): { maxW: number; maxH: number } {
   const vertical = format === '9:16';
-  if (size === 'full' || role === 'background') return 1;
-  if (size === 'large') return vertical ? 1.08 : 1.15;
-  if (size === 'medium') return vertical ? 0.86 : 0.92;
-  if (size === 'small') return vertical ? 0.64 : 0.7;
-  return vertical ? 0.45 : 0.5;
+  const square = format === '1:1' || format === '4:5';
+  const raw: AssetSize =
+    size ??
+    (role === 'background'
+      ? 'full'
+      : role === 'accent'
+        ? 'small'
+        : role === 'midground'
+          ? 'medium'
+          : crowded
+            ? 'medium'
+            : 'large');
+  // Foreground layers must never fall through on 'full' or shrink into tiny stamps when solo/hero.
+  let effective: AssetSize = role !== 'background' && raw === 'full' ? 'large' : raw;
+  if (solo && (role === 'hero' || role === 'midground')) effective = 'large';
+  else if (role === 'hero' && effective === 'small' && !crowded) effective = 'medium';
+  const clamped: AssetSize = crowded && effective === 'large' ? 'medium' : effective;
+  if (vertical) {
+    if (clamped === 'full' || clamped === 'large') return { maxW: 0.72, maxH: 0.34 };
+    if (clamped === 'medium') return { maxW: 0.52, maxH: 0.25 };
+    return { maxW: 0.28, maxH: 0.15 };
+  }
+  if (square) {
+    if (clamped === 'full' || clamped === 'large') return { maxW: 0.54, maxH: 0.4 };
+    if (clamped === 'medium') return { maxW: 0.39, maxH: 0.31 };
+    return { maxW: 0.22, maxH: 0.18 };
+  }
+  if (clamped === 'full' || clamped === 'large') return { maxW: 0.42, maxH: 0.46 };
+  if (clamped === 'medium') return { maxW: 0.3, maxH: 0.38 };
+  return { maxW: 0.16, maxH: 0.21 };
+}
+
+function subtleEntrance(index: number): Clip['effects'][number] {
+  const name = ENTRANCES[index % ENTRANCES.length]!;
+  if (name === 'popIn') return { name, params: { frames: 14, amount: 0.1 } };
+  if (name === 'slideIn') return { name, params: { frames: 16, distance: 0.055 } };
+  return { name: 'fadeIn', params: { frames: 12 } };
+}
+
+function subtleBreathing(index: number): Clip['effects'][number] {
+  const name = BREATHING[index % BREATHING.length]!;
+  if (name === 'breathe') return { name, params: { frames: 144, amount: 0.014 } };
+  if (name === 'float') return { name, params: { frames: 156, amount: 0.007 } };
+  return { name: 'sway', params: { frames: 162, amount: 0.75 } };
+}
+
+function fallbackZonesFor(format: Project['settings']['format']): AssetZone[] {
+  return format === '9:16'
+    ? ['center', 'top', 'bottom', 'upper-right', 'lower-left', 'upper-left', 'lower-right']
+    : ['center', 'left', 'right', 'upper-right', 'lower-left', 'upper-left', 'lower-right'];
 }
 
 function layoutSlots(role: VisualRole, count: number, format: Project['settings']['format']) {
@@ -565,19 +610,15 @@ export function syncVoiceTimeline(project: Project, projectDir?: string) {
       }
     }
 
-    const multiLayer = matchedVisuals.length >= 2;
+    const multiLayer = matchedVisuals.length >= 1;
     const primaryVisual = matchedVisuals[0]?.asset;
 
     if (multiLayer) {
-      const sceneEffects = [
-        ...(index > 0
+      // Keep the scene canvas & paper backdrop rock-solid: ONLY clean paper transition at frame 0.
+      const sceneEffects =
+        index > 0
           ? [{ name: TRANSITIONS[(index - 1) % TRANSITIONS.length]!, params: {}, startFrame: 0 }]
-          : []),
-        ...effects,
-        ...(effects.some((e) => e.name === 'parallax')
-          ? []
-          : [{ name: 'parallax', params: { distance: 0.025 } }]),
-      ];
+          : [];
       scenes.clips.push(
         ClipSchema.parse({
           id: id + '-scene',
@@ -586,7 +627,12 @@ export function syncVoiceTimeline(project: Project, projectDir?: string) {
           duration,
           assetRef: null,
           effects: sceneEffects,
-          props: { paper: project.settings.paper, color: '#F6EBD0', voiceCues: cues },
+          props: {
+            paper: project.settings.paper,
+            color: '#F6EBD0',
+            voiceCues: cues,
+            staticBackdrop: true,
+          },
         }),
       );
 
@@ -601,7 +647,11 @@ export function syncVoiceTimeline(project: Project, projectDir?: string) {
       };
       for (const item of matchedVisuals) {
         const metrics = metricsOf(item.asset);
-        const role = classifyVisualRole(item.request, item.asset, metrics.transparent);
+        let role = classifyVisualRole(item.request, item.asset, metrics.transparent);
+        // Never stretch a tall narrow transparent cutout into a full-bleed background.
+        if (role === 'background' && metrics.transparent && metrics.aspect < 0.85) {
+          role = 'hero';
+        }
         if (role === 'background' && grouped.background.length >= 1)
           grouped.midground.push({ ...item, ...metrics });
         else grouped[role].push({ ...item, ...metrics });
@@ -612,10 +662,89 @@ export function syncVoiceTimeline(project: Project, projectDir?: string) {
         hero: heroTrack,
         accent: accentTrack,
       };
-      const totalBeats = Math.max(
-        1,
-        grouped.midground.length + grouped.hero.length + grouped.accent.length,
+      const foregroundCount =
+        grouped.midground.length + grouped.hero.length + grouped.accent.length;
+      const totalBeats = Math.max(1, foregroundCount);
+      const crowdedForeground = grouped.midground.length + grouped.hero.length >= 2;
+      const soloForeground = foregroundCount === 1;
+      const maxVisibleOffset = Math.max(
+        0,
+        duration - Math.min(duration - 1, Math.round(fps * 1.1)),
       );
+      const firstBeatCap =
+        grouped.background.length === 0
+          ? Math.min(Math.round(fps * 0.3), Math.floor(duration * 0.12))
+          : Math.min(Math.round(fps * 0.5), Math.floor(duration * 0.2));
+
+      // Pre-compute spoken-beat entrance offsets for foreground layers so the earliest visual
+      // always establishes the scene promptly (never leaving a blank canvas for seconds!).
+      const plannedOffsets = new Map<string, number>();
+      const fgPlan: { key: string; role: VisualRole; offset: number; order: number }[] = [];
+      let planOrder = 0;
+      for (const role of ['midground', 'hero', 'accent'] as const) {
+        for (const [slotIdx, entry] of grouped[role].entries()) {
+          const triggerOffset = entry.request?.trigger
+            ? cueFrame(words, entry.request.trigger, fps)
+            : undefined;
+          const cueOffset = cues[planOrder]?.frame;
+          const autoOffset =
+            planOrder === 0
+              ? 0
+              : Math.min(
+                  Math.round(duration * 0.68),
+                  Math.round((duration * 0.68 * planOrder) / totalBeats),
+                );
+          const rawOffset = triggerOffset ?? cueOffset ?? autoOffset;
+          const clampedOffset = Math.min(maxVisibleOffset, Math.max(0, rawOffset));
+          fgPlan.push({
+            key: `${role}:${slotIdx}`,
+            role,
+            offset: clampedOffset,
+            order: planOrder,
+          });
+          planOrder++;
+        }
+      }
+      if (fgPlan.length) {
+        // Ensure a main subject (hero/midground) anchors an unbacked scene promptly,
+        // and accents annotate after the main subject rather than floating alone first.
+        const mainSubjects = fgPlan
+          .filter((p) => p.role === 'hero' || p.role === 'midground')
+          .sort((a, b) => a.offset - b.offset || a.order - b.order);
+        if (mainSubjects.length) {
+          if (grouped.background.length === 0 && mainSubjects[0]!.offset > firstBeatCap) {
+            mainSubjects[0]!.offset = firstBeatCap;
+          }
+          const accentFloor = Math.min(
+            maxVisibleOffset,
+            mainSubjects[0]!.offset + Math.round(fps * 0.35),
+          );
+          for (const item of fgPlan) {
+            if (item.role === 'accent' && item.offset < accentFloor) {
+              item.offset = accentFloor;
+            }
+          }
+        } else if (grouped.background.length === 0) {
+          const earliest = [...fgPlan].sort((a, b) => a.offset - b.offset || a.order - b.order)[0]!;
+          if (earliest.offset > firstBeatCap) earliest.offset = firstBeatCap;
+        }
+        const sortedPlan = [...fgPlan].sort((a, b) => a.offset - b.offset || a.order - b.order);
+        const minStagger = Math.round(fps * 0.25);
+        for (let k = 1; k < sortedPlan.length; k++) {
+          const prev = sortedPlan[k - 1]!;
+          const cur = sortedPlan[k]!;
+          if (
+            cur.offset < prev.offset + minStagger &&
+            prev.offset + minStagger <= maxVisibleOffset
+          ) {
+            cur.offset = prev.offset + minStagger;
+          }
+        }
+        for (const p of sortedPlan) plannedOffsets.set(p.key, p.offset);
+      }
+
+      const occupied: { x: number; y: number; offset: number; role: VisualRole }[] = [];
+      const altZones = fallbackZonesFor(project.settings.format);
       let layerOrder = 0;
       for (const role of ['background', 'midground', 'hero', 'accent'] as const) {
         const list = grouped[role];
@@ -623,45 +752,62 @@ export function syncVoiceTimeline(project: Project, projectDir?: string) {
         const created: { clip: Clip; offset: number }[] = [];
         for (const [slotIdx, entry] of list.entries()) {
           const fallbackSlot = slots[slotIdx % slots.length]!;
-          const pos =
+          const offset =
+            role === 'background' ? 0 : (plannedOffsets.get(`${role}:${slotIdx}`) ?? 0);
+
+          let pos =
             role === 'background'
               ? { x: 0.5, y: 0.5 }
               : entry.request?.zone
                 ? zoneCoords(entry.request.zone, project.settings.format)
                 : { x: fallbackSlot.x, y: fallbackSlot.y };
-          const scale = scaleForSize(
+
+          // Spread simultaneous overlapping foreground clips into clean non-overlapping zones
+          // (while still allowing staggered same-zone hero beat transitions >= 0.9s apart).
+          if (role !== 'background') {
+            const overlapsNow = (cand: { x: number; y: number }) =>
+              occupied.some((o) => {
+                const closeInSpace = Math.hypot(o.x - cand.x, o.y - cand.y) < 0.16;
+                if (!closeInSpace) return false;
+                if (
+                  role === 'hero' &&
+                  o.role === 'hero' &&
+                  Math.abs(offset - o.offset) >= Math.round(fps * 0.9)
+                ) {
+                  return false;
+                }
+                return true;
+              });
+            if (overlapsNow(pos)) {
+              for (const z of altZones) {
+                const candidate = zoneCoords(z, project.settings.format);
+                if (!overlapsNow(candidate)) {
+                  pos = candidate;
+                  break;
+                }
+              }
+            }
+            occupied.push({ x: pos.x, y: pos.y, offset, role });
+          }
+
+          const isCover = role === 'background' && (!entry.transparent || entry.aspect >= 0.85);
+          const bounds = boundsForSize(
             entry.request?.size,
             role,
             project.settings.format,
-            fallbackSlot.scale,
+            crowdedForeground,
+            soloForeground,
           );
-          const triggerOffset =
-            role === 'background'
-              ? 0
-              : entry.request?.trigger
-                ? cueFrame(words, entry.request.trigger, fps)
-                : undefined;
-          const cueOffset = role === 'background' ? 0 : cues[layerOrder]?.frame;
-          const autoOffset =
-            role === 'background'
-              ? 0
-              : layerOrder === 0
-                ? 0
-                : Math.min(
-                    Math.round(duration * 0.72),
-                    Math.round((duration * 0.72 * layerOrder) / totalBeats),
-                  );
-          const rawOffset = triggerOffset ?? cueOffset ?? autoOffset;
-          const offset = Math.min(Math.max(0, duration - 12), Math.max(0, rawOffset));
           const props: Record<string, unknown> = {
             editorLayer: true,
             aspect: Number(entry.aspect.toFixed(3)),
+            noAutoMotion: true,
           };
-          if (
-            (role === 'background' || entry.request?.size === 'full') &&
-            (!entry.transparent || entry.aspect >= 0.85)
-          ) {
+          if (isCover) {
             props.cover = true;
+          } else {
+            props.maxW = bounds.maxW;
+            props.maxH = bounds.maxH;
           }
           if (role === 'background' && entry.asset.type === 'image') {
             props.photoStyle = 'pasted';
@@ -673,11 +819,10 @@ export function syncVoiceTimeline(project: Project, projectDir?: string) {
           }
           const clipEffects: Clip['effects'] =
             role === 'background'
-              ? [{ name: 'fadeIn', params: {} }]
-              : [
-                  { name: ENTRANCES[(layerOrder + slotIdx) % ENTRANCES.length]!, params: {} },
-                  { name: BREATHING[(layerOrder + slotIdx) % BREATHING.length]!, params: {} },
-                ];
+              ? [{ name: 'fadeIn', params: { frames: 10 } }]
+              : role === 'midground'
+                ? [subtleEntrance(layerOrder + slotIdx)]
+                : [subtleEntrance(layerOrder + slotIdx), subtleBreathing(layerOrder + slotIdx)];
           const clip = ClipSchema.parse({
             id: `${id}-${role === 'background' ? 'bg' : role === 'midground' ? 'mid' : role}-${slotIdx}`,
             track: 'visual',
@@ -687,8 +832,8 @@ export function syncVoiceTimeline(project: Project, projectDir?: string) {
             transform: {
               x: pos.x,
               y: pos.y,
-              scale,
-              rotation: fallbackSlot.rot,
+              scale: 1,
+              rotation: 0,
               opacity: 1,
             },
             effects: clipEffects,
@@ -730,7 +875,12 @@ export function syncVoiceTimeline(project: Project, projectDir?: string) {
 
       const headline = (draft?.onScreen || scene.title).trim();
       if (headline) {
-        const style = TEXT_STYLES.find((s) => s.name === draft?.textStyle) ?? TEXT_STYLES[0]!;
+        const pickedStyle = TEXT_STYLES.find((s) => s.name === draft?.textStyle) ?? TEXT_STYLES[0]!;
+        // Over a full-bleed background photo, ensure the headline sits on a paper label pill for crisp contrast.
+        const style =
+          grouped.background.length > 0 && pickedStyle.surface === 'plain'
+            ? TEXT_STYLES[0]!
+            : pickedStyle;
         textTrack.clips.push(
           ClipSchema.parse({
             id: `${id}-headline`,
