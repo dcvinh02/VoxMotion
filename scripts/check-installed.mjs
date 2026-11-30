@@ -37,8 +37,8 @@ function check(path, read) {
   }
 }
 for (const path of listPackage(asar)) {
-  const name = path.slice(1).replaceAll('\\', '/');
-  check(name, () => extractFile(asar, name));
+  const entry = path.slice(1);
+  check(entry.replaceAll('\\', '/'), () => extractFile(asar, entry));
 }
 function walk(dir) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
