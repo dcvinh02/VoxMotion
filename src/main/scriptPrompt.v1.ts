@@ -16,7 +16,7 @@ Vox beat-driven choreography (CRITICAL):
 Structure, density, and library matching:
 - Use hook first and closing last. Use only the provided templates, effects, and textStyles.
 - Set every cue.label to an exact 1–3 word phrase verbatim inside that scene's narration (never copy onScreen), matching effects order.
-- Respect visualDensity (minLayers–maxLayers per scene): include background + midground + heroes + accents, plus at least one "music" request (category "") and optional "sfx" / "ambience".
+- Respect visualDensity (minLayers–maxLayers per scene): EVERY scene MUST contain at least minLayers visual requests (1 background + 1 midground + 1–2 heroes + 1 accent) — NEVER output a scene with only 1 or 2 visuals! Also include at least one "music" request (category "") on scene 1 and optional "sfx" / "ambience".
 - Write category as a plain library slug WITHOUT square brackets (e.g. "backgrounds", "science", "business", "buildings", "symbols" — never "[buildings]"). Use "" for music or when unsure.
 - Provide concise bilingual Vietnamese + English tags in each request's tags array to maximize local library matching.
 Evidence and factual accuracy:

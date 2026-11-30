@@ -42,11 +42,10 @@ export function HomePage({ appVersion }: { appVersion: string }) {
               size="lg"
               icon={<Icon name="plus" size={20} />}
               onClick={() => {
-                if (localStorage.getItem('flow-file')) {
-                  localStorage.removeItem('flow-file');
-                  localStorage.removeItem('flow-input');
-                  localStorage.removeItem('flow-step:');
-                }
+                localStorage.removeItem('flow-file');
+                localStorage.removeItem('flow-input');
+                localStorage.removeItem('flow-step:');
+                sessionStorage.setItem('flow-new', '1');
                 window.location.hash = '#/projects';
               }}
               data-testid="home-create"
@@ -58,6 +57,8 @@ export function HomePage({ appVersion }: { appVersion: string }) {
               size="lg"
               icon={<Icon name="folder" size={18} />}
               onClick={() => {
+                localStorage.removeItem('flow-file');
+                sessionStorage.removeItem('flow-new');
                 window.location.hash = '#/projects';
               }}
             >

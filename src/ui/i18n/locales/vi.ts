@@ -149,11 +149,20 @@ export const vi = {
     formatLocked: 'Khổ hình cố định: {{format}}',
     lockedFormatHint:
       'Khổ hình được khóa sau khi sinh kịch bản để bảo đảm bố cục chuẩn từng khung hình.',
+    searchProjects: 'Tìm dự án...',
+    projectCount: '{{count}} dự án',
+    setupPanel: 'Khổ hình & Độ chi tiết',
+    contentPanel: 'Ý tưởng & Dữ liệu nguồn',
+    complexityHint: {
+      light: 'Gọn nhẹ, ít chuyển động',
+      standard: 'Cân bằng đẹp kiểu Vox',
+      rich: 'Nhiều lớp, đồ họa sâu',
+    },
     formatLabel: {
-      '16:9': 'Ngang YouTube',
-      '9:16': 'Dọc Reels / Shorts',
-      '1:1': 'Vuông',
-      '4:5': 'Dọc Mạng xã hội',
+      '16x9': 'Ngang YouTube',
+      '9x16': 'Dọc Reels / Shorts',
+      '1x1': 'Vuông',
+      '4x5': 'Dọc Mạng xã hội',
     },
   },
   storyboard: {

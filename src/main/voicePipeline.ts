@@ -657,7 +657,10 @@ export function syncVoiceTimeline(project: Project, projectDir?: string) {
             editorLayer: true,
             aspect: Number(entry.aspect.toFixed(3)),
           };
-          if (role === 'background' || entry.request?.size === 'full') {
+          if (
+            (role === 'background' || entry.request?.size === 'full') &&
+            (!entry.transparent || entry.aspect >= 0.85)
+          ) {
             props.cover = true;
           }
           if (role === 'background' && entry.asset.type === 'image') {

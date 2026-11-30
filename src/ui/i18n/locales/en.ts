@@ -148,11 +148,20 @@ export const en: Messages = {
     formatLocked: 'Locked format: {{format}}',
     lockedFormatHint:
       'Format is locked after script creation so staging stays balanced for this ratio.',
+    searchProjects: 'Search projects...',
+    projectCount: '{{count}} projects',
+    setupPanel: 'Format & Complexity',
+    contentPanel: 'Idea & Source Facts',
+    complexityHint: {
+      light: 'Clean and minimal',
+      standard: 'Balanced Vox editorial',
+      rich: 'Dense multi-layer craft',
+    },
     formatLabel: {
-      '16:9': 'Landscape YouTube',
-      '9:16': 'Vertical Shorts / Reels',
-      '1:1': 'Square',
-      '4:5': 'Portrait Social',
+      '16x9': 'Landscape YouTube',
+      '9x16': 'Vertical Shorts / Reels',
+      '1x1': 'Square',
+      '4x5': 'Portrait Social',
     },
   },
   storyboard: {

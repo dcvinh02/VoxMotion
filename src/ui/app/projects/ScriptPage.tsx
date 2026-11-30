@@ -2,7 +2,15 @@ import { Dialog } from '../../components/Dialog';
 import { ConfirmDialog } from '../../feedback/ConfirmDialog';
 import type { EditorState, ScriptProjectSummary } from '@core/project/scriptEditor';
 import { VIDEO_FORMAT_IDS, type VideoFormat } from '@core/project/formats';
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   SCENE_COMPLEXITY_IDS,
@@ -14,8 +22,12 @@ import {
 import { DEFAULT_SCENE_SUGGESTIONS } from '@core/project/sceneTemplates';
 import type { AiError } from '@core/ai';
 import type { VoxMotionApi } from '../../../preload/api';
+import { PaperScene } from '../../art/PaperScene';
 import { Card } from '../../components/Card';
 import { Button } from '../../components/Button';
+import { Icon, type IconName } from '../../components/Icon';
+import { SegmentedControl } from '../../components/SegmentedControl';
+import { Slider } from '../../components/Slider';
 import { useRunTask, useTask } from '../../feedback/TaskContext';
 import { TaskProgress } from '../../feedback/TaskProgress';
 import { text } from '../../feedback/types';
@@ -31,9 +43,29 @@ const TimelineEditor = lazy(async () => ({
 const emptyFact = { title: '', content: '', source: '' };
 const fields = ['topic', 'purpose', 'audience', 'tone'] as const;
 
+const FORMAT_ASPECTS: Record<VideoFormat, { w: number; h: number }> = {
+  '16:9': { w: 16, h: 9 },
+  '9:16': { w: 9, h: 16 },
+  '1:1': { w: 1, h: 1 },
+  '4:5': { w: 4, h: 5 },
+};
+
+const STAGE_META: readonly {
+  id: 'input' | 'script' | 'assets' | 'voice' | 'timeline' | 'export';
+  icon: IconName;
+}[] = [
+  { id: 'input', icon: 'sparkle' },
+  { id: 'script', icon: 'edit' },
+  { id: 'assets', icon: 'image' },
+  { id: 'voice', icon: 'mic' },
+  { id: 'timeline', icon: 'film' },
+  { id: 'export', icon: 'export' },
+];
+
 export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language.startsWith('vi') ? 'vi' : 'en';
+
   const [brief, setBrief] = useState<ScriptBrief>(() => {
     try {
       const saved = JSON.parse(localStorage.getItem('flow-input') ?? 'null');
@@ -53,14 +85,21 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
       sources: [],
     };
   });
+
   const [quote, setQuote] = useState<ScriptQuote>();
   const [file, setFile] = useState(() => localStorage.getItem('flow-file') ?? '');
+  const [creating, setCreating] = useState(() => {
+    const requested = sessionStorage.getItem('flow-new') === '1';
+    if (requested) sessionStorage.removeItem('flow-new');
+    return requested;
+  });
   const [step, setStep] = useState(() =>
     Math.max(0, Math.min(5, Number(localStorage.getItem('flow-step:' + file)) || 0)),
   );
   const [state, setState] = useState<EditorState>();
   const [output, setOutput] = useState('');
   const [hubFilter, setHubFilter] = useState<'all' | 'mine' | 'demo'>('all');
+  const [hubSearch, setHubSearch] = useState('');
   const [cloneSource, setCloneSource] = useState<ScriptBrief | null>(null);
   const [cloneFormat, setCloneFormat] = useState<VideoFormat>('16:9');
   const [deleteTarget, setDeleteTarget] = useState<ScriptProjectSummary | null>(null);
@@ -95,10 +134,12 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
     setStep(n);
     localStorage.setItem('flow-step:' + f, String(n));
   }
-  function open(f: string) {
+
+  function open(f: string, toHub = false) {
     setFile(f);
     setOutput('');
     setState(undefined);
+    setCreating(!f && !toHub);
     restored.current = '';
     localStorage.setItem('flow-file', f);
     go(f ? Number(localStorage.getItem('flow-step:' + f) ?? 1) : 0, f);
@@ -216,7 +257,7 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
     if (!cloneSource) return;
     const cloned: ScriptBrief = { ...cloneSource, format: cloneFormat };
     setCloneSource(null);
-    open('');
+    open('', false);
     change(cloned);
   }
 
@@ -228,7 +269,6 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
   const ready =
     !!state?.approved && state.scenes.length > 0 && state.scenes.every((s) => s.voiceReady);
   const [cutDirty, setCutDirty] = useState(false);
-  const stages = ['input', 'script', 'assets', 'voice', 'timeline', 'export'] as const;
 
   function change(next: ScriptBrief) {
     setBrief(next);
@@ -260,147 +300,257 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
     );
   }
 
-  const filteredProjects = projects.filter((p) =>
-    hubFilter === 'all' ? true : hubFilter === 'demo' ? p.demo : !p.demo,
-  );
+  const showHub = !file && !creating && projects.length > 0;
+  const showComposer = (!file && (creating || projects.length === 0)) || (!!file && step === 0);
   const formatLocked = Boolean(file && state);
+
+  const filteredProjects = projects.filter((p) => {
+    const matchesTab = hubFilter === 'all' ? true : hubFilter === 'demo' ? p.demo : !p.demo;
+    const matchesQuery =
+      !hubSearch.trim() || p.title.toLowerCase().includes(hubSearch.trim().toLowerCase());
+    return matchesTab && matchesQuery;
+  });
 
   return (
     <div className="vm-page vm-script" data-testid="page-projects">
-      <header className="vm-page__header vm-hub__header">
-        <div>
-          <h1 className="vm-page__title">{t('nav.projects')}</h1>
-          <p className="vm-page__description">{t('hub.title')}</p>
+      {/* Slim Compact Single-Row Topbar */}
+      <header className="vm-script-bar">
+        <div className="vm-script-bar__left">
+          {!showHub && projects.length > 0 && (
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={<Icon name="undo" size={16} />}
+              onClick={() => open('', true)}
+              data-testid="hub-back"
+            >
+              {t('hub.backToHub')}
+            </Button>
+          )}
+          <div className="vm-script-bar__heading">
+            <h1 className="vm-script-bar__title">{t('nav.projects')}</h1>
+            {file && state && (
+              <>
+                <span className="vm-script-bar__sep" aria-hidden="true">
+                  /
+                </span>
+                <span className="vm-script-bar__project">{state.title}</span>
+                <span className="vm-pill vm-pill--accent vm-mono">{state.format}</span>
+              </>
+            )}
+            {showHub && (
+              <span className="vm-pill vm-pill--subtle">
+                {t('hub.projectCount', { count: projects.length })}
+              </span>
+            )}
+          </div>
         </div>
-        <div className="vm-script__actions">
+
+        <div className="vm-script-bar__right">
           {projects.length > 0 && (
-            <label className="vm-hub__quick-select">
+            <label className="vm-script-bar__switcher">
               {t('scriptEditor.open')}
-              <select value={file} onChange={(e) => open(e.target.value)}>
+              <select value={file} onChange={(e) => open(e.target.value, false)}>
                 <option value="">{t('scriptPage.choose')}</option>
                 {projects.map((project) => (
                   <option key={project.file} value={project.file}>
-                    {project.title} · {project.format} ·{' '}
-                    {new Date(project.date).toLocaleDateString(i18n.language)}
+                    {project.title} · {project.format}
                   </option>
                 ))}
               </select>
             </label>
           )}
-          {file && (
-            <>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => open('')}
-                data-testid="hub-new-project"
-              >
-                {t('hub.newProject')}
-              </Button>
-              {ready && (
-                <Button
-                  size="sm"
-                  data-testid="open-studio-header"
-                  onClick={() => void api.openStudio(file)}
-                >
-                  {t('hub.openStudio')}
-                </Button>
-              )}
-            </>
+
+          {showHub && (
+            <Button
+              size="sm"
+              variant="primary"
+              icon={<Icon name="plus" size={16} />}
+              onClick={() => open('', false)}
+              data-testid="hub-new-project"
+            >
+              {t('hub.newProject')}
+            </Button>
+          )}
+
+          {file && state?.brief && (
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={<Icon name="copy" size={15} />}
+              data-testid="clone-format-btn"
+              onClick={() => startClone(state.brief!, state.format)}
+            >
+              {t('hub.cloneFormat')}
+            </Button>
+          )}
+
+          {file && ready && (
+            <Button
+              size="sm"
+              variant="primary"
+              icon={<Icon name="film" size={16} />}
+              data-testid="open-studio-header"
+              onClick={() => void api.openStudio(file)}
+            >
+              {t('hub.openStudio')}
+            </Button>
           )}
         </div>
       </header>
 
-      {!file && projects.length > 0 && (
-        <section className="vm-hub" data-testid="project-hub">
-          <div className="vm-hub__toolbar">
-            <div className="vm-hub__filters" role="tablist">
-              {(['all', 'mine', 'demo'] as const).map((tab) => (
-                <button
-                  key={tab}
-                  type="button"
-                  role="tab"
-                  aria-selected={hubFilter === tab}
-                  className={`vm-hub__filter${hubFilter === tab ? ' is-active' : ''}`}
-                  onClick={() => setHubFilter(tab)}
-                >
-                  {t(
-                    tab === 'all'
-                      ? 'hub.filterAll'
-                      : tab === 'mine'
-                        ? 'hub.filterMine'
-                        : 'hub.filterDemo',
-                  )}
-                </button>
-              ))}
+      {/* VIEW 1: Clean Project Hub */}
+      {showHub && (
+        <section className="vm-hub vm-panel-in" data-testid="project-hub">
+          <div className="vm-hub__controls">
+            <SegmentedControl
+              label={t('hub.title')}
+              size="sm"
+              value={hubFilter}
+              onChange={setHubFilter}
+              options={[
+                { id: 'all', label: t('hub.filterAll') },
+                { id: 'mine', label: t('hub.filterMine') },
+                { id: 'demo', label: t('hub.filterDemo') },
+              ]}
+            />
+            <div className="vm-hub__search">
+              <Icon name="search" size={16} />
+              <input
+                type="search"
+                aria-label={t('hub.searchProjects')}
+                placeholder={t('hub.searchProjects')}
+                value={hubSearch}
+                onChange={(e) => setHubSearch(e.target.value)}
+              />
             </div>
           </div>
+
           <div className="vm-hub__grid">
-            {filteredProjects.map((project) => (
-              <article key={project.file} className="vm-project-card">
-                <div className="vm-project-card__top">
-                  <span className="vm-pill vm-pill--accent">{project.format}</span>
-                  {project.demo && (
-                    <span className="vm-pill vm-pill--subtle">{t('hub.demoBadge')}</span>
-                  )}
-                  {project.hasExport && (
-                    <span className="vm-pill vm-pill--ok">{t('hub.exportedBadge')}</span>
-                  )}
-                </div>
-                <h3 className="vm-project-card__title">{project.title}</h3>
-                <p className="vm-project-card__meta">
-                  {t('hub.scenesCount', { count: project.sceneCount })} ·{' '}
-                  {t('hub.voicedCount', { ready: project.voiceCount, total: project.sceneCount })} ·{' '}
-                  {new Date(project.date).toLocaleDateString(i18n.language)}
-                </p>
-                <div className="vm-project-card__actions">
-                  <Button size="sm" onClick={() => open(project.file)}>
-                    {t('hub.openProject')}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    onClick={() => void api.openStudio(project.file)}
-                  >
-                    {t('hub.openStudio')}
-                  </Button>
-                  {!project.demo && (
-                    <Button size="sm" variant="ghost" onClick={() => setDeleteTarget(project)}>
-                      {t('hub.deleteProject')}
+            {filteredProjects.map((project, idx) => {
+              const ratio = FORMAT_ASPECTS[project.format];
+              const pct = project.sceneCount
+                ? Math.round((project.voiceCount / project.sceneCount) * 100)
+                : 0;
+              return (
+                <article
+                  key={project.file}
+                  className="vm-project-card"
+                  style={{ '--i': idx } as CSSProperties}
+                >
+                  <div className="vm-project-card__preview" onClick={() => open(project.file)}>
+                    <span
+                      className="vm-project-card__stage"
+                      style={{ aspectRatio: `${ratio.w} / ${ratio.h}` }}
+                    >
+                      <PaperScene animated={false} aspect={ratio.w / ratio.h} focusX={440} />
+                    </span>
+                    <div className="vm-project-card__badges">
+                      <span className="vm-pill vm-pill--accent vm-mono">{project.format}</span>
+                      {project.demo && (
+                        <span className="vm-pill vm-pill--dark">{t('hub.demoBadge')}</span>
+                      )}
+                      {project.hasExport && (
+                        <span className="vm-pill vm-pill--ok">{t('hub.exportedBadge')}</span>
+                      )}
+                    </div>
+                  </div>
+                  <div className="vm-project-card__body">
+                    <h3 className="vm-project-card__title">{project.title}</h3>
+                    <div className="vm-project-card__stats">
+                      <span>{t('hub.scenesCount', { count: project.sceneCount })}</span>
+                      <span>·</span>
+                      <span>
+                        {t('hub.voicedCount', {
+                          ready: project.voiceCount,
+                          total: project.sceneCount,
+                        })}
+                      </span>
+                      <span>·</span>
+                      <span>{new Date(project.date).toLocaleDateString(i18n.language)}</span>
+                    </div>
+                    <div className="vm-project-card__progress" aria-hidden="true">
+                      <span style={{ width: `${pct}%` }} />
+                    </div>
+                  </div>
+                  <div className="vm-project-card__actions">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      icon={<Icon name="edit" size={15} />}
+                      onClick={() => open(project.file)}
+                    >
+                      {t('hub.openProject')}
                     </Button>
-                  )}
-                </div>
-              </article>
-            ))}
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      icon={<Icon name="film" size={15} />}
+                      onClick={() => void api.openStudio(project.file)}
+                    >
+                      {t('flow.timeline')}
+                    </Button>
+                    {!project.demo && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        aria-label={t('hub.deleteProject')}
+                        icon={<Icon name="trash" size={15} />}
+                        onClick={() => setDeleteTarget(project)}
+                      />
+                    )}
+                  </div>
+                </article>
+              );
+            })}
           </div>
+          {!filteredProjects.length && <p className="vm-meta-note">{t('hub.empty')}</p>}
         </section>
       )}
 
-      <nav className="vm-flow-steps" aria-label={t('flow.steps')}>
-        {stages.map((stage, i) => (
-          <button
-            data-testid={'flow-step-' + i}
-            key={stage}
-            aria-current={step === i ? 'step' : undefined}
-            disabled={
-              busy ||
-              cutDirty ||
-              (editing && i >= 2) ||
-              (i >= 3 && !reviewed) ||
-              (i > 0 && !file) ||
-              (i >= 2 && !state?.approved) ||
-              (i >= 4 && !ready)
-            }
-            onClick={() => go(i)}
-          >
-            <span className="vm-flow-steps__num">{i + 1}</span>
-            <span>{t(`flow.${stage}`)}</span>
-          </button>
-        ))}
-      </nav>
-
+      {/* ACTIVE PROJECT STEPPER (Only shown when working inside a project!) */}
       {file && (
-        <div hidden={step !== 1 && step !== 3}>
+        <nav className="vm-flow-steps" aria-label={t('flow.steps')}>
+          {STAGE_META.map((stage, i) => {
+            const done =
+              (i === 0 && Boolean(file)) ||
+              (i === 1 && Boolean(state?.approved)) ||
+              (i === 2 && reviewed && Boolean(state?.approved)) ||
+              (i === 3 && ready) ||
+              (i === 5 && Boolean(output));
+            return (
+              <button
+                data-testid={'flow-step-' + i}
+                key={stage.id}
+                aria-current={step === i ? 'step' : undefined}
+                data-done={done ? 'true' : undefined}
+                disabled={
+                  busy ||
+                  cutDirty ||
+                  (editing && i >= 2) ||
+                  (i >= 3 && !reviewed) ||
+                  (i >= 2 && !state?.approved) ||
+                  (i >= 4 && !ready)
+                }
+                onClick={() => go(i)}
+              >
+                <span className="vm-flow-steps__badge">
+                  {done && step !== i ? (
+                    <Icon name="check" size={13} />
+                  ) : (
+                    <Icon name={stage.icon} size={13} />
+                  )}
+                </span>
+                <span>{t(`flow.${stage.id}`)}</span>
+              </button>
+            );
+          })}
+        </nav>
+      )}
+
+      {/* ACTIVE PROJECT: Script (Step 1) & Voice (Step 3) */}
+      {file && (
+        <div hidden={step !== 1 && step !== 3} className="vm-panel-in">
           <ScriptEditor
             key={file}
             api={api}
@@ -422,10 +572,17 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
           />
           <div className="vm-script__step-footer">
             {step === 1 && state?.approved && !editing && (
-              <Button onClick={() => go(auto ? 3 : 2)}>{t('flow.next')}</Button>
+              <Button variant="primary" onClick={() => go(auto ? 3 : 2)}>
+                {t('flow.next')}
+              </Button>
             )}
             {step === 3 && ready && (
-              <Button data-testid="open-studio-voice" onClick={() => void api.openStudio(file)}>
+              <Button
+                variant="primary"
+                icon={<Icon name="film" size={16} />}
+                data-testid="open-studio-voice"
+                onClick={() => void api.openStudio(file)}
+              >
                 {t('studio.openWindow')}
               </Button>
             )}
@@ -433,16 +590,23 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
         </div>
       )}
 
-      {step === 2 && state && (
-        <Card className="vm-storyboard-card">
-          <div className="vm-script__actions vm-storyboard-card__head">
-            <div>
+      {/* ACTIVE PROJECT: Full Visual Storyboard Assets (Step 2) */}
+      {file && step === 2 && state && (
+        <section className="vm-storyboard vm-panel-in">
+          <div className="vm-storyboard__bar">
+            <div className="vm-storyboard__bar-info">
               <h2>{t('flow.assets')}</h2>
               <span className="vm-pill vm-pill--accent">
                 {t('hub.formatLocked', { format: state.format })}
               </span>
+              {state.brief?.attachments?.map((a) => (
+                <span key={a.id} className="vm-pill vm-pill--subtle">
+                  {a.name}
+                </span>
+              ))}
             </div>
             <Button
+              variant="primary"
               data-testid="flow-accept-assets"
               onClick={() => {
                 localStorage.setItem(reviewKey, reviewRevision);
@@ -452,22 +616,14 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
               {t('flow.next')}
             </Button>
           </div>
-          {!!state.brief?.attachments?.length && (
-            <div className="vm-attachments-bar">
-              {state.brief.attachments.map((a) => (
-                <span key={a.id} className="vm-pill vm-pill--subtle">
-                  {a.name}
-                </span>
-              ))}
-            </div>
-          )}
           {state.scenes.map((scene, index) => (
-            <section key={scene.id} className="vm-storyboard-scene">
+            <Card key={scene.id} className="vm-storyboard-scene">
               <header className="vm-storyboard-scene__head">
-                <strong>
-                  {t('scriptEditor.scene', { number: index + 1 })} · {scene.title}
-                </strong>
-                <p className="vm-meta-note">{scene.narration}</p>
+                <span className="vm-scene-num vm-mono">{String(index + 1).padStart(2, '0')}</span>
+                <div>
+                  <strong>{scene.title}</strong>
+                  <p className="vm-meta-note">{scene.narration}</p>
+                </div>
               </header>
               <SceneAssetsBoard
                 api={api}
@@ -480,19 +636,30 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
                 onAdd={(libraryId) => mutateSceneAsset(scene.id, 'add', undefined, libraryId)}
                 onRemove={(slot) => mutateSceneAsset(scene.id, 'remove', slot)}
               />
-            </section>
+            </Card>
           ))}
-        </Card>
+        </section>
       )}
 
-      {step === 4 && state && (
-        <div className="vm-timeline-launchpad">
+      {/* ACTIVE PROJECT: Studio Launchpad & Inline Timeline (Step 4) */}
+      {file && step === 4 && state && (
+        <div className="vm-timeline-launchpad vm-panel-in">
           <div className="vm-studio-banner">
-            <div>
-              <h2>{t('studio.title')}</h2>
-              <p className="vm-meta-note">{t('hub.formatLocked', { format: state.format })}</p>
+            <div className="vm-studio-banner__copy">
+              <span className="vm-studio-banner__icon">
+                <Icon name="film" size={20} />
+              </span>
+              <div>
+                <h2>{t('studio.title')}</h2>
+                <p className="vm-meta-note">{t('hub.formatLocked', { format: state.format })}</p>
+              </div>
             </div>
-            <Button data-testid="open-studio-btn" onClick={() => void api.openStudio(file)}>
+            <Button
+              variant="primary"
+              icon={<Icon name="monitor" size={16} />}
+              data-testid="open-studio-btn"
+              onClick={() => void api.openStudio(file)}
+            >
               {t('studio.openWindow')}
             </Button>
           </div>
@@ -516,8 +683,9 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
         </div>
       )}
 
-      {step === 5 && (
-        <Card className="vm-export-card">
+      {/* ACTIVE PROJECT: Export (Step 5) */}
+      {file && step === 5 && (
+        <Card className="vm-export-card vm-panel-in">
           <h2>{t('flow.export')}</h2>
           {state && (
             <p className="vm-meta-note">
@@ -526,93 +694,99 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
             </p>
           )}
           <div className="vm-script__actions">
-            <Button data-testid="flow-export" disabled={busy || !ready} onClick={exportVideo}>
+            <Button
+              variant="primary"
+              icon={<Icon name="export" size={16} />}
+              data-testid="flow-export"
+              disabled={busy || !ready}
+              onClick={exportVideo}
+            >
               {t('flow.export')}
             </Button>
-            {file && (
-              <Button variant="secondary" onClick={() => void api.openStudio(file)}>
-                {t('studio.openWindow')}
-              </Button>
-            )}
+            <Button
+              variant="secondary"
+              icon={<Icon name="film" size={16} />}
+              onClick={() => void api.openStudio(file)}
+            >
+              {t('studio.openWindow')}
+            </Button>
           </div>
-          {output && <Button onClick={() => void api.showItemInFolder(output)}>{output}</Button>}
+          {output && (
+            <Button variant="secondary" onClick={() => void api.showItemInFolder(output)}>
+              {output}
+            </Button>
+          )}
           {exportError && <p role="alert">{exportError}</p>}
           {task?.visible && busy && <TaskProgress task={task} compact />}
         </Card>
       )}
 
-      {step === 0 && (
-        <Card className="vm-brief-card">
-          <div className="vm-brief-card__head">
-            <h2>{t('scriptPage.title')}</h2>
-            {formatLocked && state?.brief && (
-              <Button
-                type="button"
-                size="sm"
-                variant="secondary"
-                data-testid="clone-format-btn"
-                onClick={() => startClone(state.brief!, state.format)}
-              >
-                {t('hub.cloneFormat')}
-              </Button>
-            )}
-          </div>
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (!scriptBrief.safeParse(brief).success) {
-                setError('invalid');
-                return;
-              }
-              if (
-                file &&
-                state?.brief &&
-                JSON.stringify(scriptBrief.parse(state.brief)) ===
-                  JSON.stringify(scriptBrief.parse(brief))
-              ) {
-                go(1);
-                return;
-              }
-              const editorial = scriptBrief.omit({ auto: true, complexity: true });
-              if (
-                file &&
-                state?.brief &&
-                JSON.stringify(editorial.parse(state.brief)) ===
-                  JSON.stringify(editorial.parse(brief))
-              ) {
-                const op = runTask({
-                  title: text('flow.input'),
-                  category: 'system',
-                  run: () =>
-                    api.scriptEdit(file, {
-                      action: 'production',
-                      revision: state.revision,
-                      format: state.format,
-                      auto: brief.auto,
-                      complexity: brief.complexity,
-                    }),
-                });
-                setTaskId(op.id);
-                void op.result.then(
-                  (r) => {
-                    if (r.ok && r.data.kind === 'project') {
-                      accept(r.data.project);
-                      go(1);
-                    } else if (!r.ok) setError(r.error);
-                  },
-                  () => setError('storage'),
-                );
-                return;
-              }
-              setQuote(undefined);
-              setError(undefined);
-              void api.scriptQuote(brief).then(
-                (value) => (value.ok ? setQuote(value.data) : setError(value.error)),
+      {/* VIEW 2 & Step 0: Focused 2-Column New Project Studio Composer */}
+      {showComposer && (
+        <form
+          className="vm-composer vm-panel-in"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!scriptBrief.safeParse(brief).success) {
+              setError('invalid');
+              return;
+            }
+            if (
+              file &&
+              state?.brief &&
+              JSON.stringify(scriptBrief.parse(state.brief)) ===
+                JSON.stringify(scriptBrief.parse(brief))
+            ) {
+              go(1);
+              return;
+            }
+            const editorial = scriptBrief.omit({ auto: true, complexity: true });
+            if (
+              file &&
+              state?.brief &&
+              JSON.stringify(editorial.parse(state.brief)) ===
+                JSON.stringify(editorial.parse(brief))
+            ) {
+              const op = runTask({
+                title: text('flow.input'),
+                category: 'system',
+                run: () =>
+                  api.scriptEdit(file, {
+                    action: 'production',
+                    revision: state.revision,
+                    format: state.format,
+                    auto: brief.auto,
+                    complexity: brief.complexity,
+                  }),
+              });
+              setTaskId(op.id);
+              void op.result.then(
+                (r) => {
+                  if (r.ok && r.data.kind === 'project') {
+                    accept(r.data.project);
+                    go(1);
+                  } else if (!r.ok) setError(r.error);
+                },
                 () => setError('storage'),
               );
-            }}
-          >
-            <fieldset disabled={busy}>
+              return;
+            }
+            setQuote(undefined);
+            setError(undefined);
+            void api.scriptQuote(brief).then(
+              (value) => (value.ok ? setQuote(value.data) : setError(value.error)),
+              () => setError('storage'),
+            );
+          }}
+        >
+          <fieldset className="vm-composer__grid" disabled={busy}>
+            {/* Left Column: Editorial Content & Sources */}
+            <Card className="vm-composer__main">
+              <div className="vm-composer__section-head">
+                <Icon name="sparkle" size={18} />
+                <h2>{t('scriptPage.title')}</h2>
+              </div>
+
               <label className="vm-brief-topic">
                 {t('scriptPage.topic')}
                 <input
@@ -624,88 +798,20 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
                 />
               </label>
 
-              <div className="vm-brief-section">
-                <div className="vm-brief-section__head">
-                  <strong>{t('flow.format')}</strong>
-                  {formatLocked && (
-                    <span className="vm-meta-note">{t('hub.lockedFormatHint')}</span>
-                  )}
+              <div className="vm-duration-row">
+                <div className="vm-duration-row__slider">
+                  <Slider
+                    label={t('scriptPage.seconds')}
+                    value={Math.max(6, Math.min(120, brief.seconds || 18))}
+                    min={6}
+                    max={120}
+                    step={2}
+                    onChange={(seconds) => change({ ...brief, seconds })}
+                    formatValue={(v) => `${v}s`}
+                  />
                 </div>
-                <div className="vm-format-cards">
-                  {VIDEO_FORMAT_IDS.map((f) => {
-                    const active = (brief.format ?? '9:16') === f;
-                    return (
-                      <button
-                        key={f}
-                        type="button"
-                        disabled={formatLocked}
-                        className={`vm-format-card${active ? ' is-active' : ''}`}
-                        aria-pressed={active}
-                        onClick={() => change({ ...brief, format: f })}
-                      >
-                        <span
-                          className={`vm-format-glyph vm-format-glyph--${f.replace(':', 'x')}`}
-                        />
-                        <strong>{f}</strong>
-                        <span>{t(`hub.formatLabel.${f}`)}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-                <select
-                  className="vm-sr-select"
-                  aria-label={t('flow.format')}
-                  data-testid="flow-format"
-                  disabled={formatLocked}
-                  value={brief.format ?? '9:16'}
-                  onChange={(e) =>
-                    change({ ...brief, format: e.target.value as ScriptBrief['format'] })
-                  }
-                >
-                  {VIDEO_FORMAT_IDS.map((f) => (
-                    <option key={f}>{f}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="vm-brief-section">
-                <strong>{t('flow.complexity')}</strong>
-                <div className="vm-complexity-cards">
-                  {SCENE_COMPLEXITY_IDS.map((level) => {
-                    const active = (brief.complexity ?? 'standard') === level;
-                    return (
-                      <button
-                        key={level}
-                        type="button"
-                        className={`vm-complexity-card${active ? ' is-active' : ''}`}
-                        aria-pressed={active}
-                        onClick={() => change({ ...brief, complexity: level })}
-                      >
-                        <strong>{t(`flow.complexityLevel.${level}`)}</strong>
-                      </button>
-                    );
-                  })}
-                </div>
-                <select
-                  className="vm-sr-select"
-                  aria-label={t('flow.complexity')}
-                  data-testid="flow-complexity"
-                  value={brief.complexity ?? 'standard'}
-                  onChange={(e) =>
-                    change({ ...brief, complexity: e.target.value as SceneComplexity })
-                  }
-                >
-                  {SCENE_COMPLEXITY_IDS.map((level) => (
-                    <option key={level} value={level}>
-                      {t(`flow.complexityLevel.${level}`)}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="vm-script__grid">
-                <label>
-                  {t('scriptPage.seconds')}
+                <label className="vm-duration-row__input">
+                  <span className="vm-sr-only">{t('scriptPage.seconds')}</span>
                   <input
                     required
                     type="number"
@@ -715,14 +821,60 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
                     onChange={(e) => change({ ...brief, seconds: Number(e.target.value) })}
                   />
                 </label>
-                <label className="vm-checkbox-inline">
-                  <input
-                    type="checkbox"
-                    checked={!!brief.auto}
-                    onChange={(e) => change({ ...brief, auto: e.target.checked })}
-                  />
-                  <span>{t('flow.auto')}</span>
-                </label>
+              </div>
+
+              <div className="vm-script__actions">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  icon={<Icon name="image" size={15} />}
+                  onClick={() => {
+                    const op = runTask({
+                      title: text('flow.attach'),
+                      category: 'library',
+                      run: () => api.pickFlowImages(),
+                    });
+                    setTaskId(op.id);
+                    void op.result.then(
+                      (r) => {
+                        if (!r.ok) {
+                          setError(r.error);
+                          return;
+                        }
+                        const merged = new Map(
+                          [...(brief.attachments ?? []), ...r.data].map((a) => [a.id, a]),
+                        );
+                        if (merged.size > 40) {
+                          setError('invalid');
+                          return;
+                        }
+                        change({ ...brief, attachments: [...merged.values()] });
+                      },
+                      () => setError('storage'),
+                    );
+                  }}
+                >
+                  {t('flow.attach')}
+                </Button>
+                {brief.attachments?.map((a) => (
+                  <span key={a.id} className="vm-pill vm-pill--subtle">
+                    {a.name}{' '}
+                    <button
+                      type="button"
+                      className="vm-pill__remove"
+                      aria-label={t('scriptPage.remove')}
+                      onClick={() =>
+                        change({
+                          ...brief,
+                          attachments: brief.attachments?.filter((x) => x.id !== a.id),
+                        })
+                      }
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
               </div>
 
               <details className="vm-brief-more">
@@ -786,123 +938,217 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
                 </div>
               </details>
 
-              <div className="vm-script__actions">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  onClick={() => {
-                    const op = runTask({
-                      title: text('flow.attach'),
-                      category: 'library',
-                      run: () => api.pickFlowImages(),
-                    });
-                    setTaskId(op.id);
-                    void op.result.then(
-                      (r) => {
-                        if (!r.ok) {
-                          setError(r.error);
-                          return;
-                        }
-                        const merged = new Map(
-                          [...(brief.attachments ?? []), ...r.data].map((a) => [a.id, a]),
-                        );
-                        if (merged.size > 40) {
-                          setError('invalid');
-                          return;
-                        }
-                        change({ ...brief, attachments: [...merged.values()] });
-                      },
-                      () => setError('storage'),
-                    );
-                  }}
-                >
-                  {t('flow.attach')}
-                </Button>
-                {brief.attachments?.map((a) => (
-                  <span key={a.id} className="vm-pill vm-pill--subtle">
-                    {a.name}{' '}
-                    <button
-                      type="button"
-                      className="vm-pill__remove"
-                      aria-label={t('scriptPage.remove')}
-                      onClick={() =>
-                        change({
-                          ...brief,
-                          attachments: brief.attachments?.filter((x) => x.id !== a.id),
-                        })
-                      }
-                    >
-                      ×
-                    </button>
-                  </span>
-                ))}
-              </div>
-
-              <h3>{t('scriptPage.facts')}</h3>
-              {brief.sources.map((fact, i) => (
-                <fieldset key={i} className="vm-script__fact">
-                  {(['title', 'content', 'source'] as const).map((key) => (
-                    <label key={key}>
-                      {t(`scriptPage.fact.${key}`)}
-                      {key === 'content' ? (
-                        <textarea
-                          required
-                          maxLength={1600}
-                          rows={3}
-                          value={fact[key]}
-                          onChange={(e) =>
-                            change({
-                              ...brief,
-                              sources: brief.sources.map((f, index) =>
-                                index === i ? { ...f, [key]: e.target.value } : f,
-                              ),
-                            })
-                          }
-                        />
-                      ) : (
-                        <input
-                          required={key === 'title'}
-                          maxLength={key === 'title' ? 300 : 500}
-                          value={fact[key]}
-                          onChange={(e) =>
-                            change({
-                              ...brief,
-                              sources: brief.sources.map((f, index) =>
-                                index === i ? { ...f, [key]: e.target.value } : f,
-                              ),
-                            })
-                          }
-                        />
-                      )}
-                    </label>
-                  ))}
+              <div className="vm-facts-block">
+                <div className="vm-facts-block__head">
+                  <h3>{t('scriptPage.facts')}</h3>
                   <Button
                     type="button"
                     size="sm"
-                    variant="ghost"
-                    onClick={() =>
-                      change({ ...brief, sources: brief.sources.filter((_, index) => i !== index) })
-                    }
+                    variant="secondary"
+                    icon={<Icon name="plus" size={14} />}
+                    disabled={brief.sources.length >= 12}
+                    onClick={() => change({ ...brief, sources: [...brief.sources, emptyFact] })}
                   >
-                    {t('scriptPage.remove')}
+                    {t('scriptPage.add')}
                   </Button>
-                </fieldset>
-              ))}
-              <div className="vm-script__actions">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  disabled={brief.sources.length >= 12}
-                  onClick={() => change({ ...brief, sources: [...brief.sources, emptyFact] })}
-                >
-                  {t('scriptPage.add')}
-                </Button>
-                <Button data-testid="flow-estimate" type="submit">
-                  {t('scriptPage.estimate')}
-                </Button>
+                </div>
+                {brief.sources.map((fact, i) => (
+                  <fieldset key={i} className="vm-script__fact">
+                    {(['title', 'content', 'source'] as const).map((key) => (
+                      <label key={key}>
+                        {t(`scriptPage.fact.${key}`)}
+                        {key === 'content' ? (
+                          <textarea
+                            required
+                            maxLength={1600}
+                            rows={2}
+                            value={fact[key]}
+                            onChange={(e) =>
+                              change({
+                                ...brief,
+                                sources: brief.sources.map((f, index) =>
+                                  index === i ? { ...f, [key]: e.target.value } : f,
+                                ),
+                              })
+                            }
+                          />
+                        ) : (
+                          <input
+                            required={key === 'title'}
+                            maxLength={key === 'title' ? 300 : 500}
+                            value={fact[key]}
+                            onChange={(e) =>
+                              change({
+                                ...brief,
+                                sources: brief.sources.map((f, index) =>
+                                  index === i ? { ...f, [key]: e.target.value } : f,
+                                ),
+                              })
+                            }
+                          />
+                        )}
+                      </label>
+                    ))}
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() =>
+                        change({
+                          ...brief,
+                          sources: brief.sources.filter((_, index) => i !== index),
+                        })
+                      }
+                    >
+                      {t('scriptPage.remove')}
+                    </Button>
+                  </fieldset>
+                ))}
               </div>
-            </fieldset>
-          </form>
+            </Card>
+
+            {/* Right Column: Sticky Visual Framing & Complexity Panel */}
+            <Card className="vm-composer__side">
+              <div className="vm-composer__section-head">
+                <Icon name="layers" size={18} />
+                <h2>{t('hub.setupPanel')}</h2>
+              </div>
+
+              <div className="vm-brief-section">
+                <div className="vm-brief-section__head">
+                  <strong>{t('flow.format')}</strong>
+                  {formatLocked && (
+                    <span className="vm-pill vm-pill--subtle">
+                      {t('hub.formatLocked', { format: state!.format })}
+                    </span>
+                  )}
+                </div>
+                {formatLocked && <p className="vm-meta-note">{t('hub.lockedFormatHint')}</p>}
+                <div className="vm-format-cards">
+                  {VIDEO_FORMAT_IDS.map((f) => {
+                    const active = (brief.format ?? '9:16') === f;
+                    const ratio = FORMAT_ASPECTS[f];
+                    return (
+                      <button
+                        key={f}
+                        type="button"
+                        disabled={formatLocked}
+                        className={`vm-format-card${active ? ' is-active' : ''}`}
+                        aria-pressed={active}
+                        onClick={() => change({ ...brief, format: f })}
+                      >
+                        <span className="vm-format-card__stage">
+                          <span
+                            className="vm-format-card__frame"
+                            style={{ aspectRatio: `${ratio.w} / ${ratio.h}` }}
+                          >
+                            <PaperScene animated={false} aspect={ratio.w / ratio.h} focusX={440} />
+                          </span>
+                        </span>
+                        <span className="vm-format-card__meta">
+                          <strong className="vm-mono">{f}</strong>
+                          <span>
+                            {t(
+                              `hub.formatLabel.${f.replace(':', 'x') as '16x9' | '9x16' | '1x1' | '4x5'}`,
+                            )}
+                          </span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <select
+                  className="vm-sr-select"
+                  aria-label={t('flow.format')}
+                  data-testid="flow-format"
+                  disabled={formatLocked}
+                  value={brief.format ?? '9:16'}
+                  onChange={(e) =>
+                    change({ ...brief, format: e.target.value as ScriptBrief['format'] })
+                  }
+                >
+                  {VIDEO_FORMAT_IDS.map((f) => (
+                    <option key={f}>{f}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="vm-brief-section">
+                <strong>{t('flow.complexity')}</strong>
+                <div className="vm-complexity-list">
+                  {SCENE_COMPLEXITY_IDS.map((level) => {
+                    const active = (brief.complexity ?? 'standard') === level;
+                    return (
+                      <button
+                        key={level}
+                        type="button"
+                        className={`vm-complexity-card${active ? ' is-active' : ''}`}
+                        aria-pressed={active}
+                        onClick={() => change({ ...brief, complexity: level })}
+                      >
+                        <span className="vm-complexity-card__icon">
+                          <Icon name="layers" size={16} />
+                        </span>
+                        <span className="vm-complexity-card__copy">
+                          <strong>{t(`flow.complexityLevel.${level}`)}</strong>
+                          <span>{t(`hub.complexityHint.${level}`)}</span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <select
+                  className="vm-sr-select"
+                  aria-label={t('flow.complexity')}
+                  data-testid="flow-complexity"
+                  value={brief.complexity ?? 'standard'}
+                  onChange={(e) =>
+                    change({ ...brief, complexity: e.target.value as SceneComplexity })
+                  }
+                >
+                  {SCENE_COMPLEXITY_IDS.map((level) => (
+                    <option key={level} value={level}>
+                      {t(`flow.complexityLevel.${level}`)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <label className="vm-toggle-row">
+                <input
+                  type="checkbox"
+                  checked={!!brief.auto}
+                  onChange={(e) => change({ ...brief, auto: e.target.checked })}
+                />
+                <span className="vm-toggle-pill" aria-hidden="true" />
+                <span>{t('flow.auto')}</span>
+              </label>
+
+              <Button
+                variant="primary"
+                size="lg"
+                icon={<Icon name="wand" size={18} />}
+                data-testid="flow-estimate"
+                type="submit"
+                className="vm-composer__submit"
+              >
+                {t('scriptPage.estimate')}
+              </Button>
+
+              {error && (
+                <p role="alert" className="vm-meta-warn">
+                  {t(`ai.errors.${error}`)}{' '}
+                  {(['missingKey', 'budget', 'price'] as const).some((v) => v === error) && (
+                    <a href={routeHref(error === 'missingKey' ? 'settings' : 'costs')}>
+                      {t(error === 'missingKey' ? 'nav.settings' : 'nav.costs')}
+                    </a>
+                  )}
+                </p>
+              )}
+              {task?.visible && task.status === 'running' && <TaskProgress task={task} compact />}
+            </Card>
+          </fieldset>
+
           {quote && (
             <Dialog open onClose={() => setQuote(undefined)} title={t('flow.estimate')}>
               <p>{t('flow.time', { seconds: Math.max(5, brief.seconds) })}</p>
@@ -912,45 +1158,53 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
                   vnd: Math.ceil(quote.vnd).toLocaleString(lang),
                 })}
               </p>
-              <Button data-testid="flow-generate" onClick={generate}>
+              <Button variant="primary" data-testid="flow-generate" onClick={generate}>
                 {t('scriptPage.generate')}
               </Button>
             </Dialog>
           )}
-          {error && (
-            <p role="alert">
-              {t(`ai.errors.${error}`)}{' '}
-              {(['missingKey', 'budget', 'price'] as const).some((value) => value === error) && (
-                <a href={routeHref(error === 'missingKey' ? 'settings' : 'costs')}>
-                  {t(error === 'missingKey' ? 'nav.settings' : 'nav.costs')}
-                </a>
-              )}
-            </p>
-          )}
-          {task?.visible && task.status === 'running' && <TaskProgress task={task} compact />}
-        </Card>
+        </form>
       )}
 
+      {/* Clone to Another Aspect Ratio Dialog */}
       {cloneSource && (
         <Dialog open onClose={() => setCloneSource(null)} title={t('hub.cloneTitle')}>
           <p className="vm-meta-note">{t('hub.cloneDescription')}</p>
           <div className="vm-format-cards">
-            {VIDEO_FORMAT_IDS.map((f) => (
-              <button
-                key={f}
-                type="button"
-                className={`vm-format-card${cloneFormat === f ? ' is-active' : ''}`}
-                aria-pressed={cloneFormat === f}
-                onClick={() => setCloneFormat(f)}
-              >
-                <span className={`vm-format-glyph vm-format-glyph--${f.replace(':', 'x')}`} />
-                <strong>{f}</strong>
-                <span>{t(`hub.formatLabel.${f}`)}</span>
-              </button>
-            ))}
+            {VIDEO_FORMAT_IDS.map((f) => {
+              const ratio = FORMAT_ASPECTS[f];
+              return (
+                <button
+                  key={f}
+                  type="button"
+                  className={`vm-format-card${cloneFormat === f ? ' is-active' : ''}`}
+                  aria-pressed={cloneFormat === f}
+                  onClick={() => setCloneFormat(f)}
+                >
+                  <span className="vm-format-card__stage">
+                    <span
+                      className="vm-format-card__frame"
+                      style={{ aspectRatio: `${ratio.w} / ${ratio.h}` }}
+                    >
+                      <PaperScene animated={false} aspect={ratio.w / ratio.h} focusX={440} />
+                    </span>
+                  </span>
+                  <span className="vm-format-card__meta">
+                    <strong className="vm-mono">{f}</strong>
+                    <span>
+                      {t(
+                        `hub.formatLabel.${f.replace(':', 'x') as '16x9' | '9x16' | '1x1' | '4x5'}`,
+                      )}
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
           </div>
           <div className="vm-script__actions">
-            <Button onClick={confirmClone}>{t('hub.cloneAction')}</Button>
+            <Button variant="primary" onClick={confirmClone}>
+              {t('hub.cloneAction')}
+            </Button>
             <Button variant="secondary" onClick={() => setCloneSource(null)}>
               {t('common.close')}
             </Button>
@@ -970,7 +1224,7 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
           setDeleteTarget(null);
           if (!item) return;
           void api.scriptDelete(item.file).then(() => {
-            if (file === item.file) open('');
+            if (file === item.file) open('', true);
             loadProjects();
           });
         }}
