@@ -1101,18 +1101,30 @@ function registerIpc(): void {
       }),
     ),
   );
+  let activeScriptAbort: AbortController | null = null;
   ipcMain.handle(IPC.scriptQuote, (_event, input: unknown) =>
     aiResult(() => scriptQuote(aiService(), input)),
   );
+  ipcMain.handle(IPC.scriptCancel, () => {
+    activeScriptAbort?.abort();
+  });
   ipcMain.handle(IPC.scriptRun, (_event, input: unknown, approvedUsd: unknown) =>
     aiResult(() =>
       withLibrary(async (store, dir) => {
         if (scriptQuote(aiService(), input).usd > z.number().nonnegative().parse(approvedUsd))
           throw new ProviderError('price');
-        const result = await generateScript(input, store, aiService());
-        const saved = saveScriptDraft(dir, store, result, mockMode);
-        revealable.add(saved.projectFile);
-        return saved;
+        activeScriptAbort?.abort();
+        const controller = new AbortController();
+        activeScriptAbort = controller;
+        try {
+          const result = await generateScript(input, store, aiService(), controller.signal);
+          if (controller.signal.aborted) throw new ProviderError('cancelled');
+          const saved = saveScriptDraft(dir, store, result, mockMode);
+          revealable.add(saved.projectFile);
+          return saved;
+        } finally {
+          if (activeScriptAbort === controller) activeScriptAbort = null;
+        }
       }),
     ),
   );

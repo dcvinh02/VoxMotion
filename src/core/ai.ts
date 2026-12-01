@@ -95,7 +95,8 @@ export type AiError =
   | 'invalid'
   | 'storage'
   | 'budget'
-  | 'price';
+  | 'price'
+  | 'cancelled';
 export type AiResult<T> = { ok: true; data: T } | { ok: false; error: AiError };
 export type AiState = {
   providers: (ProviderConfig & { hasKey: boolean })[];

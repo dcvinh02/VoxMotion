@@ -23,6 +23,7 @@ const api: VoxMotionApi = {
   artwork: (command) => ipcRenderer.invoke(IPC.artwork, command),
   scriptQuote: (input) => ipcRenderer.invoke(IPC.scriptQuote, input),
   scriptRun: (input, approvedUsd) => ipcRenderer.invoke(IPC.scriptRun, input, approvedUsd),
+  scriptCancel: () => ipcRenderer.invoke(IPC.scriptCancel),
   aiState: () => ipcRenderer.invoke(IPC.aiState),
   aiSave: (input) => ipcRenderer.invoke(IPC.aiSave, input),
   aiRoute: (routes) => ipcRenderer.invoke(IPC.aiRoute, routes),

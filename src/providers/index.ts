@@ -8,6 +8,7 @@ export type LLMRequest = {
   maxTokens: number;
   schema?: Record<string, unknown>;
   media?: { mime: string; base64: string };
+  signal?: AbortSignal;
 };
 export type Usage = { input?: number; output?: number; chars?: number };
 export type ImageRequest = {
@@ -83,7 +84,8 @@ export function createProvider(config: ProviderConfig, key?: string, fetcher = f
   const { vendor } = config;
   const base = providerEndpoint(config);
   const headers: Record<string, string> = {};
-  async function request(path: string, body?: Row): Promise<Response> {
+  async function request(path: string, body?: Row, signal?: AbortSignal): Promise<Response> {
+    if (signal?.aborted) throw new ProviderError('cancelled');
     if (!key && vendor !== 'local' && vendor !== 'compatible')
       throw new ProviderError('missingKey');
     if (key) {
@@ -97,15 +99,18 @@ export function createProvider(config: ProviderConfig, key?: string, fetcher = f
     }
     if (vendor === 'claude') headers['anthropic-version'] = '2026-10-21';
     let response: Response;
+    const timeout = AbortSignal.timeout(body ? 120_000 : 30_000);
+    const combinedSignal = signal ? AbortSignal.any([timeout, signal]) : timeout;
     try {
       response = await fetcher(base + path, {
         headers: body ? { ...headers, 'content-type': 'application/json' } : headers,
         method: body ? 'POST' : 'GET',
         body: body ? JSON.stringify(body) : undefined,
         redirect: 'error',
-        signal: AbortSignal.timeout(body ? 120_000 : 30_000),
+        signal: combinedSignal,
       });
     } catch {
+      if (signal?.aborted) throw new ProviderError('cancelled');
       throw new ProviderError('network');
     }
     if (response.ok) return response;
@@ -153,17 +158,18 @@ export function createProvider(config: ProviderConfig, key?: string, fetcher = f
       throw new ProviderError('model');
     throw new ProviderError('response');
   }
-  async function responseJson(path: string, body?: Row): Promise<unknown> {
+  async function responseJson(path: string, body?: Row, signal?: AbortSignal): Promise<unknown> {
     try {
-      const response: unknown = await (await request(path, body)).json();
+      const response: unknown = await (await request(path, body, signal)).json();
       if (key && JSON.stringify(response)?.includes(key)) throw new ProviderError('response');
       return response;
     } catch (error) {
+      if (signal?.aborted) throw new ProviderError('cancelled');
       throw error instanceof ProviderError ? error : new ProviderError('response');
     }
   }
-  async function json(path: string, body?: Row) {
-    return row(await responseJson(path, body));
+  async function json(path: string, body?: Row, signal?: AbortSignal) {
+    return row(await responseJson(path, body, signal));
   }
   async function pages(
     load: (cursor?: string) => Promise<{ items: CatalogItem[]; next?: string }>,
@@ -237,29 +243,37 @@ export function createProvider(config: ProviderConfig, key?: string, fetcher = f
               next: result.has_more ? required(result.last_id ?? models.at(-1)?.id) : undefined,
             };
           }),
-        async generate({ model, prompt, maxTokens, schema, media }) {
+        async generate({ model, prompt, maxTokens, schema, media, signal }) {
           if (vendor === 'claude') {
-            const result = await json('/messages', {
-              model,
-              max_tokens: maxTokens,
-              messages: [
-                {
-                  role: 'user',
-                  content: [
-                    { type: 'text', text: prompt },
-                    ...(media
-                      ? [
-                          {
-                            type: 'image',
-                            source: { type: 'base64', media_type: media.mime, data: media.base64 },
-                          },
-                        ]
-                      : []),
-                  ],
-                },
-              ],
-              ...(schema ? { output_config: { format: { type: 'json_schema', schema } } } : {}),
-            });
+            const result = await json(
+              '/messages',
+              {
+                model,
+                max_tokens: maxTokens,
+                messages: [
+                  {
+                    role: 'user',
+                    content: [
+                      { type: 'text', text: prompt },
+                      ...(media
+                        ? [
+                            {
+                              type: 'image',
+                              source: {
+                                type: 'base64',
+                                media_type: media.mime,
+                                data: media.base64,
+                              },
+                            },
+                          ]
+                        : []),
+                    ],
+                  },
+                ],
+                ...(schema ? { output_config: { format: { type: 'json_schema', schema } } } : {}),
+              },
+              signal,
+            );
             const usage = row(result.usage);
             return {
               text: required(
@@ -277,24 +291,28 @@ export function createProvider(config: ProviderConfig, key?: string, fetcher = f
             };
           }
           if (vendor === 'gemini') {
-            const result = await json('/models/' + encodeURIComponent(model) + ':generateContent', {
-              contents: [
-                {
-                  parts: [
-                    { text: prompt },
-                    ...(media
-                      ? [{ inlineData: { mimeType: media.mime, data: media.base64 } }]
-                      : []),
-                  ],
+            const result = await json(
+              '/models/' + encodeURIComponent(model) + ':generateContent',
+              {
+                contents: [
+                  {
+                    parts: [
+                      { text: prompt },
+                      ...(media
+                        ? [{ inlineData: { mimeType: media.mime, data: media.base64 } }]
+                        : []),
+                    ],
+                  },
+                ],
+                generationConfig: {
+                  maxOutputTokens: maxTokens,
+                  ...(schema
+                    ? { responseMimeType: 'application/json', responseJsonSchema: schema }
+                    : {}),
                 },
-              ],
-              generationConfig: {
-                maxOutputTokens: maxTokens,
-                ...(schema
-                  ? { responseMimeType: 'application/json', responseJsonSchema: schema }
-                  : {}),
               },
-            });
+              signal,
+            );
             const usage = row(result.usageMetadata);
             return {
               text: required(
@@ -310,31 +328,35 @@ export function createProvider(config: ProviderConfig, key?: string, fetcher = f
               },
             };
           }
-          const result = await json('/chat/completions', {
-            model,
-            ...(vendor === 'openai'
-              ? { max_completion_tokens: maxTokens }
-              : { max_tokens: maxTokens }),
-            messages: [
-              {
-                role: 'user',
-                content: media
-                  ? [
-                      { type: 'text', text: prompt },
-                      { type: 'image_url', image_url: { url: dataUrl(media) } },
-                    ]
-                  : prompt,
-              },
-            ],
-            ...(schema
-              ? {
-                  response_format: {
-                    type: 'json_schema',
-                    json_schema: { name: 'voxmotion', strict: true, schema },
-                  },
-                }
-              : {}),
-          });
+          const result = await json(
+            '/chat/completions',
+            {
+              model,
+              ...(vendor === 'openai'
+                ? { max_completion_tokens: maxTokens }
+                : { max_tokens: maxTokens }),
+              messages: [
+                {
+                  role: 'user',
+                  content: media
+                    ? [
+                        { type: 'text', text: prompt },
+                        { type: 'image_url', image_url: { url: dataUrl(media) } },
+                      ]
+                    : prompt,
+                },
+              ],
+              ...(schema
+                ? {
+                    response_format: {
+                      type: 'json_schema',
+                      json_schema: { name: 'voxmotion', strict: true, schema },
+                    },
+                  }
+                : {}),
+            },
+            signal,
+          );
           const usage = row(result.usage);
           return {
             text: required(row(records(result.choices)[0]?.message).content),

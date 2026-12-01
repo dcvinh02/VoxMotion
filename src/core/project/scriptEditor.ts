@@ -21,7 +21,7 @@ export const editableScene = z.object({
   onScreen: z.string().trim().max(300),
   claims: draftScene.shape.claims,
 });
-export const sceneEdits = z.array(editableScene).min(1).max(40);
+export const sceneEdits = z.array(editableScene).min(1).max(200);
 export type EditableScene = z.infer<typeof editableScene>;
 export type SceneEdit = EditableScene & {
   issues: string[];
@@ -43,7 +43,7 @@ export const scriptRevision = z.object({
   scenes: z
     .array(editableScene.extend({ draft: draftDetails.optional() }))
     .min(1)
-    .max(40),
+    .max(200),
 });
 export const sceneVoice = z.object({
   sceneId: z.string().max(120),
@@ -138,6 +138,10 @@ export type ScriptProjectSummary = {
   voiceCount: number;
   demo: boolean;
   hasExport: boolean;
+  /** Data URL thumbnail extracted from exported MP4 or primary local visual asset. */
+  thumbnail?: string;
+  /** Library asset IDs of the most representative scene visuals, used for the project cover. */
+  coverAssetIds?: number[];
 };
 export type EditorState = {
   output?: string;

@@ -1,5 +1,21 @@
 # VoxMotion – Tiến độ
 
+## Nâng cấp trang Chi phí AI, giới hạn 15 phút, hủy tạo dự án, chọn ảnh kho trực quan & thumbnail dự án (2026-12-01) ✅
+
+- **Thiết kế lại bảng Chi phí AI rõ ràng và logic hơn (`AiSettings.tsx`, `AiSettings.css`):**
+  - Bổ sung dải 3 thẻ KPI tổng quan (**Đã chi tháng này** kèm thanh tiến độ và nhãn trạng thái hạn mức, **Hạn mức còn lại**, **Lượt gọi & Tỷ giá**).
+  - Gom **Hạn mức & Tỷ giá** cùng **Bảng đơn giá (USD / 1 triệu đơn vị)** vào bố cục bảng căn cột thẳng hàng (làm mờ cột không áp dụng theo loại dịch vụ LLM/giọng nói), thêm phần **Tổng hợp theo dịch vụ (tháng này)** và **Lịch sử chi phí** có lọc theo nhà cung cấp và cột quy đổi VNĐ.
+- **Mở rộng thời lượng dự án lên 15 phút (900 giây) & sửa triệt để lỗi `"Dịch vụ trả về dữ liệu không đọc được"`:**
+  - Nâng trần `MAX_SCRIPT_SECONDS = 900`, độ dài mỗi cảnh `3–15s`, tối đa `200` cảnh trong `src/core/project/scriptDraft.ts` và `src/core/project/scriptEditor.ts`, kèm thanh trượt 6–900 giây và 6 nút chọn nhanh (`30 giây` → `15 phút`) ở `ScriptPage.tsx`.
+  - Hỗ trợ sinh kịch bản chia phần liên tiếp (`scriptParts`) cho video dài >90 giây để không vượt giới hạn token đầu ra; tự gỡ khối markdown JSON, chuẩn hóa `textStyle`, kẹp mốc `cue.at` và tự cân đối độ lệch thời lượng nhỏ (`normalizeDuration`) thay vì loại bỏ bản nháp hợp lệ (`src/main/scriptDraft.ts`, `src/main/scriptPrompt.v1.ts`).
+- **Hủy tạo dự án giữa chừng thật qua `AbortSignal` (`IPC.scriptCancel`):**
+  - Truyền `AbortSignal` xuyên suốt từ UI (`ScriptPage.tsx`) → `IPC.scriptCancel` (`src/main/index.ts`) → `generateScript` → `AiService` → `providers/index.ts` (`AbortSignal.any`), đồng thời tách nút **Hủy tạo dự án** và `TaskProgress` ra ngoài `<fieldset disabled={busy}>` để luôn bấm hủy được ngay lập tức.
+- **Bộ chọn ảnh từ kho trực quan kèm chế độ "AI tự chọn từ kho" (`ScriptPage.tsx`, `ScriptPage.css`):**
+  - Thay hộp `<select multiple>` chỉ hiện chữ bằng thanh chuyển **AI tự chọn từ kho** / **Tự chọn từ kho** kèm ô tìm kiếm, dải thẻ đã chọn có ảnh thu nhỏ và lưới 4 cột nạp song song thumbnail thật từ kho.
+- **Thumbnail thật cho thẻ dự án ở Project Hub (`src/main/scriptEditor.ts`, `ScriptPage.tsx`):**
+  - Tự trích và lưu cache khung hình `cover.jpg` từ MP4 đã xuất (hoặc dùng ảnh tài nguyên chính / thumbnail kho cho bản nháp chưa xuất) hiển thị trực tiếp trên thẻ dự án.
+- **Kiểm thử & nghiệm thu trực quan:** `format:check`, `typecheck`, `lint`, toàn bộ `vitest` (53/53 tệp, 1.059/1.059 bài), `build`, `tests/e2e/ai.spec.ts` (1/1), `scripts/test-main-flow.mjs` (MAE 7,55, seek 49,2 ms) và kiểm tra ảnh chụp trực tiếp cả 3 màn hình mới.
+
 ## Nâng cấp chất lượng tự vận hành video chuẩn Vox (2026-12-01) ✅
 
 - **Cố định hoàn toàn nền cảnh & giảm độ rung vật thể về mức tự nhiên chuẩn Vox:**

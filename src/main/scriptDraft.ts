@@ -239,7 +239,12 @@ const pickResponse = z.object({
 });
 const read = <T>(schema: z.ZodType<T>, text: string) => {
   try {
-    return schema.parse(JSON.parse(text)) as T;
+    const cleaned = text
+      .trim()
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/\s*```$/i, '')
+      .trim();
+    return schema.parse(JSON.parse(cleaned)) as T;
   } catch {
     return undefined;
   }
@@ -255,12 +260,57 @@ const score = (request: AssetRequest, asset: LibraryAsset) => {
   return primary * 2 + secondary;
 };
 
+/**
+ * Models often miss the exact total by a few seconds or put a cue right at the scene end.
+ * Normalize styles, cues, and modest duration drifts (≤50%) instead of throwing away a good draft.
+ */
+function normalizeDuration(result: ScriptResponse, target: number) {
+  for (const scene of result.scenes) {
+    if (!styles.includes(scene.textStyle)) scene.textStyle = styles[0]!;
+  }
+  const total = result.scenes.reduce((sum, scene) => sum + scene.seconds, 0);
+  const min = 3,
+    max = 15;
+  if (
+    total !== target &&
+    total > 0 &&
+    Math.abs(total - target) <= Math.max(12, target * 0.5) &&
+    target >= result.scenes.length * min &&
+    target <= result.scenes.length * max
+  ) {
+    for (const scene of result.scenes)
+      scene.seconds = Math.max(min, Math.min(max, Math.round((scene.seconds * target) / total)));
+    let diff = target - result.scenes.reduce((sum, scene) => sum + scene.seconds, 0);
+    for (let guard = 0; diff !== 0 && guard < 1000; guard++) {
+      const scene = result.scenes[guard % result.scenes.length]!;
+      const step = diff > 0 ? 1 : -1;
+      if (scene.seconds + step < min || scene.seconds + step > max) continue;
+      scene.seconds += step;
+      diff -= step;
+    }
+  }
+  for (const scene of result.scenes)
+    for (const cue of scene.cues)
+      if (cue.at >= scene.seconds) cue.at = Math.max(0, scene.seconds - 0.5);
+}
+
 // The allowance covers the bounded library summary, instruction/schema text and the repair note.
-const inputAllowance = (brief: ScriptBrief) => Buffer.byteLength(JSON.stringify(brief)) + 28_000;
+const inputAllowance = (brief: ScriptBrief) => Buffer.byteLength(JSON.stringify(brief)) + 32_000;
+/** Long videos are written in consecutive parts so each model call stays within output limits. */
+const PART_SECONDS = 75;
+export function scriptParts(seconds: number): number[] {
+  if (seconds <= 90) return [seconds];
+  const count = Math.ceil(seconds / PART_SECONDS);
+  const base = Math.floor(seconds / count);
+  return Array.from({ length: count }, (_, i) => (i < seconds % count ? base + 1 : base));
+}
+const partOutput = (parts: number) => (parts > 1 ? 16_000 : maxOutput);
 export function scriptQuote(ai: Pick<AiService, 'quoteScript'>, input: unknown) {
+  const brief = scriptBrief.parse(input);
+  const parts = scriptParts(brief.seconds).length;
   return ai.quoteScript(
-    3 * inputAllowance(scriptBrief.parse(input)) + pickInput,
-    3 * maxOutput + pickOutput,
+    3 * parts * inputAllowance(brief) + pickInput,
+    3 * parts * partOutput(parts) + pickOutput,
   );
 }
 
@@ -268,6 +318,7 @@ export async function generateScript(
   input: unknown,
   store: LibraryStore,
   ai: Pick<AiService, 'generateFor'>,
+  signal?: AbortSignal,
 ) {
   const brief = scriptBrief.parse(input);
   const images = (brief.imageIds ?? []).map((id) => store.get(id));
@@ -284,56 +335,99 @@ export async function generateScript(
   const topicContext = `${brief.topic} ${brief.purpose}`;
   const geoBrief = GEO_HINT.test(topicContext);
   const libraryCatalog = buildLibraryCatalog(store, brief, geoBrief);
-  const data = JSON.stringify({
-    brief: { ...brief, sources: sourceData },
-    visualDensity,
-    suppliedImages: images.map(({ id, name }) => ({ id, name: name.slice(0, 100) })),
-    templates: SCENE_TEMPLATE_IDS,
-    suggestedTemplates: DEFAULT_SCENE_SUGGESTIONS.find((pack) => pack.id === brief.field)
-      ?.templates,
-    effects: Object.keys(MOTIONS),
-    textStyles: styles,
-    librarySummary: store.summary(SCRIPT_SUMMARY_LIMIT),
-    ...(libraryCatalog ? { libraryCatalog } : {}),
-  });
-  const basePrompt = `${SCRIPT_PROMPT_VERSION}\n${SCRIPT_PROMPT}\nSCRIPT_BRIEF_JSON\n${data}`;
-  let latest: ScriptResponse | undefined;
-  let issues: string[][] = [];
-  let correction = '';
+  const parts = scriptParts(brief.seconds);
+  const outputTokens = partOutput(parts.length);
+  const checkCancelled = () => {
+    if (signal?.aborted) throw new ProviderError('cancelled');
+  };
   async function ask(prompt: string, schema: z.ZodType, maxTokens: number) {
+    checkCancelled();
     const bytes =
       Buffer.byteLength(prompt) + Buffer.byteLength(JSON.stringify(providerSchema(schema))) + 1000;
     if (bytes > (schema === pickResponse ? pickInput : inputAllowance(brief)))
       throw new ProviderError('invalid');
-    return ai.generateFor('script', { prompt, schema: providerSchema(schema), maxTokens }, bytes);
-  }
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const result = read(
-      draftResponse,
-      (await ask(basePrompt + correction, strictDraftResponse, maxOutput)).text,
+    return ai.generateFor(
+      'script',
+      { prompt, schema: providerSchema(schema), maxTokens, signal },
+      bytes,
     );
-    const validStructure =
-      result &&
-      result.scenes[0]?.template === 'hook' &&
-      result.scenes.at(-1)?.template === 'closing' &&
-      result.scenes.reduce((seconds, scene) => seconds + scene.seconds, 0) === brief.seconds &&
-      result.scenes.every(
-        (scene) =>
-          styles.includes(scene.textStyle) && scene.cues.every((cue) => cue.at < scene.seconds),
+  }
+
+  let latest: ScriptResponse | undefined;
+  let issues: string[][] = [];
+  const written: ScriptResponse['scenes'] = [];
+  for (const [partIndex, partSeconds] of parts.entries()) {
+    const first = partIndex === 0;
+    const last = partIndex === parts.length - 1;
+    const part =
+      parts.length > 1
+        ? {
+            index: partIndex + 1,
+            total: parts.length,
+            seconds: partSeconds,
+            totalSeconds: brief.seconds,
+            rule: first
+              ? 'Write ONLY the opening part: start with a "hook" scene; do NOT use "closing".'
+              : last
+                ? 'Continue seamlessly from previousScenes and finish with a "closing" scene; do NOT use "hook".'
+                : 'Continue seamlessly from previousScenes; use neither "hook" nor "closing".',
+            previousScenes: written
+              .slice(-6)
+              .map((s) => ({ title: s.title, onScreen: s.onScreen })),
+          }
+        : undefined;
+    const data = JSON.stringify({
+      brief: { ...brief, seconds: partSeconds, sources: sourceData },
+      ...(part ? { part } : {}),
+      visualDensity,
+      suppliedImages: images.map(({ id, name }) => ({ id, name: name.slice(0, 100) })),
+      templates: SCENE_TEMPLATE_IDS,
+      suggestedTemplates: DEFAULT_SCENE_SUGGESTIONS.find((pack) => pack.id === brief.field)
+        ?.templates,
+      effects: Object.keys(MOTIONS),
+      textStyles: styles,
+      librarySummary: store.summary(SCRIPT_SUMMARY_LIMIT),
+      ...(libraryCatalog ? { libraryCatalog } : {}),
+    });
+    const basePrompt = `${SCRIPT_PROMPT_VERSION}\n${SCRIPT_PROMPT}\nSCRIPT_BRIEF_JSON\n${data}`;
+    let partResult: ScriptResponse | undefined;
+    let partIssues: string[][] = [];
+    let correction = '';
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const result = read(
+        draftResponse,
+        (await ask(basePrompt + correction, strictDraftResponse, outputTokens)).text,
       );
-    if (!result || !validStructure) {
+      checkCancelled();
+      if (result) normalizeDuration(result, partSeconds);
+      const validStructure =
+        result &&
+        (!first || result.scenes[0]?.template === 'hook') &&
+        (!last || result.scenes.at(-1)?.template === 'closing') &&
+        result.scenes.reduce((seconds, scene) => seconds + scene.seconds, 0) === partSeconds &&
+        result.scenes.every(
+          (scene) =>
+            styles.includes(scene.textStyle) && scene.cues.every((cue) => cue.at < scene.seconds),
+        );
+      if (!result || !validStructure) {
+        correction =
+          '\nRepair: return valid JSON, exact total duration, hook first, closing last, known text styles and cues within scenes.';
+        continue;
+      }
+      partResult = result;
+      partIssues = result.scenes.map((scene) => sourceIssues(scene, brief));
+      if (!partIssues.some((list) => list.length)) break;
       correction =
-        '\nRepair: return valid JSON, exact total duration, hook first, closing last, known text styles and cues within scenes.';
-      continue;
+        '\nRepair: remove unsupported numbers or quotations, or cite supplied evidence for them. Unsupported values: ' +
+        JSON.stringify(partIssues.flat()).slice(0, 2500);
     }
-    latest = result;
-    issues = result.scenes.map((scene) => sourceIssues(scene, brief));
-    if (!issues.some((list) => list.length)) break;
-    correction =
-      '\nRepair: remove unsupported numbers or quotations, or cite supplied evidence for them. Unsupported values: ' +
-      JSON.stringify(issues.flat()).slice(0, 2500);
+    if (!partResult) throw new ProviderError('response');
+    latest ??= { title: partResult.title, scenes: [] };
+    written.push(...partResult.scenes);
+    issues = issues.concat(partIssues);
   }
   if (!latest) throw new ProviderError('response');
+  latest.scenes = written;
   let visualIndex = 0;
   const slots = new Map<string, LibraryAsset[]>();
   const dataDir = dirname(store.root);

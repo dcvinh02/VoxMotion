@@ -15,6 +15,7 @@ export const IPC = {
   artwork: 'artwork:edit',
   scriptQuote: 'script:quote',
   scriptRun: 'script:run',
+  scriptCancel: 'script:cancel',
   aiState: 'ai:state',
   aiSave: 'ai:save',
   aiRoute: 'ai:route',

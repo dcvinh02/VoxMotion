@@ -13,6 +13,7 @@ export const SCENE_COMPLEXITY_LAYERS: Record<
   standard: { minLayers: 5, maxLayers: 7, visualRequests: 6 },
   rich: { minLayers: 7, maxLayers: 10, visualRequests: 9 },
 };
+export const MAX_SCRIPT_SECONDS = 900;
 export const scriptBrief = z.object({
   format: z.enum(['9:16', '16:9', '1:1', '4:5']).optional(),
   complexity: z.enum(SCENE_COMPLEXITY_IDS).optional(),
@@ -26,7 +27,7 @@ export const scriptBrief = z.object({
   purpose: short,
   audience: short,
   tone: short,
-  seconds: z.number().int().min(6).max(120),
+  seconds: z.number().int().min(6).max(MAX_SCRIPT_SECONDS),
   language: z.enum(['vi', 'en']),
   field: z.string().max(48).optional(),
   sources: z
@@ -76,21 +77,24 @@ export const draftScene = z.object({
   title: short,
   narration: z.string().trim().min(1).max(800),
   onScreen: short,
-  seconds: z.number().int().min(3).max(7),
+  seconds: z.number().int().min(3).max(15),
   template: z.enum(SCENE_TEMPLATE_IDS),
   textStyle: z.string().max(80),
   effects: z.array(z.enum(Object.keys(MOTIONS) as [keyof typeof MOTIONS])).max(5),
-  cues: z.array(z.object({ at: z.number().min(0).max(7), label: short })).max(6),
+  cues: z.array(z.object({ at: z.number().min(0).max(15), label: short })).max(6),
   requests: z.array(assetRequest).max(12),
   claims: z.array(z.object({ value: short, sourceId: short })).max(12),
 });
-export const draftResponse = z.object({ title: short, scenes: z.array(draftScene).min(2).max(40) });
+export const draftResponse = z.object({
+  title: short,
+  scenes: z.array(draftScene).min(2).max(200),
+});
 export const strictDraftResponse = z.object({
   title: short,
   scenes: z
     .array(draftScene.extend({ requests: z.array(strictAssetRequest).max(12) }))
     .min(2)
-    .max(40),
+    .max(200),
 });
 export const draftDetails = draftScene.extend({
   cues: z

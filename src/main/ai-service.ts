@@ -306,6 +306,7 @@ export class AiService {
     maxInputTokens: number,
     artworkId?: string,
   ) {
+    if (request.signal?.aborted) throw new ProviderError('cancelled');
     const llm = this.adapters(provider).llm;
     if (!llm) throw new ProviderError('invalid');
     return this.run(

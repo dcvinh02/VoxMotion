@@ -86,6 +86,7 @@ export interface VoxMotionApi {
   >;
   scriptQuote(input: ScriptBrief): Promise<AiResult<ScriptQuote>>;
   scriptRun(input: ScriptBrief, approvedUsd: number): Promise<AiResult<ScriptRun>>;
+  scriptCancel(): Promise<void>;
   aiState: AiApi['state'];
   aiSave: AiApi['save'];
   aiRoute: AiApi['route'];

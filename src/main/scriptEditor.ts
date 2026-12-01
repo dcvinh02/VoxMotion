@@ -12,6 +12,7 @@ import {
 } from './voicePipeline';
 import { normalizeSpeech, type NormalizedSpeech } from '../core/speech/normalize';
 import { pronunciationLayers, type PronunciationDictionary } from '../core/speech/pronunciation';
+import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   copyFileSync,
@@ -67,7 +68,9 @@ export function scriptProjects(dataDir: string): ScriptProjectSummary[] {
       const file = join(root, dir.name, 'project.json');
       try {
         const project = readScript(dataDir, file);
-        const output = exportFileFor(dirname(file), project.settings.format);
+        const folder = dirname(file);
+        const output = exportFileFor(folder, project.settings.format);
+        const hasExport = existsSync(output);
         files.push({
           file,
           title: project.meta.title,
@@ -78,7 +81,9 @@ export function scriptProjects(dataDir: string): ScriptProjectSummary[] {
           approved: project.script.status === 'approved',
           voiceCount: project.script.voices?.filter((v) => v.durationMs).length ?? 0,
           demo: area === 'demo-projects',
-          hasExport: existsSync(output),
+          hasExport,
+          thumbnail: projectCoverThumbnail(folder, project, hasExport ? output : undefined),
+          coverAssetIds: coverAssets(project),
         });
       } catch {
         /* A damaged draft must not hide the other projects. */
@@ -86,6 +91,98 @@ export function scriptProjects(dataDir: string): ScriptProjectSummary[] {
     }
   }
   return files.sort((a, b) => b.date.localeCompare(a.date));
+}
+
+/** Returns a cached JPEG frame from the exported MP4, or falls back to a small local asset cover. */
+function projectCoverThumbnail(
+  folder: string,
+  project: Project,
+  exportPath?: string,
+): string | undefined {
+  const coverPath = join(folder, 'cover.jpg');
+  if (exportPath) {
+    const stale =
+      !existsSync(coverPath) || statSync(exportPath).mtimeMs > statSync(coverPath).mtimeMs;
+    if (stale) {
+      try {
+        const durSec = project.timeline.durationInFrames / Math.max(1, project.timeline.fps);
+        const seek = Math.min(2.2, Math.max(0.4, durSec * 0.25)).toFixed(2);
+        execFileSync(
+          'ffmpeg',
+          [
+            '-y',
+            '-ss',
+            seek,
+            '-i',
+            exportPath,
+            '-frames:v',
+            '1',
+            '-vf',
+            'scale=480:-2',
+            '-q:v',
+            '4',
+            coverPath,
+          ],
+          { stdio: 'ignore', timeout: 2500 },
+        );
+      } catch {
+        /* ffmpeg unavailable or corrupt export — fall back to visual asset below. */
+      }
+    }
+    if (existsSync(coverPath)) {
+      try {
+        return `data:image/jpeg;base64,${readFileSync(coverPath).toString('base64')}`;
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+  const coverIds = coverAssets(project);
+  const preferredRefs = [
+    ...coverIds.map((id) => `library-${id}`),
+    ...(project.script.brief?.attachments?.map((a) => `input-${a.id}`) ?? []),
+  ];
+  const visualAssets = project.assets.filter((a) => a.type === 'image' || a.type === 'svg');
+  const candidate =
+    preferredRefs
+      .map((ref) => visualAssets.find((a) => a.id === ref))
+      .find((a): a is NonNullable<typeof a> => Boolean(a)) ?? visualAssets[0];
+  if (!candidate) return undefined;
+  const full = join(folder, candidate.file);
+  if (!existsSync(full)) return undefined;
+  try {
+    const size = statSync(full).size;
+    if (size > 380_000) return undefined;
+    const ext = extname(full).toLowerCase();
+    const mime =
+      ext === '.svg'
+        ? 'image/svg+xml'
+        : ext === '.png'
+          ? 'image/png'
+          : ext === '.webp'
+            ? 'image/webp'
+            : 'image/jpeg';
+    return `data:${mime};base64,${readFileSync(full).toString('base64')}`;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Picks up to three distinct visuals: a backdrop first when one exists, then scene heroes. */
+function coverAssets(project: Project): number[] {
+  const backdrops: number[] = [];
+  const subjects: number[] = [];
+  for (const scene of project.script.scenes) {
+    const draft = scene.draft;
+    if (!draft) continue;
+    draft.matches.forEach((match, i) => {
+      const request = draft.requests[i];
+      if (!match || request?.kind !== 'visual') return;
+      (request.role === 'background' ? backdrops : subjects).push(match.id);
+    });
+  }
+  const ordered = [...backdrops.slice(0, 1), ...subjects];
+  return [...new Set(ordered)].slice(0, 3);
 }
 
 export function deleteScriptProject(dataDir: string, file: string): void {

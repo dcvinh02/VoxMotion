@@ -17,6 +17,9 @@ import type { VoxMotionApi } from '../../../preload/api';
 import { useRunTask, useTask } from '../../feedback/TaskContext';
 import { text } from '../../feedback/types';
 import { TaskProgress } from '../../feedback/TaskProgress';
+import { Card } from '../../components/Card';
+import { Button } from '../../components/Button';
+import { Icon } from '../../components/Icon';
 import './AiSettings.css';
 
 const names: Record<Vendor, string> = {
@@ -63,6 +66,7 @@ export function AiSettings({ api, costs = false }: { api: VoxMotionApi; costs?: 
   const [message, setMessage] = useState('');
   const [draft, setDraft] = useState<Budget>();
   const [routes, setRoutes] = useState<AiState['routes']>({});
+  const [historyFilter, setHistoryFilter] = useState('');
 
   function update(value: AiState) {
     setState(value);
@@ -169,9 +173,18 @@ export function AiSettings({ api, costs = false }: { api: VoxMotionApi; costs?: 
   const money = new Intl.NumberFormat(i18n.language, {
     style: 'currency',
     currency: 'USD',
+    maximumFractionDigits: 4,
+  });
+  const moneyPrecise = new Intl.NumberFormat(i18n.language, {
+    style: 'currency',
+    currency: 'USD',
     maximumFractionDigits: 6,
   });
-  const vnd = new Intl.NumberFormat(i18n.language, { style: 'currency', currency: 'VND' });
+  const vnd = new Intl.NumberFormat(i18n.language, {
+    style: 'currency',
+    currency: 'VND',
+    maximumFractionDigits: 0,
+  });
   const amount = money.format(state?.spent ?? 0);
   const budgetStatus =
     state &&
@@ -180,6 +193,41 @@ export function AiSettings({ api, costs = false }: { api: VoxMotionApi; costs?: 
       : state.spent >= state.budget.limitUsd * 0.8
         ? 'near'
         : undefined);
+  const currentMonth = new Date().toISOString().slice(0, 7);
+  const monthHistory = (state?.history ?? []).filter((entry) =>
+    entry.date.startsWith(currentMonth),
+  );
+  const breakdownMap = new Map<
+    string,
+    { provider: string; model: string; usd: number; count: number }
+  >();
+  for (const entry of monthHistory) {
+    const k = `${entry.provider}::${entry.model}`;
+    const prev = breakdownMap.get(k);
+    if (prev) {
+      prev.usd += entry.usd;
+      prev.count += 1;
+    } else {
+      breakdownMap.set(k, {
+        provider: entry.provider,
+        model: entry.model,
+        usd: entry.usd,
+        count: 1,
+      });
+    }
+  }
+  const breakdown = [...breakdownMap.values()].sort((a, b) => b.usd - a.usd);
+  const visibleHistory = [...(state?.history ?? [])]
+    .reverse()
+    .filter((entry) => !historyFilter || entry.provider === historyFilter);
+  const usedPct =
+    state && state.budget.limitUsd > 0
+      ? Math.min(100, Math.round((state.spent / state.budget.limitUsd) * 100))
+      : state?.spent
+        ? 100
+        : 0;
+  const remainingUsd = state ? Math.max(0, state.budget.limitUsd - state.spent) : 0;
+  const providerName = (id: string) => state?.providers.find((p) => p.id === id)?.name ?? id;
   const updateRate = (i: number, patch: Partial<Budget['rates'][number]>) => {
     if (draft)
       setDraft({
@@ -190,13 +238,32 @@ export function AiSettings({ api, costs = false }: { api: VoxMotionApi; costs?: 
 
   return (
     <section
-      className={`vm-ai ${costs ? 'vm-page' : 'vm-card vm-settings__card'}`}
+      className={`vm-ai ${costs ? 'vm-page vm-costs' : 'vm-card vm-settings__card'}`}
       id="ai-settings"
       data-testid={costs ? 'page-costs' : 'settings-ai'}
       aria-label={t(costs ? 'ai.costs' : 'ai.title')}
     >
       {costs ? (
-        <h1>{t('ai.costs')}</h1>
+        <header className="vm-costs__head">
+          <div>
+            <h1>{t('ai.costs')}</h1>
+            <p className="vm-ai__hint">{t('ai.costDashboard.subtitle')}</p>
+          </div>
+          {state && (
+            <span
+              className={`vm-costs__badge vm-costs__badge--${budgetStatus ?? 'ok'}`}
+              data-testid="costs-status-badge"
+            >
+              {t(
+                budgetStatus === 'blocked'
+                  ? 'ai.costDashboard.statusBlocked'
+                  : budgetStatus === 'near'
+                    ? 'ai.costDashboard.statusNear'
+                    : 'ai.costDashboard.statusOk',
+              )}
+            </span>
+          )}
+        </header>
       ) : (
         <header className="vm-ai__header">
           <h2>{t('ai.title')}</h2>
@@ -240,12 +307,60 @@ export function AiSettings({ api, costs = false }: { api: VoxMotionApi; costs?: 
       {task?.visible && task.status === 'running' && <TaskProgress task={task} compact />}
       {state &&
         (costs && draft ? (
-          <>
-            <p>
-              {t('ai.total', { amount, local: vnd.format(state.spent * state.budget.usdToVnd) })}
-            </p>
+          <div className="vm-costs__layout">
+            {/* KPI Summary Row */}
+            <div className="vm-costs__kpis">
+              <Card className="vm-costs__kpi">
+                <span className="vm-costs__kpi-label">{t('ai.costDashboard.spentLabel')}</span>
+                <strong className="vm-costs__kpi-value vm-mono">{amount}</strong>
+                <span className="vm-costs__kpi-sub vm-mono">
+                  {vnd.format(state.spent * state.budget.usdToVnd)}
+                </span>
+                <div className="vm-costs__meter" aria-hidden="true">
+                  <span
+                    className={`vm-costs__meter-fill vm-costs__meter-fill--${budgetStatus ?? 'ok'}`}
+                    style={{ width: `${usedPct}%` }}
+                  />
+                </div>
+                <span className="vm-costs__kpi-foot">
+                  {t('ai.costDashboard.usedPercent', { pct: usedPct })} ·{' '}
+                  {t('ai.costDashboard.capOf', { cap: money.format(state.budget.limitUsd) })}
+                </span>
+              </Card>
+
+              <Card className="vm-costs__kpi">
+                <span className="vm-costs__kpi-label">{t('ai.costDashboard.remainingLabel')}</span>
+                <strong className="vm-costs__kpi-value vm-mono">
+                  {money.format(remainingUsd)}
+                </strong>
+                <span className="vm-costs__kpi-sub vm-mono">
+                  {vnd.format(remainingUsd * state.budget.usdToVnd)}
+                </span>
+                <span className="vm-costs__kpi-foot">
+                  {t('ai.total', {
+                    amount,
+                    local: vnd.format(state.spent * state.budget.usdToVnd),
+                  })}
+                </span>
+              </Card>
+
+              <Card className="vm-costs__kpi">
+                <span className="vm-costs__kpi-label">{t('ai.costDashboard.activityLabel')}</span>
+                <strong className="vm-costs__kpi-value">
+                  {t('ai.costDashboard.callsCount', { count: monthHistory.length })}
+                </strong>
+                <span className="vm-costs__kpi-sub vm-mono">
+                  {vnd.format(state.budget.usdToVnd)} / {t('ai.currency')}
+                </span>
+                <span className="vm-costs__kpi-foot">{t('ai.costDashboard.unitHint')}</span>
+              </Card>
+            </div>
+
             {budgetStatus && <p role="status">{t(`ai.${budgetStatus}`)}</p>}
+
+            {/* Budget Cap + Structured Rates Form */}
             <form
+              className="vm-costs__form"
               onSubmit={(e) => {
                 e.preventDefault();
                 void perform(
@@ -257,138 +372,260 @@ export function AiSettings({ api, costs = false }: { api: VoxMotionApi; costs?: 
                 );
               }}
             >
-              <fieldset disabled={busy}>
-                <div className="vm-ai__row">
-                  <label>
-                    {t('ai.limit')}
-                    <input
-                      type="number"
-                      min="0"
-                      step="any"
-                      required
-                      value={draft.limitUsd}
-                      onChange={(e) =>
-                        setDraft({ ...draft, limitUsd: e.target.valueAsNumber || 0 })
-                      }
-                    />
-                  </label>
-                  <label>
-                    {t('ai.exchange')}
-                    <input
-                      type="number"
-                      min="1"
-                      step="any"
-                      required
-                      value={draft.usdToVnd}
-                      onChange={(e) =>
-                        setDraft({ ...draft, usdToVnd: e.target.valueAsNumber || 0 })
-                      }
-                    />
-                  </label>
-                </div>
-                <h2>{t('ai.rates')}</h2>
-                {draft.rates.map((rate, i) => (
-                  <div className="vm-ai__row" key={i}>
+              <fieldset disabled={busy} className="vm-costs__fieldset">
+                <Card className="vm-costs__card">
+                  <div className="vm-costs__card-head">
+                    <div>
+                      <h2>{t('ai.costDashboard.budgetCard')}</h2>
+                      <p className="vm-ai__hint">{t('ai.costDashboard.ratesHint')}</p>
+                    </div>
+                    <Button variant="primary" size="sm" type="submit">
+                      {t('ai.save')}
+                    </Button>
+                  </div>
+                  <div className="vm-costs__budget-grid">
                     <label>
-                      {t('ai.provider')}
-                      <select
-                        required
-                        value={rate.provider}
-                        onChange={(e) => updateRate(i, { provider: e.target.value })}
-                      >
-                        <option value="" />
-                        {state.providers.map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {p.name}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label>
-                      {t('ai.model')}
+                      {t('ai.limit')}
                       <input
+                        type="number"
+                        min="0"
+                        step="any"
                         required
-                        value={rate.model}
-                        onChange={(e) => updateRate(i, { model: e.target.value })}
+                        value={draft.limitUsd}
+                        onChange={(e) =>
+                          setDraft({ ...draft, limitUsd: e.target.valueAsNumber || 0 })
+                        }
                       />
                     </label>
-                    {(['input', 'output', 'chars'] as const).map((metric) => (
-                      <label key={metric}>
-                        {t(`ai.${metric}`)}
-                        <input
-                          type="number"
-                          min="0"
-                          step="any"
-                          required
-                          value={rate[metric]}
-                          onChange={(e) => updateRate(i, { [metric]: e.target.valueAsNumber || 0 })}
-                        />
-                      </label>
-                    ))}
-                    <button
+                    <label>
+                      {t('ai.exchange')}
+                      <input
+                        type="number"
+                        min="1"
+                        step="any"
+                        required
+                        value={draft.usdToVnd}
+                        onChange={(e) =>
+                          setDraft({ ...draft, usdToVnd: e.target.valueAsNumber || 0 })
+                        }
+                      />
+                    </label>
+                  </div>
+                </Card>
+
+                <Card className="vm-costs__card">
+                  <div className="vm-costs__card-head">
+                    <div>
+                      <h2>{t('ai.rates')}</h2>
+                      <p className="vm-ai__hint">{t('ai.costDashboard.ratesHint')}</p>
+                    </div>
+                    <Button
                       type="button"
+                      size="sm"
+                      variant="secondary"
+                      icon={<Icon name="plus" size={14} />}
                       onClick={() =>
-                        setDraft({ ...draft, rates: draft.rates.filter((_, index) => i !== index) })
+                        setDraft({
+                          ...draft,
+                          rates: [
+                            ...draft.rates,
+                            {
+                              provider: state.providers[0]?.id ?? '',
+                              model: '',
+                              input: 0,
+                              output: 0,
+                              chars: 0,
+                            },
+                          ],
+                        })
                       }
                     >
-                      {t('ai.remove')}
-                    </button>
+                      {t('ai.addRate')}
+                    </Button>
                   </div>
-                ))}
-                <div className="vm-ai__row">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setDraft({
-                        ...draft,
-                        rates: [
-                          ...draft.rates,
-                          {
-                            provider: state.providers[0]?.id ?? '',
-                            model: '',
-                            input: 0,
-                            output: 0,
-                            chars: 0,
-                          },
-                        ],
-                      })
-                    }
-                  >
-                    {t('ai.addRate')}
-                  </button>
-                  <button>{t('ai.save')}</button>
-                </div>
+                  {draft.rates.length ? (
+                    <div className="vm-costs__rates-wrap">
+                      <table className="vm-costs__rates-table">
+                        <thead>
+                          <tr>
+                            <th>{t('ai.provider')}</th>
+                            <th>{t('ai.model')}</th>
+                            <th className="vm-costs__num">{t('ai.input')}</th>
+                            <th className="vm-costs__num">{t('ai.output')}</th>
+                            <th className="vm-costs__num">{t('ai.chars')}</th>
+                            <th className="vm-costs__act" />
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {draft.rates.map((rate, i) => {
+                            const prov = state.providers.find((p) => p.id === rate.provider);
+                            const isSpeech = prov?.group === 'speech';
+                            return (
+                              <tr key={i}>
+                                <td>
+                                  <select
+                                    aria-label={t('ai.provider')}
+                                    required
+                                    value={rate.provider}
+                                    onChange={(e) => updateRate(i, { provider: e.target.value })}
+                                  >
+                                    <option value="" />
+                                    {state.providers.map((p) => (
+                                      <option key={p.id} value={p.id}>
+                                        {p.name}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </td>
+                                <td>
+                                  <input
+                                    aria-label={t('ai.model')}
+                                    required
+                                    className="vm-mono"
+                                    value={rate.model}
+                                    onChange={(e) => updateRate(i, { model: e.target.value })}
+                                  />
+                                </td>
+                                {(['input', 'output', 'chars'] as const).map((metric) => {
+                                  const muted =
+                                    (isSpeech && metric !== 'chars') ||
+                                    (!isSpeech && prov?.group === 'tasks' && metric === 'chars');
+                                  return (
+                                    <td
+                                      key={metric}
+                                      className={`vm-costs__num${muted ? ' is-muted' : ''}`}
+                                    >
+                                      <input
+                                        aria-label={t(`ai.${metric}`)}
+                                        type="number"
+                                        min="0"
+                                        step="any"
+                                        required
+                                        className="vm-mono"
+                                        value={rate[metric]}
+                                        onChange={(e) =>
+                                          updateRate(i, {
+                                            [metric]: e.target.valueAsNumber || 0,
+                                          })
+                                        }
+                                      />
+                                    </td>
+                                  );
+                                })}
+                                <td className="vm-costs__act">
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    aria-label={t('ai.remove')}
+                                    icon={<Icon name="trash" size={14} />}
+                                    onClick={() =>
+                                      setDraft({
+                                        ...draft,
+                                        rates: draft.rates.filter((_, index) => i !== index),
+                                      })
+                                    }
+                                  />
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <p className="vm-ai__hint">{t('ai.costDashboard.noRates')}</p>
+                  )}
+                </Card>
               </fieldset>
             </form>
-            <h2>{t('ai.history')}</h2>
-            {state.history.length ? (
-              <table>
-                <thead>
-                  <tr>
-                    <th>{t('ai.date')}</th>
-                    <th>{t('ai.provider')}</th>
-                    <th>{t('ai.model')}</th>
-                    <th>{t('ai.currency')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {[...state.history].reverse().map((entry, i) => (
-                    <tr key={i}>
-                      <td>{new Date(entry.date).toLocaleString(i18n.language)}</td>
-                      <td>
-                        {state.providers.find((p) => p.id === entry.provider)?.name ??
-                          entry.provider}
-                      </td>
-                      <td>{entry.model}</td>
-                      <td>{money.format(entry.usd)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            ) : (
-              <p>{t('ai.noCosts')}</p>
+
+            {/* Monthly Breakdown by Service/Model */}
+            {breakdown.length > 0 && (
+              <Card className="vm-costs__card">
+                <h2>{t('ai.costDashboard.breakdownTitle')}</h2>
+                <div className="vm-costs__breakdown">
+                  {breakdown.map((row) => {
+                    const share =
+                      state.spent > 0 ? Math.max(4, Math.round((row.usd / state.spent) * 100)) : 0;
+                    return (
+                      <div key={`${row.provider}-${row.model}`} className="vm-costs__breakdown-row">
+                        <div className="vm-costs__breakdown-meta">
+                          <strong>{providerName(row.provider)}</strong>
+                          <span className="vm-mono vm-costs__model-chip">{row.model}</span>
+                          <span className="vm-ai__hint">
+                            {t('ai.costDashboard.callsCount', { count: row.count })}
+                          </span>
+                        </div>
+                        <div className="vm-costs__breakdown-bar" aria-hidden="true">
+                          <span style={{ width: `${share}%` }} />
+                        </div>
+                        <div className="vm-costs__breakdown-val vm-mono">
+                          <strong>{money.format(row.usd)}</strong>
+                          <span>{vnd.format(row.usd * state.budget.usdToVnd)}</span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </Card>
             )}
-          </>
+
+            {/* Detailed History Table */}
+            <Card className="vm-costs__card">
+              <div className="vm-costs__card-head">
+                <h2>{t('ai.history')}</h2>
+                {state.providers.length > 1 && (
+                  <select
+                    aria-label={t('ai.provider')}
+                    value={historyFilter}
+                    onChange={(e) => setHistoryFilter(e.target.value)}
+                  >
+                    <option value="">{t('ai.costDashboard.allProviders')}</option>
+                    {state.providers.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+              {visibleHistory.length ? (
+                <div className="vm-ai__table vm-costs__history-table">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>{t('ai.date')}</th>
+                        <th>{t('ai.provider')}</th>
+                        <th>{t('ai.model')}</th>
+                        <th className="vm-costs__num">{t('ai.currency')}</th>
+                        <th className="vm-costs__num">{t('ai.costDashboard.vndColumn')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {visibleHistory.map((entry, i) => (
+                        <tr key={i}>
+                          <td className="vm-mono">
+                            {new Date(entry.date).toLocaleString(i18n.language)}
+                          </td>
+                          <td>{providerName(entry.provider)}</td>
+                          <td className="vm-mono">{entry.model}</td>
+                          <td className="vm-costs__num vm-mono">
+                            {moneyPrecise.format(entry.usd)}
+                          </td>
+                          <td className="vm-costs__num vm-mono">
+                            {vnd.format(entry.usd * state.budget.usdToVnd)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <p className="vm-ai__hint">{t('ai.noCosts')}</p>
+              )}
+            </Card>
+          </div>
         ) : (
           <>
             <form onSubmit={save} id="ai-provider-form">

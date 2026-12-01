@@ -50,6 +50,7 @@ export function fakeApi(bootstrap: BootstrapInfo, events: LogEvent[] = []): Fake
     artwork: vi.fn(async () => ({ ok: true as const, data: { usd: 0, versions: [] } })),
     scriptQuote: vi.fn(async () => ({ ok: false, error: 'missingKey' }) as const),
     scriptRun: vi.fn(async () => ({ ok: false, error: 'missingKey' }) as const),
+    scriptCancel: vi.fn(async () => {}),
     aiState: vi.fn<VoxMotionApi['aiState']>(async () => ({
       ok: true,
       data: {

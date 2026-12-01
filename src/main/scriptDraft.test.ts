@@ -3,7 +3,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { LibraryStore } from '../library/store';
-import { candidatesFor, generateScript, saveScriptDraft, sourceIssues } from './scriptDraft';
+import {
+  candidatesFor,
+  generateScript,
+  saveScriptDraft,
+  scriptParts,
+  sourceIssues,
+} from './scriptDraft';
 import { mockAdapters } from './dev/providerMock';
 import type { ScriptResponse } from '../core/project/scriptDraft';
 
@@ -240,4 +246,34 @@ it('strips bracketed categories, resolves music regardless of bogus category, an
     generateFor.mock.calls[0]?.[1].prompt.split('\nSCRIPT_BRIEF_JSON\n')[1] ?? '{}',
   );
   expect(payload.visualDensity).toEqual({ minLayers: 7, maxLayers: 10, visualRequests: 9 });
+});
+
+it('supports 15-minute scripts via chunked parts, repairs minor duration drift, and aborts cleanly on cancel', async () => {
+  const parts900 = scriptParts(900);
+  expect(parts900.length).toBeGreaterThan(1);
+  expect(parts900.reduce((sum, n) => sum + n, 0)).toBe(900);
+
+  // Minor duration drift (10s returned for 8s brief) + markdown code fence + unknown textStyle should reconcile on attempt 1.
+  const drifted = structuredClone(good);
+  drifted.scenes[0]!.seconds = 5;
+  drifted.scenes[1]!.seconds = 5;
+  drifted.scenes[0]!.textStyle = 'nonexistent-style';
+  drifted.scenes[0]!.cues = [{ at: 6, label: 'Shade' }];
+  const generateFor = vi.fn().mockResolvedValue({
+    text: '```json\n' + JSON.stringify(drifted) + '\n```',
+    usage: {},
+  });
+  const reconciled = await generateScript(brief, store, { generateFor });
+  expect(generateFor).toHaveBeenCalledTimes(1);
+  expect(reconciled.scenes.reduce((n, s) => n + s.seconds, 0)).toBe(8);
+  expect(reconciled.scenes[0]!.cues[0]!.at).toBeLessThan(reconciled.scenes[0]!.seconds);
+
+  // Cancellation aborts immediately without calling the provider.
+  const controller = new AbortController();
+  controller.abort();
+  const neverCalled = vi.fn();
+  await expect(
+    generateScript(brief, store, { generateFor: neverCalled }, controller.signal),
+  ).rejects.toThrow('cancelled');
+  expect(neverCalled).not.toHaveBeenCalled();
 });

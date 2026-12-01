@@ -36,7 +36,7 @@
 }
 .vm-ai input,
 .vm-ai select,
-.vm-ai button {
+.vm-ai button:not(.vm-button) {
   border: 1px solid currentColor;
   border-radius: 8px;
   padding: 6px 9px;
@@ -98,7 +98,7 @@
 }
 .vm-ai input,
 .vm-ai select,
-.vm-ai button {
+.vm-ai button:not(.vm-button) {
   border-color: var(--vm-color-border-strong);
 }
 .vm-ai input:not([type='checkbox']),
@@ -135,4 +135,241 @@
   border-radius: 50%;
   color: var(--vm-color-text-muted);
   text-decoration: none;
+}
+
+/* Redesigned Logical AI Costs Dashboard */
+.vm-costs {
+  gap: var(--vm-space-4);
+}
+.vm-costs__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--vm-space-3);
+}
+.vm-costs__head h1 {
+  font-size: var(--vm-font-size-xl);
+  letter-spacing: -0.02em;
+}
+.vm-costs__badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: var(--vm-font-size-xs);
+  font-weight: 700;
+  border: 1px solid var(--vm-color-border);
+}
+.vm-costs__badge--ok {
+  background: color-mix(in srgb, var(--vm-color-success) 14%, var(--vm-color-surface));
+  color: var(--vm-color-success);
+  border-color: color-mix(in srgb, var(--vm-color-success) 32%, transparent);
+}
+.vm-costs__badge--near {
+  background: color-mix(in srgb, var(--vm-color-warning) 18%, var(--vm-color-surface));
+  color: var(--vm-color-text);
+  border-color: color-mix(in srgb, var(--vm-color-warning) 45%, transparent);
+}
+.vm-costs__badge--blocked {
+  background: color-mix(in srgb, var(--vm-color-danger) 14%, var(--vm-color-surface));
+  color: var(--vm-color-danger);
+  border-color: color-mix(in srgb, var(--vm-color-danger) 35%, transparent);
+}
+.vm-costs__layout,
+.vm-costs__fieldset {
+  display: grid;
+  gap: var(--vm-space-4);
+}
+.vm-costs__kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--vm-space-3);
+}
+.vm-costs__kpi {
+  display: grid;
+  gap: 6px;
+  padding: var(--vm-space-4);
+  align-content: start;
+}
+.vm-costs__kpi-label {
+  font-size: var(--vm-font-size-xs);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--vm-color-text-muted);
+}
+.vm-costs__kpi-value {
+  font-size: 1.55rem;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+.vm-costs__kpi-sub {
+  font-size: var(--vm-font-size-sm);
+  color: var(--vm-color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.vm-costs__kpi-foot {
+  font-size: var(--vm-font-size-xs);
+  color: var(--vm-color-text-muted);
+  margin-top: 2px;
+}
+.vm-costs__meter {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--vm-color-surface-sunken);
+  overflow: hidden;
+  margin-top: 2px;
+}
+.vm-costs__meter-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  transition: width 220ms ease;
+}
+.vm-costs__meter-fill--ok {
+  background: var(--vm-color-success);
+}
+.vm-costs__meter-fill--near {
+  background: var(--vm-color-warning);
+}
+.vm-costs__meter-fill--blocked {
+  background: var(--vm-color-danger);
+}
+.vm-costs__card {
+  display: grid;
+  gap: var(--vm-space-3);
+  padding: var(--vm-space-4);
+}
+.vm-costs__card h2 {
+  font-size: var(--vm-font-size-md);
+}
+.vm-costs__card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--vm-space-3);
+}
+.vm-costs__budget-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--vm-space-3);
+}
+.vm-costs__rates-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--vm-color-border);
+  border-radius: var(--vm-radius-md);
+  background: var(--vm-color-surface-sunken);
+}
+.vm-costs__rates-table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 680px;
+}
+.vm-costs__rates-table th:nth-child(2),
+.vm-costs__rates-table td:nth-child(2) {
+  min-width: 195px;
+}
+.vm-costs__rates-table th {
+  font-size: var(--vm-font-size-xs);
+  font-weight: 600;
+  color: var(--vm-color-text-muted);
+  padding: 10px 10px 8px;
+  border-bottom: 1px solid var(--vm-color-border);
+  white-space: nowrap;
+}
+.vm-costs__rates-table td {
+  padding: 8px 10px;
+  vertical-align: middle;
+}
+.vm-costs__rates-table select,
+.vm-costs__rates-table input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.vm-costs__rates-table td.vm-costs__num input {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.vm-costs__rates-table td.is-muted input {
+  opacity: 0.48;
+}
+.vm-costs__num {
+  text-align: right !important;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.vm-costs__act {
+  width: 44px;
+  text-align: center !important;
+}
+.vm-costs__breakdown {
+  display: grid;
+  gap: 10px;
+}
+.vm-costs__breakdown-row {
+  display: grid;
+  grid-template-columns: minmax(220px, 1.4fr) minmax(100px, 1fr) auto;
+  align-items: center;
+  gap: var(--vm-space-3);
+  padding: 10px 12px;
+  border-radius: var(--vm-radius-sm);
+  background: var(--vm-color-surface-sunken);
+  border: 1px solid var(--vm-color-border);
+}
+.vm-costs__breakdown-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.vm-costs__model-chip {
+  font-size: var(--vm-font-size-xs);
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--vm-color-surface);
+  border: 1px solid var(--vm-color-border);
+}
+.vm-costs__breakdown-bar {
+  height: 7px;
+  border-radius: 999px;
+  background: var(--vm-color-surface);
+  overflow: hidden;
+}
+.vm-costs__breakdown-bar span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--vm-color-accent);
+}
+.vm-costs__breakdown-val {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  font-size: var(--vm-font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+.vm-costs__breakdown-val span {
+  font-size: var(--vm-font-size-xs);
+  color: var(--vm-color-text-muted);
+}
+.vm-costs__history-table {
+  padding: 0;
+  max-height: 28rem;
+}
+.vm-costs__history-table th {
+  position: sticky;
+  top: 0;
+  background: var(--vm-color-surface-sunken);
+  font-size: var(--vm-font-size-xs);
+  color: var(--vm-color-text-muted);
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--vm-color-border);
+}
+.vm-costs__history-table td {
+  padding: 9px 12px;
+  font-size: var(--vm-font-size-sm);
 }
