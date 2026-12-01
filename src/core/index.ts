@@ -8,3 +8,5 @@ export * from './errors';
 export * from './tasks';
 export * from './dataLayout';
 export * from './speech/vieneu';
+export * from './brand';
+export * from './posts';

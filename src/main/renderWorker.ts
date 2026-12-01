@@ -4,6 +4,7 @@
  * Messages out: { type: 'progress', progress } | { type: 'done', result } | { type: 'error', error }
  */
 import { readFileSync } from 'node:fs';
+import type { RenderBrandConfig } from '@core/brand';
 import { classifyError } from '@core/errors';
 import { migrateProject } from '@core/project/migrate';
 import { renderProject, type RenderProgress, type RenderResult } from '@render/renderProject';
@@ -15,6 +16,7 @@ export interface WorkerJob {
   bundleDir: string;
   browserExecutable: string | null;
   binariesDirectory: string | null;
+  brand?: RenderBrandConfig;
 }
 
 export type WorkerMessage =
@@ -47,6 +49,7 @@ port.on('message', (event: { data: Incoming }) => {
         bundleDir: job.bundleDir,
         browserExecutable: job.browserExecutable,
         binariesDirectory: job.binariesDirectory,
+        brand: job.brand,
         signal: controller.signal,
         onProgress: (progress) => {
           const now = Date.now();

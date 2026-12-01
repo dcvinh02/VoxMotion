@@ -3,6 +3,7 @@ import {
   DEFAULT_SETTINGS,
   VIENEU_SIZE_MB,
   VIENEU_VOICES,
+  defaultBrandSettings,
   type AppSettings,
   type BootstrapInfo,
 } from '@core/index';
@@ -143,6 +144,44 @@ export function fakeApi(bootstrap: BootstrapInfo, events: LogEvent[] = []): Fake
     })),
     cancelRender: vi.fn(async () => {}),
     onRenderProgress: vi.fn(() => () => {}),
+    brandGet: vi.fn(async () => ({
+      ok: true as const,
+      value: {
+        settings: defaultBrandSettings(),
+        logoPreviewUrl: null,
+        introPreviewUrl: null,
+      },
+    })),
+    brandUpdate: vi.fn(async () => ({
+      ok: true as const,
+      value: {
+        settings: defaultBrandSettings(),
+        logoPreviewUrl: null,
+        introPreviewUrl: null,
+      },
+    })),
+    brandUploadLogo: vi.fn(async () => ({ ok: true as const, value: null })),
+    brandClearLogo: vi.fn(async () => ({
+      ok: true as const,
+      value: {
+        settings: defaultBrandSettings(),
+        logoPreviewUrl: null,
+        introPreviewUrl: null,
+      },
+    })),
+    brandUploadIntro: vi.fn(async () => ({ ok: true as const, value: null })),
+    brandClearIntro: vi.fn(async () => ({
+      ok: true as const,
+      value: {
+        settings: defaultBrandSettings(),
+        logoPreviewUrl: null,
+        introPreviewUrl: null,
+      },
+    })),
+    postsLoad: vi.fn<VoxMotionApi['postsLoad']>(),
+    postsQuote: vi.fn<VoxMotionApi['postsQuote']>(),
+    postsGenerate: vi.fn<VoxMotionApi['postsGenerate']>(),
+    postsSave: vi.fn<VoxMotionApi['postsSave']>(),
   } satisfies VoxMotionApi;
   return api as unknown as FakeApi;
 }

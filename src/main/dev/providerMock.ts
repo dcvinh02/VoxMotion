@@ -50,6 +50,84 @@ export const mockAdapters: MockAdapters = {
           usage: {},
         };
       }
+      if (prompt.startsWith('POSTS_GENERATE_V1')) {
+        const ctxRaw = prompt.split('\nPOSTS_CONTEXT_JSON\n')[1] ?? '{}';
+        const ctx = JSON.parse(ctxRaw) as {
+          request?: { platforms?: string[]; language?: 'vi' | 'en'; extraNotes?: string };
+          project?: { title?: string; topic?: string; chapters?: string[] };
+        };
+        const platforms = ctx.request?.platforms ?? ['youtube', 'tiktok', 'facebook'];
+        const en = ctx.request?.language === 'en';
+        const title = ctx.project?.title || ctx.project?.topic || 'VoxMotion';
+        const chapters = (ctx.project?.chapters ?? []).slice(0, 5).join('\n');
+        const posts = platforms.map((platform) => {
+          if (platform === 'youtube') {
+            return {
+              platform: 'youtube',
+              title: en
+                ? `${title}: The Surprising Reason Behind It`
+                : `${title}: Lý do bất ngờ ít ai để ý`,
+              body: en
+                ? `Have you ever wondered about ${title}?\n\nIn this visual explainer, we break down how it really works step by step.\n\n${chapters ? `Chapters:\n${chapters}\n\n` : ''}Subscribe for more concise paper cut-out explainers!`
+                : `Bạn đã bao giờ tự hỏi về ${title} chưa?\n\nTrong video giải thích trực quan này, chúng ta cùng bóc tách cơ chế thật sự phía sau từng chi tiết.\n\n${chapters ? `Mốc thời gian:\n${chapters}\n\n` : ''}Đăng ký kênh để xem thêm nhiều video kiến thức ngắn gọn, dễ hiểu!`,
+              cta: en
+                ? 'Tell us in the comments what topic we should explain next!'
+                : 'Bình luận chủ đề bạn muốn kênh giải thích tiếp theo nhé!',
+              hashtags: en
+                ? ['#Explainer', '#Education', '#VisualStorytelling', '#Knowledge', '#VoxStyle']
+                : ['#KienThuc', '#GiaiThich', '#HocNhanh', '#KhoaHoc', '#VoxStyle'],
+              keywords: en
+                ? [title, 'explainer video', 'visual guide', 'facts']
+                : [title, 'giải thích trực quan', 'kiến thức thú vị', 'video giải thích'],
+            };
+          }
+          if (platform === 'tiktok') {
+            return {
+              platform: 'tiktok',
+              title: en
+                ? `Wait—THIS is why ${title} happens!`
+                : `Hóa ra đây là lý do thật sự của ${title}!`,
+              body: en
+                ? `Most people miss this detail about ${title}. Watch till the end for the takeaway — did you already know this? 👇`
+                : `Đa số mọi người đều bỏ qua chi tiết này về ${title}. Xem hết video để thấy điều bất ngờ — bạn có biết trước điều này không? 👇`,
+              cta: en
+                ? 'Save this and share with a friend!'
+                : 'Lưu lại và gửi cho người bạn cần biết nhé!',
+              hashtags: en
+                ? [
+                    '#LearnOnTikTok',
+                    '#Explainer',
+                    '#DidYouKnow',
+                    '#FunFacts',
+                    '#EduTok',
+                    '#Trending',
+                  ]
+                : [
+                    '#HocCungTikTok',
+                    '#KienThucThuVi',
+                    '#BanCoBiet',
+                    '#GiaiThich',
+                    '#XuHuong',
+                    '#EduTok',
+                  ],
+            };
+          }
+          return {
+            platform: 'facebook',
+            title: en ? `The real story behind ${title}` : `Góc nhìn dễ hiểu về ${title}`,
+            body: en
+              ? `We see ${title} every day, yet rarely pause to ask how it actually works.\n\nThis short visual explainer connects the dots in under a minute so anyone can grasp the core idea immediately.\n\nWhat surprised you the most? Drop your thoughts below!`
+              : `Chúng ta gặp ${title} mỗi ngày, nhưng hiếm khi dừng lại để hiểu cơ chế thật sự đằng sau.\n\nVideo ngắn này tóm gọn trọn vẹn bức tranh bằng hình ảnh cắt giấy trực quan để ai cũng hiểu ngay trong một lần xem.\n\nChi tiết nào khiến bạn bất ngờ nhất? Chia sẻ ở phần bình luận nhé!`,
+            cta: en
+              ? 'Share this post if you found it helpful!'
+              : 'Chia sẻ bài viết này nếu bạn thấy hữu ích nhé!',
+            hashtags: en
+              ? ['#VisualExplainer', '#Knowledge', '#Learning', '#DailyFacts']
+              : ['#KienThuc', '#GiaiThichTrucQuan', '#ChiaSeKienThuc', '#VideoNgan'],
+          };
+        });
+        return { text: JSON.stringify({ posts }), usage: {} };
+      }
       if (prompt.startsWith('PICK_ASSETS_JSON')) return { text: '{"choices":[]}', usage: {} };
       const encoded = prompt.split('\nSCRIPT_BRIEF_JSON\n')[1]?.split('\n')[0];
       if (encoded) {

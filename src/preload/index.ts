@@ -83,6 +83,17 @@ const api: VoxMotionApi = {
   renderDemo: (format) => ipcRenderer.invoke(IPC.renderDemo, format),
   cancelRender: () => ipcRenderer.invoke(IPC.cancelRender),
   onRenderProgress: (listener) => subscribe(IPC.renderProgress, listener),
+  brandGet: () => ipcRenderer.invoke(IPC.brandGet),
+  brandUpdate: (patch) => ipcRenderer.invoke(IPC.brandUpdate, patch),
+  brandUploadLogo: (title) => ipcRenderer.invoke(IPC.brandUploadLogo, title),
+  brandClearLogo: () => ipcRenderer.invoke(IPC.brandClearLogo),
+  brandUploadIntro: (title) => ipcRenderer.invoke(IPC.brandUploadIntro, title),
+  brandClearIntro: () => ipcRenderer.invoke(IPC.brandClearIntro),
+  postsLoad: (projectFile) => ipcRenderer.invoke(IPC.postsLoad, projectFile),
+  postsQuote: (request) => ipcRenderer.invoke(IPC.postsQuote, request),
+  postsGenerate: (request, approvedUsd) =>
+    ipcRenderer.invoke(IPC.postsGenerate, request, approvedUsd),
+  postsSave: (projectFile, data) => ipcRenderer.invoke(IPC.postsSave, projectFile, data),
 };
 
 contextBridge.exposeInMainWorld('voxmotion', api);

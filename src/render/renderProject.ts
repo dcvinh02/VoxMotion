@@ -1,10 +1,20 @@
 import { tmpdir } from 'node:os';
 import { audioPlan } from '@core/project/audio';
 import { masterAudio } from './masterAudio';
+import { applyBranding } from './applyBranding';
 import { finishSubtitledExport } from './finishSubtitledExport';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, statfsSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  statfsSync,
+} from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { makeCancelSignal, renderMedia, selectComposition } from '@remotion/renderer';
+import type { RenderBrandConfig } from '@core/brand';
 import { AppError } from '@core/errors';
 import { VIDEO_FORMATS } from '@core/project/formats';
 import type { Project } from '@core/project/schema';
@@ -26,6 +36,7 @@ export interface RenderJob {
   /** Folder with Remotion's compositor/FFmpeg binaries (needed when packaged). */
   binariesDirectory?: string | null;
   concurrency?: number | null;
+  brand?: RenderBrandConfig;
   signal?: AbortSignal;
   onProgress?: (progress: RenderProgress) => void;
 }
@@ -90,7 +101,21 @@ export async function renderProject(job: RenderJob): Promise<RenderResult> {
     work = mkdtempSync(join(tmpdir(), 'vox-audio-'));
     checkDiskSpace(project, work);
     const video = join(work, 'video.mp4');
-    const inputProps = { project, assetBaseUrl: server.baseUrl };
+    const brandLogo =
+      job.brand?.logo && existsSync(job.brand.logo.path)
+        ? {
+            src: `data:image/png;base64,${readFileSync(job.brand.logo.path).toString('base64')}`,
+            x: job.brand.logo.x,
+            y: job.brand.logo.y,
+            scale: job.brand.logo.scale,
+            opacity: job.brand.logo.opacity,
+          }
+        : undefined;
+    const inputProps = {
+      project,
+      assetBaseUrl: server.baseUrl,
+      ...(brandLogo ? { brandLogo } : {}),
+    };
     const chrome = process.env.VOXMOTION_RENDER_CHROME?.trim();
     const common = {
       serveUrl: job.bundleDir,
@@ -124,16 +149,28 @@ export async function renderProject(job: RenderJob): Promise<RenderResult> {
       // Rendering stays fully offline: no license telemetry (Remotion free license, see LICENSES.md).
     });
     if (signal?.aborted) throw new AppError('cancelled', 'Render cancelled');
-    await masterAudio(job, video, partial, work, cancelSignal);
+    const muxed = join(work, 'muxed.mp4');
+    await masterAudio(job, video, muxed, work, cancelSignal);
     if (signal?.aborted) throw new AppError('cancelled', 'Render cancelled');
-    finishSubtitledExport(partial, job.output, project);
+    const introOffsetSeconds = await applyBranding(muxed, partial, work, {
+      brand: job.brand,
+      width: size.width,
+      height: size.height,
+      fps: project.timeline.fps,
+      binariesDirectory: job.binariesDirectory ?? null,
+      signal,
+      cancelSignal,
+    });
+    if (signal?.aborted) throw new AppError('cancelled', 'Render cancelled');
+    finishSubtitledExport(partial, job.output, project, introOffsetSeconds);
+    const finalFrames = total + Math.round(introOffsetSeconds * project.timeline.fps);
     report('finishing', 1, total, total);
     return {
       output: job.output,
       width: size.width,
       height: size.height,
       fps: project.timeline.fps,
-      durationInFrames: total,
+      durationInFrames: finalFrames,
       bytes: statSync(job.output).size,
     };
   } catch (error) {

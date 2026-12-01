@@ -668,7 +668,7 @@ function TemplateScene({
   );
 }
 
-export function VoxVideo({ project, assetBaseUrl }: VoxVideoProps) {
+export function VoxVideo({ project, assetBaseUrl, brandLogo }: VoxVideoProps) {
   const tracks = project.timeline.tracks;
   const frame = useCurrentFrame();
   const { width, height, fps } = useVideoConfig();
@@ -847,6 +847,23 @@ export function VoxVideo({ project, assetBaseUrl }: VoxVideoProps) {
               : undefined
           }
         />
+      )}
+      {brandLogo && (
+        <AbsoluteFill style={{ pointerEvents: 'none' }}>
+          <Img
+            src={brandLogo.src}
+            style={{
+              position: 'absolute',
+              left: `${brandLogo.x * 100}%`,
+              top: `${brandLogo.y * 100}%`,
+              width: `${brandLogo.scale * 100}%`,
+              height: 'auto',
+              opacity: brandLogo.opacity,
+              transform: 'translate(-50%, -50%)',
+              display: 'block',
+            }}
+          />
+        </AbsoluteFill>
       )}
     </AbsoluteFill>
   );

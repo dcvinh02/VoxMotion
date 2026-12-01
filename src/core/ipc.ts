@@ -71,6 +71,16 @@ export const IPC = {
   cancelRender: 'render:cancel',
   /** main → renderer */
   renderProgress: 'render:progress',
+  brandGet: 'brand:get',
+  brandUpdate: 'brand:update',
+  brandUploadLogo: 'brand:upload-logo',
+  brandClearLogo: 'brand:clear-logo',
+  brandUploadIntro: 'brand:upload-intro',
+  brandClearIntro: 'brand:clear-intro',
+  postsLoad: 'posts:load',
+  postsQuote: 'posts:quote',
+  postsGenerate: 'posts:generate',
+  postsSave: 'posts:save',
 } as const;
 
 /** Labels the renderer passes for native dialogs (the main process has no translations). */

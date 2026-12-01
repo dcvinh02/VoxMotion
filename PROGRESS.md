@@ -1,5 +1,16 @@
 # VoxMotion – Tiến độ
 
+## Xây dựng hoàn chỉnh tab Thương hiệu (Logo & Mở đầu thủ công gắn tự động khi xuất) và tab Bài đăng AI đa nền tảng (2026-12-02) ✅
+
+- **Tab Thương hiệu (`src/core/brand.ts`, `src/main/brandStore.ts`, `src/ui/app/brand/BrandPage.tsx`, `BrandPage.css`):**
+  - **Logo thương hiệu trên video (100% tải lên thủ công, không dùng AI):** hỗ trợ tải PNG nền trong suốt, JPG, WebP hoặc SVG (tự động raster hóa SVG thành PNG sắc nét có alpha), hiển thị hình thu nhỏ nền caro, công tắc bật/tắt **Chèn logo vào mọi video xuất**, 5 nút đặt vị trí nhanh (_Trên trái_, _Trên phải_, _Dưới trái_, _Dưới phải_, _Giữa khung_), thanh chỉnh Vị trí X/Y, Kích thước và Độ mờ, cùng **ô xem trước trực quan kéo-thả trực tiếp** có đổi tỷ lệ khung hình (`16:9`, `9:16`, `1:1`, `4:5`) và lưới vùng an toàn.
+  - **Ảnh / Video mở đầu (Intro):** hỗ trợ tải ảnh (`PNG`, `JPG`, `WebP`, tùy chỉnh thời lượng 1–10s) hoặc video (`MP4`, `WebM`, `MOV`, tự đọc thời lượng/độ phân giải/âm thanh bằng `ffprobe`, tối đa 30s), xem trước ảnh hoặc phát `<video controls>` ngay tại chỗ kèm công tắc bật/tắt **Chèn mở đầu vào mọi video xuất**.
+  - **Tích hợp trực tiếp vào luồng xuất MP4 & Preview (`VoxVideo.tsx`, `renderProject.ts`, `applyBranding.ts`, `finishSubtitledExport.ts`, `TimelineEditor.tsx`):** khi bật, logo được dựng trực tiếp trên từng khung hình 1:1 khớp bản xem trước (không tốn thêm lượt mã hóa lại) và hiện ngay trong Timeline; ảnh/video mở đầu được ghép đầu video bằng đúng bộ lọc FFmpeg đóng gói sẵn của Remotion (`scale`/`crop`/`format`/`anullsrc`/`concat`) và tự dịch mốc thời gian phụ đề `.srt`/`.vtt` tương ứng.
+- **Tab Bài đăng AI đa nền tảng (`src/core/posts.ts`, `src/main/postsService.ts`, `src/ui/app/posts/PostsPage.tsx`, `PostsPage.css`):**
+  - Bố cục Studio 2 cột: cột trái chọn dự án trong danh sách các dự án đã tạo (có ảnh bìa, khổ hình, số cảnh và ô tìm kiếm nhanh); cột phải cho xem nhanh kịch bản, chọn một hoặc nhiều nền tảng (**YouTube**, **TikTok**, **Facebook**), chọn phong cách viết, ngôn ngữ và ghi chú/CTA tùy chọn.
+  - Báo giá minh bạch trước khi gọi AI, đọc toàn bộ kịch bản + mốc thời gian chương thực tế của dự án để sinh tiêu đề, mô tả/nội dung, CTA, hashtag chuẩn riêng từng nền tảng (và từ khóa SEO cho YouTube); hỗ trợ chỉnh sửa trực tiếp, lưu bản nháp `posts.json` trong thư mục dự án, đếm ký tự và nút sao chép từng phần hoặc **Sao chép toàn bộ**.
+- **Kiểm thử & nghiệm thu trực tế:** `format`, `typecheck`, `lint`, `vitest` (56/56 tệp, 1.071/1.071 bài gồm `brandStore.test.ts`, `postsService.test.ts`, `applyBranding.test.ts` chạy FFmpeg thật), `build`, `scripts/test-main-flow.mjs` (MAE 5,65; 300 clip / 5 phút seek 31,6 ms) và kiểm thử sống trên Electron xác nhận video MP4 xuất thật có đủ cả 2s Intro mở đầu (`12,11s`) lẫn Logo góc trên phải khớp pixel 1:1 cùng quy trình tạo/sửa/lưu/chép bài đăng YouTube/TikTok/Facebook.
+
 ## Sửa triệt để phát âm thanh Nghe thử giọng đọc, mở kho ảnh nền toàn diện trong Timeline & nâng cấp danh mục AI toàn luồng (2026-12-02) ✅
 
 - **Khắc phục triệt để lỗi Nghe thử giọng đọc không phát tiếng (`src/renderer/index.html`, `ScriptEditor.tsx`):**

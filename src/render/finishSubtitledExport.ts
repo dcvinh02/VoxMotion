@@ -3,13 +3,38 @@ import { basename, dirname, join } from 'node:path';
 import type { Project } from '@core/project/schema';
 import { serializeSubtitles } from '@core/project/subtitles';
 
-export function finishSubtitledExport(partial: string, output: string, project: Project) {
-  const srt = serializeSubtitles(project, 'srt');
+export function finishSubtitledExport(
+  partial: string,
+  output: string,
+  project: Project,
+  introOffsetSeconds = 0,
+) {
+  const shiftedProject =
+    introOffsetSeconds > 0
+      ? {
+          ...project,
+          timeline: {
+            ...project.timeline,
+            tracks: project.timeline.tracks.map((tr) =>
+              tr.kind === 'subtitles'
+                ? {
+                    ...tr,
+                    clips: tr.clips.map((c) => ({
+                      ...c,
+                      start: c.start + Math.round(introOffsetSeconds * project.timeline.fps),
+                    })),
+                  }
+                : tr,
+            ),
+          },
+        }
+      : project;
+  const srt = serializeSubtitles(shiftedProject, 'srt');
   const parent = dirname(output);
   const stem = basename(output, '.mp4');
   const sidecars = (['srt', 'vtt'] as const).map((format) => ({
     output: join(parent, `${stem}.${format}`),
-    content: format === 'srt' ? srt : serializeSubtitles(project, format),
+    content: format === 'srt' ? srt : serializeSubtitles(shiftedProject, format),
   }));
   if (!srt && sidecars.every((entry) => !existsSync(entry.output))) {
     renameSync(partial, output);

@@ -85,6 +85,21 @@ import { VIDEO_FORMAT_IDS, type VideoFormat } from '@core/project/formats';
 import { DataLocation, ensureDataLayout } from './dataDir';
 import { resolveRenderRuntime } from './renderRuntime';
 import { RenderService } from './renderService';
+import {
+  clearBrandIntro,
+  clearBrandLogo,
+  getBrandState,
+  saveBrandIntroFile,
+  saveBrandLogoPng,
+  updateBrandSettings,
+} from './brandStore';
+import {
+  generateProjectPosts,
+  loadProjectPosts,
+  quoteProjectPosts,
+  saveProjectPosts,
+} from './postsService';
+import { BRAND_INTRO_EXTENSIONS, BRAND_LOGO_EXTENSIONS } from '@core/brand';
 import { moveDataDirectory } from './dataMove';
 import { SettingsStore } from './settings-store';
 import { ProviderError } from '../providers';
@@ -1231,6 +1246,182 @@ function registerIpc(): void {
   });
 
   ipcMain.handle(IPC.cancelRender, () => renders.cancel());
+
+  async function rasterizeImageToPng(
+    filePath: string,
+    maxEdge: number,
+  ): Promise<{ png: Buffer; width: number; height: number }> {
+    const ext = extname(filePath).toLowerCase();
+    if (ext === '.svg') {
+      const svgBase64 = readFileSync(filePath).toString('base64');
+      const win = new BrowserWindow({
+        show: false,
+        width: maxEdge,
+        height: maxEdge,
+        transparent: true,
+        frame: false,
+        useContentSize: true,
+        webPreferences: {
+          sandbox: true,
+          contextIsolation: true,
+          nodeIntegration: false,
+        },
+      });
+      try {
+        const html = `<!doctype html><html><body style="margin:0;padding:0;background:transparent;overflow:hidden;"><img id="i" src="data:image/svg+xml;base64,${svgBase64}" style="max-width:${maxEdge}px;max-height:${maxEdge}px;display:block;"/></body></html>`;
+        await win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
+        const box = (await win.webContents.executeJavaScript(
+          `new Promise((resolve) => {
+            const img = document.getElementById('i');
+            const done = () => {
+              const r = img.getBoundingClientRect();
+              resolve({ w: Math.max(1, Math.round(r.width)), h: Math.max(1, Math.round(r.height)) });
+            };
+            if (img.complete && img.naturalWidth > 0) done();
+            else { img.onload = done; img.onerror = () => resolve({ w: 0, h: 0 }); }
+          })`,
+        )) as { w: number; h: number };
+        if (!box.w || !box.h)
+          throw new AppError('unsupportedFormat', 'SVG image could not be decoded');
+        const captured = await win.webContents.capturePage({
+          x: 0,
+          y: 0,
+          width: box.w,
+          height: box.h,
+        });
+        return { png: captured.toPNG(), width: box.w, height: box.h };
+      } finally {
+        win.destroy();
+      }
+    }
+    const image = nativeImage.createFromPath(filePath);
+    if (image.isEmpty()) throw new AppError('unsupportedFormat', 'Image file could not be read');
+    const { width, height } = image.getSize();
+    const scaled =
+      Math.max(width, height) > maxEdge
+        ? image.resize(width >= height ? { width: maxEdge } : { height: maxEdge })
+        : image;
+    const finalSize = scaled.getSize();
+    return { png: scaled.toPNG(), width: finalSize.width, height: finalSize.height };
+  }
+
+  ipcMain.handle(IPC.brandGet, async () => {
+    try {
+      return { ok: true, value: await getBrandState(dataDir) };
+    } catch (error) {
+      return asError(error);
+    }
+  });
+
+  ipcMain.handle(IPC.brandUpdate, async (_event, patch: unknown) => {
+    try {
+      updateBrandSettings(dataDir, patch);
+      return { ok: true, value: await getBrandState(dataDir) };
+    } catch (error) {
+      return asError(error);
+    }
+  });
+
+  ipcMain.handle(IPC.brandUploadLogo, async (event, title: unknown) => {
+    try {
+      const win = BrowserWindow.fromWebContents(event.sender);
+      const options = {
+        title: typeof title === 'string' ? title.slice(0, 120) : undefined,
+        properties: ['openFile' as const],
+        filters: [{ name: 'Logo', extensions: [...BRAND_LOGO_EXTENSIONS] }],
+      };
+      const picked = win
+        ? await dialog.showOpenDialog(win, options)
+        : await dialog.showOpenDialog(options);
+      if (picked.canceled || !picked.filePaths[0]) return { ok: true, value: null };
+      const filePath = picked.filePaths[0];
+      if (statSync(filePath).size > 20 * 1024 * 1024)
+        throw new AppError('unsupportedFormat', 'Logo file is larger than 20 MB');
+      const { png, width, height } = await rasterizeImageToPng(filePath, 1024);
+      saveBrandLogoPng(dataDir, png, basename(filePath), { width, height });
+      log().event({
+        category: 'action',
+        message: 'brand logo uploaded',
+        data: { name: basename(filePath) },
+      });
+      return { ok: true, value: await getBrandState(dataDir) };
+    } catch (error) {
+      return asError(error);
+    }
+  });
+
+  ipcMain.handle(IPC.brandClearLogo, async () => {
+    try {
+      clearBrandLogo(dataDir);
+      log().event({ category: 'action', message: 'brand logo cleared' });
+      return { ok: true, value: await getBrandState(dataDir) };
+    } catch (error) {
+      return asError(error);
+    }
+  });
+
+  ipcMain.handle(IPC.brandUploadIntro, async (event, title: unknown) => {
+    try {
+      const win = BrowserWindow.fromWebContents(event.sender);
+      const options = {
+        title: typeof title === 'string' ? title.slice(0, 120) : undefined,
+        properties: ['openFile' as const],
+        filters: [{ name: 'Intro', extensions: [...BRAND_INTRO_EXTENSIONS] }],
+      };
+      const picked = win
+        ? await dialog.showOpenDialog(win, options)
+        : await dialog.showOpenDialog(options);
+      if (picked.canceled || !picked.filePaths[0]) return { ok: true, value: null };
+      const runtime = resolveRenderRuntime({
+        packaged: app.isPackaged,
+        resourcesPath: process.resourcesPath,
+        projectRoot: join(__dirname, '..', '..'),
+      });
+      await saveBrandIntroFile(dataDir, picked.filePaths[0], {
+        binariesDirectory: runtime.binariesDirectory,
+        rasterizeImage: (path) => rasterizeImageToPng(path, 1920),
+      });
+      log().event({
+        category: 'action',
+        message: 'brand intro uploaded',
+        data: { name: basename(picked.filePaths[0]) },
+      });
+      return { ok: true, value: await getBrandState(dataDir) };
+    } catch (error) {
+      return asError(error);
+    }
+  });
+
+  ipcMain.handle(IPC.brandClearIntro, async () => {
+    try {
+      clearBrandIntro(dataDir);
+      log().event({ category: 'action', message: 'brand intro cleared' });
+      return { ok: true, value: await getBrandState(dataDir) };
+    } catch (error) {
+      return asError(error);
+    }
+  });
+
+  ipcMain.handle(IPC.postsLoad, (_event, projectFile: unknown) =>
+    aiResult(async () => loadProjectPosts(dataDir, z.string().max(4096).parse(projectFile))),
+  );
+
+  ipcMain.handle(IPC.postsQuote, (_event, request: unknown) =>
+    aiResult(async () => quoteProjectPosts(dataDir, aiService(), request)),
+  );
+
+  ipcMain.handle(IPC.postsGenerate, (_event, request: unknown, approvedUsd: unknown) =>
+    aiResult(async () => {
+      const approved = z.number().nonnegative().parse(approvedUsd);
+      const quote = quoteProjectPosts(dataDir, aiService(), request);
+      if (quote.usd > approved + 1e-6) throw new ProviderError('invalid');
+      return generateProjectPosts(dataDir, aiService(), request);
+    }),
+  );
+
+  ipcMain.handle(IPC.postsSave, (_event, projectFile: unknown, data: unknown) =>
+    aiResult(async () => saveProjectPosts(dataDir, z.string().max(4096).parse(projectFile), data)),
+  );
 
   ipcMain.on(IPC.logWrite, (_event, input: unknown) => {
     // Validation and redaction happen inside the logger.

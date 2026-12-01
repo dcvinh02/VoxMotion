@@ -13,7 +13,7 @@ import { useTranslation } from 'react-i18next';
 import { Player, type PlayerRef } from '@remotion/player';
 import { Html5Audio, Sequence } from 'remotion';
 import { VoxVideo } from '../../../render/composition/VoxVideo';
-import type { VoxVideoProps } from '../../../render/compositionProps';
+import type { BrandLogoOverlayProp, VoxVideoProps } from '../../../render/compositionProps';
 import { VIDEO_FORMATS } from '@core/project/formats';
 import { audioPlan } from '@core/project/audio';
 import {
@@ -607,9 +607,35 @@ export function TimelineEditor({
   const task = useTask(taskId);
   const busy = task?.status === 'running';
   const [live, setLive] = useState<Project>();
+  const [brandLogo, setBrandLogo] = useState<BrandLogoOverlayProp>();
   const player = useRef<PlayerRef>(null);
   const scrubRaf = useRef(0);
   const rulerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let active = true;
+    void api
+      .brandGet()
+      .then((res) => {
+        if (!active || !res.ok) return;
+        const { settings, logoPreviewUrl } = res.value;
+        if (settings.logo.enabled && logoPreviewUrl) {
+          setBrandLogo({
+            src: logoPreviewUrl,
+            x: settings.logo.x,
+            y: settings.logo.y,
+            scale: settings.logo.scale,
+            opacity: settings.logo.opacity,
+          });
+        } else {
+          setBrandLogo(undefined);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [api]);
 
   const history = session?.history;
   const project = live ?? history?.current;
@@ -619,8 +645,11 @@ export function TimelineEditor({
   const dirty = !!session && session.history.current !== session.saved;
 
   const playerInputProps = useMemo<VoxVideoProps | undefined>(
-    () => (project && session ? { project, assetBaseUrl: session.base } : undefined),
-    [project, session],
+    () =>
+      project && session
+        ? { project, assetBaseUrl: session.base, ...(brandLogo ? { brandLogo } : {}) }
+        : undefined,
+    [project, session, brandLogo],
   );
 
   useEffect(() => {

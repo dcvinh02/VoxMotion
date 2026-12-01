@@ -34,10 +34,16 @@ import type {
 import type {
   AppSettings,
   BootstrapInfo,
+  BrandSettingsPatch,
+  BrandState,
   DataInfo,
   DialogLabels,
   IpcResult,
   MoveProgress,
+  PostGenerateRequest,
+  PostProjectContext,
+  PostsQuote,
+  SavedPosts,
   SettingsPatch,
 } from '../core/index';
 import type { LogInput, LogPage, LogQuery } from '../logging/events';
@@ -158,6 +164,20 @@ export interface VoxMotionApi {
   renderDemo(format: VideoFormat): Promise<IpcResult<DemoRenderResult>>;
   cancelRender(): Promise<void>;
   onRenderProgress(listener: (progress: RenderProgress) => void): () => void;
+
+  /** Brand Kit (manual upload only — logo overlay & intro media). */
+  brandGet(): Promise<IpcResult<BrandState>>;
+  brandUpdate(patch: BrandSettingsPatch): Promise<IpcResult<BrandState>>;
+  brandUploadLogo(title?: string): Promise<IpcResult<BrandState | null>>;
+  brandClearLogo(): Promise<IpcResult<BrandState>>;
+  brandUploadIntro(title?: string): Promise<IpcResult<BrandState | null>>;
+  brandClearIntro(): Promise<IpcResult<BrandState>>;
+
+  /** Multi-platform AI social posts generator & draft persistence per project. */
+  postsLoad(projectFile: string): Promise<AiResult<PostProjectContext>>;
+  postsQuote(request: PostGenerateRequest): Promise<AiResult<PostsQuote>>;
+  postsGenerate(request: PostGenerateRequest, approvedUsd: number): Promise<AiResult<SavedPosts>>;
+  postsSave(projectFile: string, data: SavedPosts): Promise<AiResult<SavedPosts>>;
 }
 
 declare global {

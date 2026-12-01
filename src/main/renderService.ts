@@ -14,6 +14,7 @@ import {
   type RenderResult,
 } from '@render/renderProject';
 import { appendRunLog, exportFileFor, prepareDemoProject, recordExport } from './demoProject';
+import { resolveRenderBrand } from './brandStore';
 import type { RenderRuntime } from './renderRuntime';
 import type { WorkerJob, WorkerMessage } from './renderWorker';
 
@@ -104,6 +105,7 @@ export class RenderService {
         bundleDir: runtime.bundleDir,
         browserExecutable: runtime.browserExecutable,
         binariesDirectory: runtime.binariesDirectory,
+        brand: resolveRenderBrand(this.options.dataDir()),
       };
       const result = await this.runWorker(job, tmpDir);
       recordExport(folder, format);

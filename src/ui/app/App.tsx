@@ -1,6 +1,8 @@
 import { ScriptPage } from './projects/ScriptPage';
 import { StudioWindow } from './projects/StudioWindow';
 import { LibraryPage } from './library/LibraryPage';
+import { BrandPage } from './brand/BrandPage';
+import { PostsPage } from './posts/PostsPage';
 import { Suspense, useCallback, useEffect, useMemo } from 'react';
 import { I18nextProvider, useTranslation } from 'react-i18next';
 import type { i18n } from 'i18next';
@@ -184,6 +186,10 @@ function Shell({
     page = <ScriptPage api={api} mock={mockMode} />;
   } else if (route === 'library') {
     page = <LibraryPage api={api} />;
+  } else if (route === 'brand') {
+    page = <BrandPage api={api} />;
+  } else if (route === 'posts') {
+    page = <PostsPage api={api} />;
   } else if (route === 'costs') {
     page = <AiSettings api={api} costs />;
   } else if (route === 'settings') {
