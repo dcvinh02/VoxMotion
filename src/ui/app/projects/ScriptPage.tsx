@@ -184,6 +184,28 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
     loadProjects();
   }, [loadProjects, file]);
 
+  useEffect(() => {
+    if (!file || state || step === 1 || step === 3) return;
+    let active = true;
+    void api
+      .scriptEdit(file, { action: 'open' })
+      .then((res) => {
+        if (active && res.ok && res.data.kind === 'project') accept(res.data.project);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [api, file, state, step, accept]);
+
+  // Sleep/release cached library thumbnails when entering Timeline (Step 4) so memory stays focused on the NLE.
+  useEffect(() => {
+    if (step !== 4) return;
+    thumbLoaded.current.clear();
+    const id = requestAnimationFrame(() => setAssetThumbs({}));
+    return () => cancelAnimationFrame(id);
+  }, [step]);
+
   const showHub = !file && !creating && projects.length > 0;
   const showComposer = (!file && (creating || projects.length === 0)) || (!!file && step === 0);
 
@@ -638,9 +660,9 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
         </nav>
       )}
 
-      {/* ACTIVE PROJECT: Script (Step 1) & Voice (Step 3) */}
-      {file && (
-        <div hidden={step !== 1 && step !== 3} className="vm-panel-in">
+      {/* ACTIVE PROJECT: Script (Step 1) & Voice (Step 3) — unmounted on Timeline so memory sleeps cleanly */}
+      {file && (step === 1 || step === 3) && (
+        <div className="vm-panel-in">
           <ScriptEditor
             key={file}
             api={api}

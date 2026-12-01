@@ -1,7 +1,7 @@
 import { Dialog } from '../../components/Dialog';
 import type { VoiceProgress } from '../../../core/project/scriptEditor';
 import { PronunciationEditor } from '../settings/PronunciationCard';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { VIENEU_MODEL_ID, VIENEU_PROVIDER_ID, VIENEU_VOICES, type VieNeuStatus } from '@core/index';
 import { routeHref } from '../routes';
@@ -181,6 +181,40 @@ export function ScriptEditor({
   });
   const [sample, setSample] = useState('');
   const [audio, setAudio] = useState('');
+  const [playingSceneId, setPlayingSceneId] = useState('');
+  const sceneAudioRef = useRef<HTMLAudioElement | null>(null);
+  const stopSceneAudio = useCallback(() => {
+    if (sceneAudioRef.current) {
+      sceneAudioRef.current.pause();
+      sceneAudioRef.current.src = '';
+      sceneAudioRef.current = null;
+    }
+    setPlayingSceneId('');
+  }, []);
+  useEffect(() => stopSceneAudio, [stopSceneAudio, file, voiceStep]);
+  async function toggleSceneAudio(sceneId: string) {
+    if (playingSceneId === sceneId) {
+      stopSceneAudio();
+      return;
+    }
+    stopSceneAudio();
+    setPlayingSceneId(sceneId);
+    try {
+      const res = await api.scriptEdit(file, { action: 'sceneAudio', sceneId });
+      if (!res.ok || res.data.kind !== 'audio') {
+        setPlayingSceneId('');
+        if (!res.ok) setError(res.error);
+        return;
+      }
+      const el = new Audio(res.data.data);
+      sceneAudioRef.current = el;
+      el.onended = () => setPlayingSceneId((cur) => (cur === sceneId ? '' : cur));
+      el.onerror = () => setPlayingSceneId((cur) => (cur === sceneId ? '' : cur));
+      await el.play();
+    } catch {
+      setPlayingSceneId('');
+    }
+  }
   const [version, setVersion] = useState('');
   const [note, setNote] = useState('');
   const [quote, setQuote] = useState<Quote>();
@@ -1596,20 +1630,43 @@ export function ScriptEditor({
                           />
                         </div>
                       </div>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        disabled={busy || dirty || !project.approved}
-                        onClick={() =>
-                          perform({
-                            action: 'recording',
-                            sceneId: scene.id,
-                            revision: project.revision,
-                          })
-                        }
-                      >
-                        {t('scriptEditor.recording')}
-                      </Button>
+                      <div className="vm-voice-scene__actions">
+                        {readyScene && (
+                          <Button
+                            size="sm"
+                            variant={playingSceneId === scene.id ? 'primary' : 'secondary'}
+                            icon={
+                              <Icon
+                                name={playingSceneId === scene.id ? 'close' : 'play'}
+                                size={13}
+                              />
+                            }
+                            data-testid={`voice-play-${scene.id}`}
+                            disabled={busy}
+                            onClick={() => void toggleSceneAudio(scene.id)}
+                          >
+                            {t(
+                              playingSceneId === scene.id
+                                ? 'scriptEditor.voiceStudio.stopScene'
+                                : 'scriptEditor.voiceStudio.playScene',
+                            )}
+                          </Button>
+                        )}
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          disabled={busy || dirty || !project.approved}
+                          onClick={() =>
+                            perform({
+                              action: 'recording',
+                              sceneId: scene.id,
+                              revision: project.revision,
+                            })
+                          }
+                        >
+                          {t('scriptEditor.recording')}
+                        </Button>
+                      </div>
                     </li>
                   );
                 })}

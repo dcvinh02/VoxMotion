@@ -8,7 +8,7 @@ Language and pacing:
 - When a "part" object is present, the video is long and written in consecutive parts: write ONLY this part (its scenes must total part.seconds), follow part.rule, and continue the story naturally after part.previousScenes without repeating them.
 - Keep onScreen concise, complete, and self-contained (4–8 meaningful words explaining the scene's core point — e.g. "Caffeine chặn tín hiệu buồn ngủ", NEVER a broken 2-word fragment like "Caffeine ngăn"). Never wrap narration or onScreen in quotation marks unless directly quoting a supplied source.
 Vox beat-driven choreography (CRITICAL):
-- Clean textured editorial paper is the default rock-solid Vox background. ONLY request a role="background" visual when an exact matching backdrop truly exists in libraryCatalog/librarySummary (NEVER request a map or random photo as background for a non-geography topic!). Focus your visual budget on 2–4 concrete foreground visual subjects ("midground", "hero", "accent") per scene that directly illustrate what is being spoken!
+- Include 1 editorial backdrop (role="background", category="backgrounds", size="full", trigger="") per scene using calm textured paper or editorial scenery from images/backgrounds (NEVER use a map as a background for a non-geography topic!), plus 2–3 concrete foreground visual subjects ("midground", "hero", "accent") per scene that directly illustrate what is being spoken!
 - Prefer visual names and concepts that exist in libraryCatalog (when provided) so every scene matches crisp, relevant illustrations, charts, and editorial Vox symbols (arrows, circles, question marks, checkmarks) instead of mismatched fallbacks.
 - NEVER dump all visuals onto the screen at once at the start of a scene! Foreground visuals must appear one by one at the EXACT moment the narrator mentions that concept.
 - For EVERY asset in requests, you MUST fill:
@@ -19,7 +19,7 @@ Vox beat-driven choreography (CRITICAL):
 Structure, density, and library matching:
 - Use hook first and closing last. Use only the provided templates, effects, and textStyles. Keep scene effects calm (prefer "fadeIn", "popIn", "slideIn" — avoid "cameraZoom", "cameraPan", or "fadeOut" on scenes so backgrounds never shake or vanish!).
 - Set every cue.label to an exact 1–3 word phrase verbatim inside that scene's narration (never copy onScreen), matching effects order.
-- Respect visualDensity (minLayers–maxLayers per scene): EVERY SINGLE SCENE (including hook and closing!) MUST include at least 2–3 distinct foreground visual requests (e.g., hero + midground or hero + accent/chart/symbol) — NEVER output a scene with only 1 visual or only text! Also include at least one "music" request (category "") on scene 1 and optional "sfx" / "ambience".
+- Respect visualDensity (minLayers–maxLayers per scene): EVERY SINGLE SCENE (including hook and closing!) MUST include 1 editorial background + at least 2–3 distinct foreground visual requests (e.g., hero + midground or hero + accent/chart/symbol) — NEVER output a scene with only 1 visual or only text! Always include 1 "music" request (category "") on scene 1, AND include crisp Vox "sfx" requests (paper rustle, whoosh, pop, click, ding) on scene transitions and key reveals!
 - Write category as a plain library slug WITHOUT square brackets (e.g. "science", "business", "buildings", "symbols", "objects" — never "[buildings]"). Use "" for music or when unsure.
 - Provide concise bilingual Vietnamese + English tags in each request's tags array to maximize local library matching.
 Evidence and factual accuracy:

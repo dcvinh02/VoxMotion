@@ -1,5 +1,22 @@
 # VoxMotion – Tiến độ
 
+## Nâng cấp Timeline Pro NLE mượt mà, thuộc tính lớp phản hồi trực tiếp, nút nghe từng cảnh, dấu tích stepper & tự động gắn Nền + SFX (2026-12-02) ✅
+
+- **Dấu tích hoàn thành stepper tinh gọn & nút Nghe thử từng cảnh giọng đọc (`ScriptPage.css`, `ScriptEditor.tsx`, `src/main/scriptEditor.ts`):**
+  - Thiết kế lại huy hiệu bước hoàn thành dạng chấm xanh ngọc chuyển sắc kèm dấu tích đậm sắc nét và hiệu ứng phát sáng nhẹ.
+  - Bổ sung lệnh `action: 'sceneAudio'` và nút **Nghe thử / Dừng** ngay trên từng thẻ cảnh đã có giọng đọc trong Bước 3 để nghe kiểm tra từng phân đoạn độc lập.
+- **Thiết kế lại Phòng dựng Timeline chuẩn NLE mượt mà, giảm lag 13× & tập trung bộ nhớ (`TimelineEditor.tsx`, `TimelineEditor.css`, `ScriptPage.tsx`):**
+  - Ghi nhớ (`useMemo`) `inputProps` cho Remotion `<Player>`, tách `TrackRows` và `Wave` bằng `React.memo`, hợp nhất kim playhead thành một lớp phủ duy nhất (`pointer-events: none`) kèm thanh thước thời gian cao 36px kéo trượt mượt 60fps bằng `requestAnimationFrame` — không còn khựng hay bấm trượt nhầm vào clip.
+  - Tự động giải phóng `ScriptEditor` và bộ nhớ thumbnail khi mở Bước 4 (Timeline) để dồn bộ nhớ và CPU cho phòng dựng.
+  - Benchmark 300 clip / 5 phút giảm từ **237,9 ms** xuống còn **18,0 ms** (nhanh hơn **13,2×**).
+- **Thuộc tính lớp phản hồi trực tiếp & đầy đủ thông số + Bộ chọn Thay lớp có thumbnail & tìm kiếm (`TimelineEditor.tsx`, `VoxVideo.tsx`):**
+  - Sửa lỗi khiến chỉnh `X/Y/Scale/Rotation/Opacity` trên lớp Chữ (`StyledTitle`) hoặc ảnh phủ kín nền (`PaperShape` cover) không đổi trực tiếp trên khung hình; áp dụng trực tiếp vào `clip.transform` khi chưa đặt keyframe (vẫn hỗ trợ thêm/xóa keyframe chủ động).
+  - Bổ sung thanh kéo `ScrubBar` mượt + ô số cho Vị trí X/Y, Tỷ lệ, Xoay, Độ mờ, Lật ngang/dọc, Hiệu ứng vào (`Pop`/`Slide`/`Fade`/Không), Chuyển động nền (`Tĩnh`/`Breathe`/`Float`/`Sway`), Nội dung & kiểu/màu chữ trực tiếp, Âm lượng/Fade/Lặp lại và Độ đậm vân giấy; thêm bộ chọn **Thêm loại lớp** cho mọi loại track (`Cảnh`, `Hình`, `Chữ`, `Phụ đề`, `Giọng`, `Nhạc nền`, `SFX`, `Ambience`) và nút **Thêm chữ** nhanh.
+  - Thay danh sách chữ ở nút **Thay lớp** và thư viện bên trái (4 tab _Hình ảnh_, _Nền_, _Nhạc & SFX_, _Kiểu chữ_) thành lưới **thumbnail thu nhỏ** trên nền giấy ấm kèm thanh tìm kiếm rõ ràng.
+- **Tự động bổ sung Nền editorial & SFX chuẩn Vox (`src/main/scriptDraft.ts`, `src/main/scriptPrompt.v1.ts`):**
+  - Gỡ bỏ đoạn bỏ qua `role === 'background'`, bật fallback cho `sfx` và tự động ghép ảnh nền editorial (`images/backgrounds`), hiệu ứng âm thanh Vox (`paper`/`whoosh`/`pop`/`click`/`ding`) cùng nhạc nền nhẹ khi kho đã có tài nguyên duyệt.
+- **Kiểm thử & nghiệm thu trực quan:** `format`, `typecheck`, `lint`, `vitest` (53/53 tệp, 1.061/1.061 bài), `build`, `scripts/test-main-flow.mjs` (MAE 4,33; 300 clip / 5 phút seek 18,0 ms) và đối chiếu trực quan ảnh chụp Step 3 + Timeline Pro NLE + hộp Thay lớp có thumbnail.
+
 ## Nâng cấp tạo giọng thật, thanh tiến trình từng cảnh, mô hình ElevenLabs v3/v4 trực tiếp & thiết kế lại Kịch bản + Tài nguyên (2026-12-02) ✅
 
 - **Tạo giọng thật chặt chẽ & không trả kết quả giả khi ElevenLabs lỗi (`src/main/index.ts`, `ScriptEditor.tsx`):**

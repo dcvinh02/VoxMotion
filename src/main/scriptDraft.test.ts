@@ -277,3 +277,48 @@ it('supports 15-minute scripts via chunked parts, repairs minor duration drift, 
   ).rejects.toThrow('cancelled');
   expect(neverCalled).not.toHaveBeenCalled();
 });
+
+it('auto-enriches scenes with editorial backgrounds, Vox SFX, and music when approved in library', async () => {
+  const bgCat = store.categories().find((c) => c.slug === 'backgrounds')!;
+  const sfxCat = store.categories().find((c) => c.path.includes('audio/sfx'))!;
+  const musicCat = store.categories().find((c) => c.path.includes('audio/music'))!;
+  store.upsert([
+    {
+      path: bgCat.path + '/paper-cream.png',
+      categoryId: bgCat.id,
+      kind: 'image',
+      name: 'Paper Cream Backdrop',
+      labels: { en: ['paper', 'background'], vi: ['giấy', 'nền'] },
+      review: 'approved',
+    },
+    {
+      path: sfxCat.path + '/paper-whoosh.wav',
+      categoryId: sfxCat.id,
+      kind: 'sfx',
+      name: 'Paper Whoosh',
+      labels: { en: ['paper', 'whoosh'], vi: ['giấy'] },
+      review: 'approved',
+    },
+    {
+      path: musicCat.path + '/calm-bed.ogg',
+      categoryId: musicCat.id,
+      kind: 'music',
+      name: 'Calm Editorial',
+      labels: { en: ['calm'], vi: ['nhẹ'] },
+      review: 'approved',
+    },
+  ]);
+  const generateFor = vi.fn().mockResolvedValue(response(good));
+  const result = await generateScript(brief, store, { generateFor });
+  expect(
+    result.scenes[0]?.requests.some(
+      (r, i) => r.role === 'background' && result.scenes[0]?.matches[i],
+    ),
+  ).toBe(true);
+  expect(
+    result.scenes[0]?.requests.some((r, i) => r.kind === 'sfx' && result.scenes[0]?.matches[i]),
+  ).toBe(true);
+  expect(
+    result.scenes[0]?.requests.some((r, i) => r.kind === 'music' && result.scenes[0]?.matches[i]),
+  ).toBe(true);
+});

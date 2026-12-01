@@ -1,13 +1,14 @@
 import { TEXT_STYLES, type TextStyle } from '@core/textStyles';
 import { PAPER_MATERIALS } from '@core/paper';
 import { SUBTITLE_STYLES } from '@core/project/subtitles';
-type SubtitleStyle = (typeof SUBTITLE_STYLES)[number];
+import { motionName, MOTIONS } from '@core/motion';
 import { useRunTask, useTask } from '../../feedback/TaskContext';
 import { TaskProgress } from '../../feedback/TaskProgress';
 import { text } from '../../feedback/types';
 import { Dialog } from '../../components/Dialog';
 import { Button } from '../../components/Button';
-import { useState, useEffect, useMemo, useRef } from 'react';
+import { Icon } from '../../components/Icon';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Player, type PlayerRef } from '@remotion/player';
 import { Html5Audio, Sequence } from 'remotion';
@@ -16,6 +17,7 @@ import type { VoxVideoProps } from '../../../render/compositionProps';
 import { VIDEO_FORMATS } from '@core/project/formats';
 import { audioPlan } from '@core/project/audio';
 import {
+  TRACK_KINDS,
   TrackSchema,
   timelineProblems,
   type Clip,
@@ -39,7 +41,11 @@ import type { VoxMotionApi } from '../../../preload/api';
 import type { AiError } from '@core/ai';
 import './TimelineEditor.css';
 
-function Preview(props: VoxVideoProps) {
+type SubtitleStyle = (typeof SUBTITLE_STYLES)[number];
+type DrawerTab = 'visual' | 'backgrounds' | 'audio' | 'text';
+type InspectorTab = 'layer' | 'scene';
+
+const Preview = memo(function Preview(props: VoxVideoProps) {
   const sounds = useMemo(() => audioPlan(props.project).clips, [props.project]);
   const fps = props.project.timeline.fps;
   return (
@@ -62,7 +68,7 @@ function Preview(props: VoxVideoProps) {
       ))}
     </>
   );
-}
+});
 
 const types: Record<TrackKind, LibraryAsset['kind'][]> = {
   visual: ['svg', 'image', 'map'],
@@ -75,8 +81,9 @@ const types: Record<TrackKind, LibraryAsset['kind'][]> = {
   ambience: ['ambience'],
 };
 
-const DRAWER_KINDS: Record<'visual' | 'audio' | 'text', LibraryAsset['kind'][]> = {
+const DRAWER_KINDS: Record<DrawerTab, LibraryAsset['kind'][]> = {
   visual: ['svg', 'image', 'map'],
+  backgrounds: ['image', 'svg'],
   audio: ['music', 'sfx', 'ambience'],
   text: ['text-style'],
 };
@@ -88,6 +95,10 @@ function mediaUrl(base: string, file: string) {
   return base + file.split('/').map(encodeURIComponent).join('/');
 }
 
+function thumbSrc(raw: string) {
+  return raw.startsWith('data:') ? raw : `data:image/png;base64,${raw}`;
+}
+
 function formatTimecode(frame: number, fps: number) {
   const totalSec = Math.floor(frame / Math.max(1, fps));
   const mins = Math.floor(totalSec / 60);
@@ -96,9 +107,356 @@ function formatTimecode(frame: number, fps: number) {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${String(rem).padStart(2, '0')}`;
 }
 
-const commands = ['split', 'duplicate', 'delete', 'lock', 'hide', 'mute', 'replace'] as const;
+function rulerLabel(sec: number) {
+  return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+}
+
+function formatFrameCounter(frame: number, duration: number, fps: number) {
+  return `${frame} / ${Math.max(0, duration - 1)} · ${formatTimecode(frame, fps)}`;
+}
+
+function formatResolutionPill(format: string, width: number, height: number) {
+  return `${format} · ${width}×${height}`;
+}
+
+function trackLabel(base: string, kind: TrackKind, depth: number) {
+  return kind === 'visual' ? `${base} ${depth}` : base;
+}
+
+function clamp(v: number, min: number, max: number) {
+  return Math.min(max, Math.max(min, v));
+}
+
+function applyPoseValues(clip: Clip, local: number, values: Partial<Pose>) {
+  for (const [key, value] of Object.entries(values) as [keyof Pose, number][]) {
+    if (clip.keyframes.some((k) => k.param === key)) {
+      keyPose(clip, local, { [key]: value });
+    } else {
+      clip.transform[key] = value;
+    }
+  }
+}
+
+const commands = ['split', 'duplicate', 'replace', 'lock', 'hide', 'mute', 'delete'] as const;
 type Command = (typeof commands)[number];
 const PAPER_IDS = Object.keys(PAPER_MATERIALS);
+type EntranceOption = 'none' | 'popIn' | 'slideIn' | 'fadeIn';
+type BreathingOption = 'none' | 'breathe' | 'float' | 'sway';
+
+/** Sleek drag-scrubbing bar + numeric input that never collides with DOM input[type=range] order. */
+function ScrubBar({
+  label,
+  value,
+  min,
+  max,
+  step,
+  disabled,
+  displayMultiplier = 1,
+  decimals = 0,
+  onPreview,
+  onCommit,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  disabled?: boolean;
+  displayMultiplier?: number;
+  decimals?: number;
+  onPreview?: (v: number) => void;
+  onCommit: (v: number) => void;
+}) {
+  const pct = clamp(((value - min) / Math.max(0.0001, max - min)) * 100, 0, 100);
+  const shown = Number((value * displayMultiplier).toFixed(decimals));
+
+  function valueFromClientX(el: HTMLElement, clientX: number) {
+    const rect = el.getBoundingClientRect();
+    const ratio = clamp((clientX - rect.left) / Math.max(1, rect.width), 0, 1);
+    const raw = min + ratio * (max - min);
+    return Number((Math.round(raw / step) * step).toFixed(4));
+  }
+
+  return (
+    <div className="vm-scrub">
+      <div className="vm-scrub__head">
+        <span className="vm-scrub__label">{label}</span>
+        <input
+          className="vm-scrub__num"
+          type="number"
+          aria-label={label}
+          disabled={disabled}
+          step={Number((step * displayMultiplier).toFixed(3))}
+          value={shown}
+          onChange={(e) => {
+            const raw = e.target.valueAsNumber;
+            if (!Number.isFinite(raw)) return;
+            onCommit(clamp(raw / displayMultiplier, min, max));
+          }}
+        />
+      </div>
+      <div
+        role="slider"
+        tabIndex={disabled ? -1 : 0}
+        aria-label={label}
+        aria-valuemin={min}
+        aria-valuemax={max}
+        aria-valuenow={Number(value.toFixed(3))}
+        className={`vm-scrub__track${disabled ? ' is-disabled' : ''}`}
+        onPointerDown={(e) => {
+          if (disabled) return;
+          e.preventDefault();
+          const el = e.currentTarget;
+          el.setPointerCapture(e.pointerId);
+          let latest = valueFromClientX(el, e.clientX);
+          (onPreview ?? onCommit)(latest);
+          el.onpointermove = (ev) => {
+            latest = valueFromClientX(el, ev.clientX);
+            (onPreview ?? onCommit)(latest);
+          };
+          el.onpointerup = () => {
+            el.onpointermove = null;
+            el.onpointerup = null;
+            onCommit(latest);
+          };
+          el.onpointercancel = () => {
+            el.onpointermove = null;
+            el.onpointerup = null;
+            onCommit(value);
+          };
+        }}
+        onKeyDown={(e) => {
+          if (disabled) return;
+          if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
+            e.preventDefault();
+            onCommit(clamp(value - step, min, max));
+          } else if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            onCommit(clamp(value + step, min, max));
+          }
+        }}
+      >
+        <span className="vm-scrub__fill" style={{ width: `${pct}%` }} />
+        <span className="vm-scrub__thumb" style={{ left: `${pct}%` }} />
+      </div>
+    </div>
+  );
+}
+
+const waves = new Map<string, Promise<string>>();
+const Wave = memo(function Wave({ src }: { src: string }) {
+  const [path, setPath] = useState('');
+  useEffect(() => {
+    let active = true;
+    let task = waves.get(src);
+    if (!task) {
+      task = (async () => {
+        const ctx = new AudioContext();
+        try {
+          const data = await ctx.decodeAudioData(await (await fetch(src)).arrayBuffer());
+          const samples = data.getChannelData(0);
+          return Array.from({ length: 64 }, (_, i) => {
+            let peak = 0;
+            const start = Math.floor((i * samples.length) / 64);
+            const end = Math.floor(((i + 1) * samples.length) / 64);
+            for (let j = start; j < end; j += Math.max(1, Math.floor((end - start) / 96)))
+              peak = Math.max(peak, Math.abs(samples[j]!));
+            return 'M' + i + ' ' + (10 - peak * 10) + 'v' + peak * 20;
+          }).join(' ');
+        } finally {
+          await ctx.close();
+        }
+      })();
+      waves.set(src, task);
+    }
+    void task.then(
+      (p) => active && setPath(p),
+      () => {},
+    );
+    return () => {
+      active = false;
+    };
+  }, [src]);
+  return (
+    <svg aria-hidden viewBox="0 0 64 20" preserveAspectRatio="none">
+      <path d={path} stroke="currentColor" />
+    </svg>
+  );
+});
+
+/** Memoized multi-track list so playhead scrubbing never re-renders 300 clip elements! */
+const TrackRows = memo(function TrackRows({
+  tracks,
+  assets,
+  baseUrl,
+  duration,
+  selected,
+  onSelectClip,
+  onSeekFrame,
+  onOpenPicker,
+  onReorderVisual,
+  onDropLibraryAsset,
+  onMoveClip,
+  onTrimEdge,
+}: {
+  tracks: Track[];
+  assets: Project['assets'];
+  baseUrl: string;
+  duration: number;
+  selected: string;
+  onSelectClip: (clip: Clip) => void;
+  onSeekFrame: (frame: number) => void;
+  onOpenPicker: (laneId: string, replaceId?: string, start?: number) => void;
+  onReorderVisual: (srcId: string, destId: string) => void;
+  onDropLibraryAsset: (
+    laneId: string,
+    id: number,
+    kind: LibraryAsset['kind'],
+    rawFrame: number,
+  ) => void;
+  onMoveClip: (clipId: string, destLaneId: string, rawFrame: number) => void;
+  onTrimEdge: (
+    e: React.PointerEvent<HTMLElement>,
+    laneId: string,
+    clip: Clip,
+    side: 'left' | 'right',
+  ) => void;
+}) {
+  const { t } = useTranslation();
+  const assetById = useMemo(() => new Map(assets.map((a) => [a.id, a])), [assets]);
+
+  return (
+    <>
+      {tracks.map((l) => (
+        <div className="vm-tl-row" data-kind={l.kind} data-lane={l.id} key={l.id}>
+          <header
+            draggable={l.kind === 'visual'}
+            onDragStart={(e) => e.dataTransfer.setData('text/lane', l.id)}
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              const id = e.dataTransfer.getData('text/lane');
+              if (l.kind === 'visual' && id && id !== l.id) onReorderVisual(id, l.id);
+            }}
+          >
+            <span className="vm-tl-track-title">
+              <span className="vm-tl-track-dot" aria-hidden="true" />
+              <span>{trackLabel(t(`cut.${l.kind}`), l.kind, l.depth)}</span>
+            </span>
+            <button
+              type="button"
+              className="vm-tl-track-add"
+              aria-label={`${t('cut.add')} ${t(`cut.${l.kind}`)}`}
+              onClick={() => onOpenPicker(l.id)}
+            >
+              <Icon name="plus" size={13} />
+            </button>
+          </header>
+          <div
+            className="vm-tl-lane"
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault();
+              const r = e.currentTarget.getBoundingClientRect();
+              const n = ((e.clientX - r.left) / Math.max(1, r.width)) * duration;
+              const raw = e.dataTransfer.getData(LIBRARY_ASSET_MIME);
+              if (raw) {
+                try {
+                  const a = JSON.parse(raw) as { id: number; kind: LibraryAsset['kind'] };
+                  onDropLibraryAsset(l.id, a.id, a.kind, n);
+                } catch {
+                  /* Ignore malformed drag payload */
+                }
+                return;
+              }
+              const id = e.dataTransfer.getData('text/clip');
+              const offset = Number(e.dataTransfer.getData('text/offset'));
+              if (id) onMoveClip(id, l.id, n - offset);
+            }}
+            onClick={(e) => {
+              if (e.target === e.currentTarget) {
+                const r = e.currentTarget.getBoundingClientRect();
+                onSeekFrame(((e.clientX - r.left) / Math.max(1, r.width)) * duration);
+              }
+            }}
+          >
+            {l.clips.map((c) => {
+              const asset = c.assetRef ? assetById.get(c.assetRef) : undefined;
+              const label =
+                asset?.name ||
+                String(
+                  c.props.text ??
+                    (c.props.template as { title?: string })?.title ??
+                    t(`cut.${l.kind}`),
+                );
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  data-id={c.id}
+                  data-start={c.start}
+                  data-duration={c.duration}
+                  data-kind={l.kind}
+                  className={`vm-tl-clip${c.locked ? ' is-locked' : ''}${c.props.muted ? ' is-muted' : ''}`}
+                  data-active={selected === c.id}
+                  title={asset?.name || c.id}
+                  style={{
+                    left: (c.start / duration) * 100 + '%',
+                    width: (c.duration / duration) * 100 + '%',
+                    opacity: c.hidden ? 0.35 : 1,
+                  }}
+                  draggable={!c.locked}
+                  onDragStart={(e) => {
+                    onSelectClip(c);
+                    e.dataTransfer.setData('text/clip', c.id);
+                    e.dataTransfer.setData(
+                      'text/offset',
+                      String(
+                        ((e.clientX - e.currentTarget.getBoundingClientRect().left) /
+                          Math.max(1, e.currentTarget.parentElement!.clientWidth)) *
+                          duration,
+                      ),
+                    );
+                  }}
+                  onClick={() => onSelectClip(c)}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    if (!c.locked) {
+                      onSelectClip(c);
+                      onOpenPicker(l.id, c.id, c.start);
+                    }
+                  }}
+                >
+                  {(['left', 'right'] as const).map((side) => (
+                    <span
+                      key={side}
+                      className={'vm-tl-edge ' + side}
+                      onPointerDown={(e) => {
+                        if (c.locked) return;
+                        onTrimEdge(e, l.id, c, side);
+                      }}
+                    />
+                  ))}
+                  {[...new Set(c.keyframes.map((k) => k.frame))].map((f) => (
+                    <b
+                      key={f}
+                      className="vm-tl-key"
+                      style={{ left: (f / Math.max(1, c.duration)) * 100 + '%' }}
+                    />
+                  ))}
+                  {asset && (asset.type === 'image' || asset.type === 'svg') && (
+                    <img alt="" src={mediaUrl(baseUrl, asset.file)} loading="lazy" />
+                  )}
+                  {asset?.type === 'audio' && <Wave src={mediaUrl(baseUrl, asset.file)} />}
+                  <span className="vm-tl-clip__label">{label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+    </>
+  );
+});
 
 export function TimelineEditor({
   api,
@@ -124,10 +482,12 @@ export function TimelineEditor({
   const [snap, setSnap] = useState(true);
   const [showGuides, setShowGuides] = useState(false);
   const [showChecklist, setShowChecklist] = useState(false);
-  const [drawerTab, setDrawerTab] = useState<'visual' | 'audio' | 'text'>('visual');
+  const [drawerTab, setDrawerTab] = useState<DrawerTab>('visual');
+  const [inspectorTab, setInspectorTab] = useState<InspectorTab>('layer');
   const [drawerQuery, setDrawerQuery] = useState('');
   const [drawerItems, setDrawerItems] = useState<LibraryAsset[]>([]);
-  const [drawerThumbs, setDrawerThumbs] = useState<Record<number, string>>({});
+  const [thumbs, setThumbs] = useState<Record<number, string>>({});
+  const thumbLoaded = useRef(new Set<number>());
   const [query, search] = useState('');
   const [results, setResults] = useState<LibraryAsset[]>([]);
   const [picker, setPicker] = useState<{ lane: string; replace?: string; start: number }>();
@@ -140,6 +500,8 @@ export function TimelineEditor({
   const busy = task?.status === 'running';
   const [live, setLive] = useState<Project>();
   const player = useRef<PlayerRef>(null);
+  const scrubRaf = useRef(0);
+  const rulerRef = useRef<HTMLDivElement>(null);
 
   const history = session?.history;
   const project = live ?? history?.current;
@@ -147,6 +509,11 @@ export function TimelineEditor({
   const lane = cut?.tracks.find((l) => l.clips.some((c) => c.id === selected));
   const clip = lane?.clips.find((c) => c.id === selected);
   const dirty = !!session && session.history.current !== session.saved;
+
+  const playerInputProps = useMemo<VoxVideoProps | undefined>(
+    () => (project && session ? { project, assetBaseUrl: session.base } : undefined),
+    [project, session],
+  );
 
   useEffect(() => {
     onDirty(dirty);
@@ -192,26 +559,40 @@ export function TimelineEditor({
     return () => p.removeEventListener('frameupdate', update);
   }, [session]);
 
+  useEffect(
+    () => () => {
+      if (scrubRaf.current) cancelAnimationFrame(scrubRaf.current);
+    },
+    [],
+  );
+
+  // Load left Media Library items (with background category filter on 'backgrounds' tab).
   useEffect(() => {
     let active = true;
+    if (drawerTab === 'text') return;
+    const queryText =
+      drawerTab === 'backgrounds'
+        ? [drawerQuery.trim(), 'background'].filter(Boolean).join(' ')
+        : drawerQuery;
     void api
       .librarySearch({
-        text: drawerQuery,
+        text: drawerTab === 'backgrounds' && !drawerQuery.trim() ? '' : queryText,
         kinds: DRAWER_KINDS[drawerTab],
         review: 'approved',
-        limit: 40,
+        limit: drawerTab === 'backgrounds' ? 100 : 48,
       })
       .then(
-        async (r) => {
+        (r) => {
           if (!active) return;
-          setDrawerItems(r.items);
-          if (drawerTab === 'visual') {
-            for (const item of r.items) {
-              if (!active) break;
-              const thumb = await api.libraryThumbnail(item.id).catch(() => '');
-              if (active && thumb) setDrawerThumbs((prev) => ({ ...prev, [item.id]: thumb }));
-            }
-          }
+          const items =
+            drawerTab === 'backgrounds'
+              ? r.items.filter((i) =>
+                  /background|giay|paper|backdrop|sky|forest|mountain|desert|sunset/i.test(
+                    `${i.path} ${i.name}`,
+                  ),
+                )
+              : r.items;
+          setDrawerItems(items.length ? items : r.items);
         },
         () => undefined,
       );
@@ -235,49 +616,131 @@ export function TimelineEditor({
     };
   }, [api, pickKind, query]);
 
-  function commit(fn: (d: Project) => void) {
-    if (!history) return;
-    const d = {
-      ...history.current,
-      settings: { ...history.current.settings },
-      assets: [...history.current.assets],
-      timeline: structuredClone(history.current.timeline),
+  // Parallel 4-worker visual thumbnail loader shared by BOTH Left Library Drawer & Replace/Add Picker.
+  const visualThumbIds = useMemo(() => {
+    const ids: number[] = [];
+    const pushVisuals = (list: LibraryAsset[]) => {
+      for (const item of list) {
+        if (['image', 'svg', 'map'].includes(item.kind)) ids.push(item.id);
+      }
     };
-    fn(d);
-    d.timeline.durationInFrames = Math.max(
-      1,
-      ...d.timeline.tracks.flatMap((l) => l.clips.map((c) => c.start + c.duration)),
-    );
-    if (timelineProblems(d).length) {
-      setError('invalid');
-      return;
+    if (drawerTab === 'visual' || drawerTab === 'backgrounds')
+      pushVisuals(drawerItems.slice(0, 48));
+    if (picker) pushVisuals(results.slice(0, 60));
+    return [...new Set(ids)].sort((a, b) => a - b).join(',');
+  }, [drawerTab, drawerItems, picker, results]);
+
+  useEffect(() => {
+    if (!visualThumbIds) return;
+    let active = true;
+    const missing = visualThumbIds
+      .split(',')
+      .map(Number)
+      .filter((id) => id > 0 && !thumbLoaded.current.has(id));
+    if (!missing.length) return;
+    let cursor = 0;
+    async function worker() {
+      while (active && cursor < missing.length) {
+        const id = missing[cursor++]!;
+        const img = await api.libraryThumbnail(id).catch(() => '');
+        if (active && img) {
+          thumbLoaded.current.add(id);
+          setThumbs((prev) => ({ ...prev, [id]: img }));
+        }
+      }
     }
-    setError('');
-    history.push(d);
-    refresh((v) => v + 1);
-  }
+    void Promise.all([worker(), worker(), worker(), worker()]);
+    return () => {
+      active = false;
+    };
+  }, [api, visualThumbIds]);
 
-  function seek(n: number) {
-    const f = Math.min((cut?.durationInFrames ?? 1) - 1, Math.max(0, Math.round(n)));
-    setFrame(f);
-    player.current?.seekTo(f);
-  }
-
-  function change(fn: (c: Clip, l: Track, d: Project) => void, allowLocked = false) {
-    if (!lane || !clip || (clip.locked && !allowLocked)) return;
-    commit((d) => {
-      const l = d.timeline.tracks.find((l) => l.id === lane.id)!;
-      fn(
-        l.clips.find((c) => c.id === clip.id)!,
-        l,
-        d,
+  const commit = useCallback(
+    (fn: (d: Project) => void) => {
+      if (!history) return;
+      const d = {
+        ...history.current,
+        settings: { ...history.current.settings },
+        assets: [...history.current.assets],
+        timeline: structuredClone(history.current.timeline),
+      };
+      fn(d);
+      d.timeline.durationInFrames = Math.max(
+        1,
+        ...d.timeline.tracks.flatMap((l) => l.clips.map((c) => c.start + c.duration)),
       );
+      if (timelineProblems(d).length) {
+        setError('invalid');
+        return;
+      }
+      setError('');
+      setLive(undefined);
+      history.push(d);
+      refresh((v) => v + 1);
+    },
+    [history],
+  );
+
+  const previewDraft = useCallback(
+    (fn: (d: Project) => void) => {
+      if (!history) return;
+      const d = structuredClone(history.current);
+      fn(d);
+      setLive(d);
+    },
+    [history],
+  );
+
+  const duration = cut?.durationInFrames ?? 1;
+  const fps = cut?.fps ?? 30;
+
+  const seek = useCallback(
+    (n: number) => {
+      const f = clamp(Math.round(n), 0, Math.max(0, duration - 1));
+      setFrame(f);
+      player.current?.seekTo(f);
+    },
+    [duration],
+  );
+
+  const seekSmooth = useCallback(
+    (n: number) => {
+      const f = clamp(Math.round(n), 0, Math.max(0, duration - 1));
+      if (scrubRaf.current) cancelAnimationFrame(scrubRaf.current);
+      scrubRaf.current = requestAnimationFrame(() => {
+        scrubRaf.current = 0;
+        setFrame(f);
+        player.current?.seekTo(f);
+      });
+    },
+    [duration],
+  );
+
+  const change = useCallback(
+    (fn: (c: Clip, l: Track, d: Project) => void, allowLocked = false) => {
+      if (!lane || !clip || (clip.locked && !allowLocked)) return;
+      commit((d) => {
+        const l = d.timeline.tracks.find((row) => row.id === lane.id);
+        const c = l?.clips.find((row) => row.id === clip.id);
+        if (l && c) fn(c, l, d);
+      });
+    },
+    [lane, clip, commit],
+  );
+
+  function previewClip(fn: (c: Clip, l: Track, d: Project) => void) {
+    if (!lane || !clip || clip.locked) return;
+    previewDraft((d) => {
+      const l = d.timeline.tracks.find((row) => row.id === lane.id);
+      const c = l?.clips.find((row) => row.id === clip.id);
+      if (l && c) fn(c, l, d);
     });
   }
 
   function action(a: Command) {
     if (!clip || !lane || !cut) return;
     if (a === 'replace') {
+      search('');
       setPicker({ lane: lane.id, replace: clip.id, start: clip.start });
       return;
     }
@@ -309,9 +772,9 @@ export function TimelineEditor({
     style?: TextStyle,
   ) {
     commit((d) => {
-      const l = d.timeline.tracks.find((l) => l.id === target.lane)!;
+      const l = d.timeline.tracks.find((row) => row.id === target.lane)!;
       const c = target.replace
-        ? l.clips.find((c) => c.id === target.replace)!
+        ? l.clips.find((row) => row.id === target.replace)!
         : newClip(l.kind, target.start, 3 * d.timeline.fps);
       if (c.locked) return;
       if (!target.replace) l.clips.push(c);
@@ -320,46 +783,63 @@ export function TimelineEditor({
       select(c.id);
     });
     setPicker(undefined);
+    setInspectorTab('layer');
   }
 
-  async function attach(
-    target: NonNullable<typeof picker>,
-    id: number,
-    kind: LibraryAsset['kind'],
-  ) {
-    if (!project || !session || busy) return;
-    const track = project.timeline.tracks.find((l) => l.id === target.lane);
-    if (
-      !track ||
-      !types[track.kind].includes(kind) ||
-      track.clips.find((c) => c.id === target.replace)?.locked
-    )
-      return;
-
-    try {
-      const op = runTask({
-        title: text('cut.add'),
-        category: 'system',
-        run: () => api.scriptEdit(file, { action: 'cutAsset', id, updatedAt: session.stamp }),
-      });
-      setTaskId(op.id);
-      const r = await op.result;
-      if (!r.ok || r.data.kind !== 'asset') {
-        setError('invalid');
+  const attach = useCallback(
+    async (target: NonNullable<typeof picker>, id: number, kind: LibraryAsset['kind']) => {
+      if (!project || !session || busy) return;
+      const track = project.timeline.tracks.find((l) => l.id === target.lane);
+      if (
+        !track ||
+        !types[track.kind].includes(kind) ||
+        track.clips.find((c) => c.id === target.replace)?.locked
+      )
         return;
+
+      try {
+        const op = runTask({
+          title: text('cut.add'),
+          category: 'system',
+          run: () => api.scriptEdit(file, { action: 'cutAsset', id, updatedAt: session.stamp }),
+        });
+        setTaskId(op.id);
+        const r = await op.result;
+        if (!r.ok || r.data.kind !== 'asset') {
+          setError('invalid');
+          return;
+        }
+        const { asset, style, updatedAt } = r.data;
+        const nextSession = { ...session, stamp: updatedAt };
+        sessions.set(file, nextSession);
+        setSession(nextSession);
+        commit((d) => {
+          const l = d.timeline.tracks.find((row) => row.id === target.lane)!;
+          const c = target.replace
+            ? l.clips.find((row) => row.id === target.replace)!
+            : newClip(l.kind, target.start, 3 * d.timeline.fps);
+          if (c.locked) return;
+          if (!target.replace) l.clips.push(c);
+          if (asset && !d.assets.some((a) => a.id === asset.id)) d.assets.push(asset);
+          replaceContent(c, asset, style);
+          if (l.kind === 'visual' && l.depth === 0 && !target.replace) {
+            c.props.cover = true;
+            c.props.photoStyle = 'pasted';
+          }
+          select(c.id);
+        });
+        setPicker(undefined);
+        setInspectorTab('layer');
+      } catch {
+        setError('storage');
       }
-      const { asset, style, updatedAt } = r.data;
-      const nextSession = { ...session, stamp: updatedAt };
-      sessions.set(file, nextSession);
-      setSession(nextSession);
-      applyContent(target, asset, style);
-    } catch {
-      setError('storage');
-    }
-  }
+    },
+    [api, busy, commit, file, project, runTask, session],
+  );
 
   function insertFromDrawer(item: LibraryAsset) {
     if (!cut) return;
+    const isBackdrop = drawerTab === 'backgrounds';
     const desiredKind: TrackKind =
       item.kind === 'music'
         ? 'music'
@@ -370,11 +850,36 @@ export function TimelineEditor({
             : item.kind === 'text-style'
               ? 'text'
               : 'visual';
-    const targetTrack =
-      cut.tracks.find((l) => l.kind === desiredKind && l.depth >= 2) ??
-      cut.tracks.find((l) => l.kind === desiredKind);
+    const targetTrack = isBackdrop
+      ? (cut.tracks.find((l) => l.kind === 'visual' && l.depth === 0) ??
+        cut.tracks.find((l) => l.kind === 'visual'))
+      : (cut.tracks.find((l) => l.kind === desiredKind && l.depth >= 2) ??
+        cut.tracks.find((l) => l.kind === desiredKind));
     if (!targetTrack) return;
     void attach({ lane: targetTrack.id, start: frame }, item.id, item.kind);
+  }
+
+  function addTrackKind(kind: TrackKind) {
+    commit((d) => {
+      const sameKind = d.timeline.tracks.filter((l) => l.kind === kind);
+      const highest = Math.max(-1, ...sameKind.map((l) => l.depth));
+      d.timeline.tracks.push(
+        TrackSchema.parse({
+          kind,
+          depth: highest + 1,
+          id: crypto.randomUUID(),
+        }),
+      );
+      d.timeline = lanes(d.timeline);
+    });
+  }
+
+  function addQuickText() {
+    if (!cut) return;
+    const textLane = cut.tracks.find((tr) => tr.kind === 'text');
+    if (textLane) {
+      applyContent({ lane: textLane.id, start: frame }, undefined, TEXT_STYLES[0]);
+    }
   }
 
   async function save() {
@@ -443,6 +948,7 @@ export function TimelineEditor({
     if (!history) return;
     if (redo) history.redo();
     else history.undo();
+    setLive(undefined);
     refresh((v) => v + 1);
   }
 
@@ -476,18 +982,136 @@ export function TimelineEditor({
     return [...marks];
   }, [project]);
 
-  if (!project || !cut || !session)
+  const snapped = useCallback(
+    (n: number) => Math.max(0, Math.round(snap ? snapFrame(Math.round(n), markers, 3) : n)),
+    [snap, markers],
+  );
+
+  const handleSelectClip = useCallback(
+    (c: Clip) => {
+      select(c.id);
+      setInspectorTab('layer');
+      const cur = player.current?.getCurrentFrame() ?? 0;
+      if (cur < c.start || cur >= c.start + c.duration) seek(c.start);
+    },
+    [seek],
+  );
+
+  const handleOpenPicker = useCallback((laneId: string, replaceId?: string, start?: number) => {
+    search('');
+    setPicker({
+      lane: laneId,
+      replace: replaceId,
+      start: start ?? player.current?.getCurrentFrame() ?? 0,
+    });
+  }, []);
+
+  const handleReorderVisual = useCallback(
+    (srcId: string, destId: string) => {
+      commit((d) => {
+        const ordered = d.timeline.tracks.filter((a) => a.kind === 'visual');
+        const i = ordered.findIndex((a) => a.id === srcId);
+        if (i < 0) return;
+        const dest = ordered.findIndex((a) => a.id === destId);
+        const [moved] = ordered.splice(i, 1);
+        ordered.splice(dest, 0, moved!);
+        ordered.forEach((a, idx) => (a.depth = idx));
+        d.timeline = lanes(d.timeline);
+      });
+    },
+    [commit],
+  );
+
+  const handleDropLibraryAsset = useCallback(
+    (laneId: string, id: number, kind: LibraryAsset['kind'], rawFrame: number) => {
+      void attach({ lane: laneId, start: snapped(rawFrame) }, id, kind);
+    },
+    [attach, snapped],
+  );
+
+  const handleMoveClip = useCallback(
+    (clipId: string, destLaneId: string, rawFrame: number) => {
+      commit((d) => {
+        const src = d.timeline.tracks.find((a) => a.clips.some((c) => c.id === clipId));
+        const c = src?.clips.find((c) => c.id === clipId);
+        const dest = d.timeline.tracks.find((a) => a.id === destLaneId);
+        if (!c || !src || !dest || c.locked || src.kind !== dest.kind) return;
+        c.start = snapped(rawFrame);
+        if (src.id !== dest.id) {
+          src.clips = src.clips.filter((x) => x.id !== clipId);
+          dest.clips.push(c);
+        }
+      });
+    },
+    [commit, snapped],
+  );
+
+  function gesture(
+    e: React.PointerEvent<HTMLElement>,
+    apply: (dx: number, dy: number, done: boolean) => void,
+  ) {
+    e.preventDefault();
+    e.stopPropagation();
+    const node = e.currentTarget;
+    const x = e.clientX;
+    const y = e.clientY;
+    node.setPointerCapture(e.pointerId);
+    node.onpointermove = (ev) => apply(ev.clientX - x, ev.clientY - y, false);
+    node.onpointerup = (ev) => {
+      node.onpointermove = null;
+      node.onpointerup = null;
+      apply(ev.clientX - x, ev.clientY - y, true);
+    };
+    node.onpointercancel = () => {
+      node.onpointermove = null;
+      node.onpointerup = null;
+      setLive(undefined);
+    };
+  }
+
+  const handleTrimEdge = useCallback(
+    (e: React.PointerEvent<HTMLElement>, laneId: string, c: Clip, side: 'left' | 'right') => {
+      select(c.id);
+      const w = Math.max(1, e.currentTarget.parentElement!.parentElement!.clientWidth);
+      e.preventDefault();
+      e.stopPropagation();
+      const node = e.currentTarget;
+      const startX = e.clientX;
+      node.setPointerCapture(e.pointerId);
+      const applyTrim = (dx: number, done: boolean) => {
+        if (!done || !dx) return;
+        const bound = snapped(c.start + (side === 'right' ? c.duration : 0) + (dx / w) * duration);
+        const from = side === 'left' ? Math.min(c.duration - 1, Math.max(0, bound - c.start)) : 0;
+        const to = side === 'right' ? Math.max(1, bound - c.start) : c.duration;
+        commit((d) => {
+          const row = d.timeline.tracks.find((a) => a.id === laneId);
+          if (!row) return;
+          const idx = row.clips.findIndex((a) => a.id === c.id);
+          if (idx >= 0) row.clips[idx] = sliceClip(c, from, to, fps);
+        });
+      };
+      node.onpointermove = (ev) => applyTrim(ev.clientX - startX, false);
+      node.onpointerup = (ev) => {
+        node.onpointermove = null;
+        node.onpointerup = null;
+        applyTrim(ev.clientX - startX, true);
+      };
+      node.onpointercancel = () => {
+        node.onpointermove = null;
+        node.onpointerup = null;
+      };
+    },
+    [commit, duration, fps, snapped],
+  );
+
+  if (!project || !cut || !session || !playerInputProps)
     return <p role="status">{t(error ? 'ai.errors.invalid' : 'flow.timeline')}</p>;
 
   const size = VIDEO_FORMATS[project.settings.format];
-  const duration = cut.durationInFrames;
-  const fps = cut.fps;
   const visual = clip && (clip.track === 'visual' || clip.track === 'text');
   const isAudioClip = clip && ['voice', 'music', 'sfx', 'ambience'].includes(clip.track);
-  const local = clip ? Math.max(0, Math.min(clip.duration - 1, frame - clip.start)) : 0;
+  const local = clip ? clamp(frame - clip.start, 0, Math.max(0, clip.duration - 1)) : 0;
   const pose = clip ? poseAt(clip, local) : undefined;
-  const snapped = (n: number) =>
-    Math.max(0, Math.round(snap ? snapFrame(Math.round(n), markers, 3) : n));
 
   const scenesCount = project.script.scenes.length;
   const voicedScenes = project.script.voices?.filter((v) => v.durationMs).length ?? 0;
@@ -517,6 +1141,65 @@ export function TimelineEditor({
     (currentSubClip?.props.subtitles as { style?: string } | undefined)?.style ?? 'karaoke',
   );
 
+  const activeEntrance = (() => {
+    if (!clip) return 'none';
+    if (clip.props.noEnter === true) return 'none';
+    const found = clip.effects.find((e) => {
+      const m = motionName(e.name);
+      return m && MOTIONS[m].group === 'enter';
+    });
+    return found ? (motionName(found.name) ?? 'popIn') : 'popIn';
+  })();
+
+  const activeBreathing = (() => {
+    if (!clip) return 'none';
+    const found = clip.effects.find((e) => {
+      const m = motionName(e.name);
+      return m && MOTIONS[m].group === 'breathing';
+    });
+    return found ? (motionName(found.name) ?? 'none') : 'none';
+  })();
+
+  function setClipEntrance(nextEnter: EntranceOption) {
+    change((c) => {
+      c.effects = c.effects.filter((e) => {
+        const m = motionName(e.name);
+        return !m || MOTIONS[m].group !== 'enter';
+      });
+      if (nextEnter === 'none') {
+        c.props.noEnter = true;
+      } else {
+        delete c.props.noEnter;
+        const params =
+          nextEnter === 'popIn'
+            ? { frames: 14, amount: 0.1 }
+            : nextEnter === 'slideIn'
+              ? { frames: 16, distance: 0.055 }
+              : { frames: 12 };
+        c.effects.push({ name: nextEnter, params });
+      }
+    });
+  }
+
+  function setClipBreathing(nextMotion: BreathingOption) {
+    change((c) => {
+      c.effects = c.effects.filter((e) => {
+        const m = motionName(e.name);
+        return !m || MOTIONS[m].group !== 'breathing';
+      });
+      c.props.noAutoMotion = true;
+      if (nextMotion !== 'none') {
+        const params =
+          nextMotion === 'breathe'
+            ? { frames: 144, amount: 0.014 }
+            : nextMotion === 'float'
+              ? { frames: 156, amount: 0.007 }
+              : { frames: 162, amount: 0.75 };
+        c.effects.push({ name: nextMotion, params });
+      }
+    });
+  }
+
   function setPaperMaterial(paperId: string, allScenes: boolean) {
     commit((d) => {
       if (allScenes) d.settings.paper = paperId;
@@ -545,34 +1228,36 @@ export function TimelineEditor({
     });
   }
 
-  function trim(c: Clip, side: string, bound: number) {
-    const from = side === 'left' ? Math.min(c.duration - 1, Math.max(0, bound - c.start)) : 0;
-    const to = side === 'right' ? Math.max(1, bound - c.start) : c.duration;
-    return sliceClip(c, from, to, fps);
-  }
-
-  function gesture(
-    e: React.PointerEvent<HTMLElement>,
-    apply: (dx: number, dy: number, done: boolean) => void,
-  ) {
+  function startRulerScrub(e: React.PointerEvent<HTMLElement>) {
     e.preventDefault();
     e.stopPropagation();
+    const ruler = rulerRef.current;
+    if (!ruler) return;
+    player.current?.pause();
+    const compute = (clientX: number) => {
+      const r = ruler.getBoundingClientRect();
+      return ((clientX - r.left) / Math.max(1, r.width)) * duration;
+    };
+    seek(compute(e.clientX));
     const node = e.currentTarget;
-    const x = e.clientX;
-    const y = e.clientY;
     node.setPointerCapture(e.pointerId);
-    node.onpointermove = (ev) => apply(ev.clientX - x, ev.clientY - y, false);
+    node.onpointermove = (ev) => seekSmooth(compute(ev.clientX));
     node.onpointerup = (ev) => {
       node.onpointermove = null;
       node.onpointerup = null;
-      apply(ev.clientX - x, ev.clientY - y, true);
+      seek(compute(ev.clientX));
     };
     node.onpointercancel = () => {
       node.onpointermove = null;
       node.onpointerup = null;
-      setLive(undefined);
     };
   }
+
+  const rulerTicks = Math.min(24, Math.max(8, Math.round(zoom * 10)));
+  const playheadPct = clamp((frame / Math.max(1, duration)) * 100, 0, 100);
+  const currentTextStyleName =
+    (clip?.props.textStyle as { name?: string } | undefined)?.name ?? TEXT_STYLES[0]!.name;
+  const currentTextColor = typeof clip?.props.color === 'string' ? clip.props.color : '#111111';
 
   return (
     <section
@@ -586,22 +1271,31 @@ export function TimelineEditor({
         else if (e.code === 'Space') player.current?.toggle();
         else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight')
           seek(frame + (e.key === 'ArrowLeft' ? -1 : 1));
+        else if (e.key === 'Home') seek(0);
+        else if (e.key === 'End') seek(duration - 1);
         else if (e.key.toLowerCase() === 's') action('split');
         else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') action('duplicate');
         else return;
         e.preventDefault();
       }}
     >
-      {/* Top NLE Studio Header */}
+      {/* Top NLE Studio Bar */}
       <header className="vm-tl-topbar">
         <div className="vm-tl-topbar__title">
+          <span className="vm-tl-brand-dot">
+            <Icon name="film" size={15} />
+          </span>
           <h2>{project.meta.title || t('studio.title')}</h2>
           <span className="vm-tl-pill" data-testid="studio-format-pill">
-            {project.settings.format} · {size.width}×{size.height}
+            {formatResolutionPill(project.settings.format, size.width, size.height)}
           </span>
+          {!standalone && (
+            <span className="vm-tl-pill vm-tl-pill--subtle">{t('studio.focusMode')}</span>
+          )}
         </div>
         <div className="vm-tl-topbar__actions">
           <button
+            type="button"
             data-testid="cut-undo"
             disabled={!history?.canUndo || busy}
             onClick={() => travel(false)}
@@ -609,6 +1303,7 @@ export function TimelineEditor({
             {t('cut.undo')}
           </button>
           <button
+            type="button"
             data-testid="cut-redo"
             disabled={!history?.canRedo || busy}
             onClick={() => travel(true)}
@@ -625,7 +1320,13 @@ export function TimelineEditor({
           >
             {t('studio.checklist')}
           </button>
-          <button data-testid="cut-save" disabled={!dirty || busy} onClick={() => void save()}>
+          <button
+            type="button"
+            className={dirty ? 'is-dirty' : ''}
+            data-testid="cut-save"
+            disabled={!dirty || busy}
+            onClick={() => void save()}
+          >
             {t('cut.save')}
           </button>
           {standalone ? (
@@ -639,7 +1340,12 @@ export function TimelineEditor({
               {t('studio.exportMp4')}
             </button>
           ) : (
-            <button className="vm-tl-btn-primary" disabled={dirty || busy} onClick={next}>
+            <button
+              type="button"
+              className="vm-tl-btn-primary"
+              disabled={dirty || busy}
+              onClick={next}
+            >
               {t('flow.next')}
             </button>
           )}
@@ -668,10 +1374,10 @@ export function TimelineEditor({
 
       {/* Upper 3-Pane NLE Workspace */}
       <div className="vm-tl-workspace">
-        {/* Left Pane: Media & Library Drawer */}
+        {/* Left Pane: Visual Media & Layer Library */}
         <aside className="vm-tl-drawer" aria-label={t('studio.mediaDrawer')}>
           <div className="vm-tl-drawer__tabs">
-            {(['visual', 'audio', 'text'] as const).map((tab) => (
+            {(['visual', 'backgrounds', 'audio', 'text'] as const).map((tab) => (
               <button
                 key={tab}
                 type="button"
@@ -682,13 +1388,17 @@ export function TimelineEditor({
               </button>
             ))}
           </div>
-          <input
-            className="vm-tl-drawer__search"
-            aria-label={t('cut.search')}
-            placeholder={t('storyboard.pickerSearch')}
-            value={drawerQuery}
-            onChange={(e) => setDrawerQuery(e.target.value)}
-          />
+          <div className="vm-tl-search-wrap">
+            <Icon name="search" size={14} />
+            <input
+              className="vm-tl-drawer__search"
+              type="search"
+              aria-label={t('cut.search')}
+              placeholder={t('storyboard.pickerSearch')}
+              value={drawerQuery}
+              onChange={(e) => setDrawerQuery(e.target.value)}
+            />
+          </div>
           <div className="vm-tl-drawer__grid">
             {drawerTab === 'text' &&
               TEXT_STYLES.filter((s) =>
@@ -697,7 +1407,7 @@ export function TimelineEditor({
                 <button
                   key={style.name}
                   type="button"
-                  className="vm-tl-drawer__item"
+                  className="vm-tl-drawer__item vm-tl-drawer__item--text"
                   onClick={() => {
                     const textLane = cut.tracks.find((tr) => tr.kind === 'text');
                     if (textLane)
@@ -707,37 +1417,40 @@ export function TimelineEditor({
                   <span className="vm-tl-drawer__text-preview">{style.name}</span>
                 </button>
               ))}
-            {drawerItems.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className="vm-tl-drawer__item"
-                draggable
-                onDragStart={(e) =>
-                  e.dataTransfer.setData(
-                    LIBRARY_ASSET_MIME,
-                    JSON.stringify({ id: item.id, kind: item.kind }),
-                  )
-                }
-                disabled={busy}
-                onClick={() => insertFromDrawer(item)}
-              >
-                {drawerThumbs[item.id] ? (
-                  <img
-                    src={`data:image/png;base64,${drawerThumbs[item.id]}`}
-                    alt=""
-                    loading="lazy"
-                  />
-                ) : (
-                  <span className="vm-tl-drawer__kind">{item.kind}</span>
-                )}
-                <span className="vm-tl-drawer__name">{item.name}</span>
-              </button>
-            ))}
+            {drawerTab !== 'text' &&
+              drawerItems.map((item) => {
+                const isAudioItem = ['music', 'sfx', 'ambience'].includes(item.kind);
+                const thumb = thumbs[item.id];
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className="vm-tl-drawer__item"
+                    draggable
+                    onDragStart={(e) =>
+                      e.dataTransfer.setData(
+                        LIBRARY_ASSET_MIME,
+                        JSON.stringify({ id: item.id, kind: item.kind }),
+                      )
+                    }
+                    disabled={busy}
+                    onClick={() => insertFromDrawer(item)}
+                  >
+                    <span className={`vm-tl-drawer__thumb${isAudioItem ? ' is-audio' : ''}`}>
+                      {thumb ? (
+                        <img src={thumbSrc(thumb)} alt="" loading="lazy" />
+                      ) : (
+                        <Icon name={isAudioItem ? 'music' : 'image'} size={18} />
+                      )}
+                    </span>
+                    <span className="vm-tl-drawer__name">{item.name}</span>
+                  </button>
+                );
+              })}
           </div>
         </aside>
 
-        {/* Center Pane: Stage Monitor + Transport */}
+        {/* Center Pane: Stage Monitor + Smooth Transport */}
         <div className="vm-tl-monitor">
           <div className="vm-tl-stage-wrap">
             <div
@@ -752,7 +1465,7 @@ export function TimelineEditor({
               <Player
                 ref={player}
                 component={Preview}
-                inputProps={{ project, assetBaseUrl: session.base }}
+                inputProps={playerInputProps}
                 compositionWidth={size.width}
                 compositionHeight={size.height}
                 durationInFrames={duration}
@@ -782,6 +1495,7 @@ export function TimelineEditor({
                     {(['move', 'scale', 'rotation'] as const).map((tool) => (
                       <button
                         key={tool}
+                        type="button"
                         aria-label={t(`cut.${tool}`)}
                         onPointerDown={(e) => {
                           const rect = e.currentTarget
@@ -799,15 +1513,7 @@ export function TimelineEditor({
                               setLive(undefined);
                               change((c) => keyPose(c, local, values));
                             } else {
-                              const d = structuredClone(history!.current);
-                              keyPose(
-                                d.timeline.tracks
-                                  .find((l) => l.id === lane!.id)!
-                                  .clips.find((c) => c.id === clip.id)!,
-                                local,
-                                values,
-                              );
-                              setLive(d);
+                              previewClip((c) => keyPose(c, local, values));
                             }
                           });
                         }}
@@ -821,584 +1527,716 @@ export function TimelineEditor({
           </div>
 
           <div className="vm-tl-bar vm-tl-transport">
-            <button aria-label={t('cut.prev')} onClick={() => seek(frame - 1)}>
+            <button type="button" aria-label={t('cut.prev')} onClick={() => seek(frame - 1)}>
               ◀
             </button>
             <button
+              type="button"
               className="vm-tl-btn-play"
               aria-label={t('cut.play')}
               onClick={() => player.current?.toggle()}
             >
               ⏯
             </button>
-            <button aria-label={t('cut.next')} onClick={() => seek(frame + 1)}>
+            <button type="button" aria-label={t('cut.next')} onClick={() => seek(frame + 1)}>
               ▶
             </button>
-            <output className="vm-tl-timecode">
-              {frame} / {duration - 1} · {formatTimecode(frame, fps)}
-            </output>
+            <output className="vm-tl-timecode">{formatFrameCounter(frame, duration, fps)}</output>
             <input
               className="vm-tl-scrubber"
               aria-label={t('cut.seek')}
               type="range"
               min={0}
-              max={duration - 1}
+              max={Math.max(0, duration - 1)}
               value={frame}
               onChange={(e) => seek(+e.target.value)}
             />
           </div>
         </div>
 
-        {/* Right Pane: Properties Inspector */}
+        {/* Right Pane: Tabbed Pro Inspector */}
         <aside className="vm-tl-inspector" aria-label={t('studio.inspector')}>
-          <h3>{t('studio.inspector')}</h3>
-          {!clip ? (
-            <p className="vm-tl-inspector__empty">{t('studio.noSelection')}</p>
-          ) : (
-            <div className="vm-tl-inspector__groups">
-              <div className="vm-tl-group">
-                <h4>{t('studio.timing')}</h4>
-                <div className="vm-tl-fields-row">
-                  {(['start', 'duration'] as const).map((field) => (
-                    <label key={field}>
-                      {t(`cut.${field}`)}
-                      <input
-                        type="number"
-                        value={clip[field]}
-                        min={field === 'start' ? 0 : 1}
-                        disabled={clip.locked}
-                        onChange={(e) => {
-                          const value = e.target.valueAsNumber;
-                          if (!Number.isSafeInteger(value) || value < (field === 'start' ? 0 : 1))
-                            return;
-                          change((c) => {
-                            if (field === 'start') c.start = value;
-                            else Object.assign(c, sliceClip(c, 0, value, fps));
-                          });
-                        }}
-                      />
-                    </label>
-                  ))}
-                </div>
-                <div className="vm-tl-cmd-grid">
-                  {commands.map((a) => (
-                    <button
-                      key={a}
-                      data-testid={'cut-' + a}
-                      disabled={
-                        busy ||
-                        (clip.locked && a !== 'lock') ||
-                        (a === 'split' &&
-                          (frame <= clip.start || frame >= clip.start + clip.duration))
-                      }
-                      aria-pressed={
-                        a === 'lock'
-                          ? clip.locked
-                          : a === 'hide'
-                            ? clip.hidden
-                            : a === 'mute'
-                              ? !!clip.props.muted
-                              : undefined
-                      }
-                      onClick={() => action(a)}
-                    >
-                      {t(`cut.${a}`)}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {clip.track === 'text' && (
-                <div className="vm-tl-group">
-                  <label>
-                    {t('cut.text')}
-                    <input
-                      key={clip.id}
-                      disabled={clip.locked}
-                      defaultValue={String(clip.props.text ?? '')}
-                      onBlur={(e) => {
-                        const value = e.target.value;
-                        if (value !== clip.props.text)
-                          change((c) => {
-                            c.props.text = value;
-                          });
-                      }}
-                    />
-                  </label>
-                </div>
-              )}
-
-              {visual && pose && (
-                <div className="vm-tl-group">
-                  <div className="vm-tl-group__head">
-                    <h4>{t('studio.transform')}</h4>
-                    <button
-                      type="button"
-                      disabled={clip.locked}
-                      onClick={() => change((c) => keyPose(c, local, { x: 0.5, y: 0.5 }))}
-                    >
-                      {t('studio.resetCenter')}
-                    </button>
-                  </div>
-                  <div className="vm-tl-fields-row">
-                    {(Object.keys(pose) as (keyof Pose)[]).map((k) => (
-                      <label key={k}>
-                        {t(`cut.${k}`)}
-                        <input
-                          type="number"
-                          step={k === 'rotation' ? 1 : 0.05}
-                          value={Number(pose[k].toFixed(3))}
-                          disabled={clip.locked}
-                          onChange={(e) => {
-                            const value = e.target.valueAsNumber;
-                            if (Number.isFinite(value))
-                              change((c) =>
-                                keyPose(c, local, {
-                                  [k]:
-                                    k === 'opacity'
-                                      ? Math.min(1, Math.max(0, value))
-                                      : k === 'scale'
-                                        ? Math.max(0.05, value)
-                                        : value,
-                                }),
-                              );
-                          }}
-                        />
-                      </label>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {clip.track === 'visual' && (
-                <div className="vm-tl-group">
-                  <h4>{t('studio.appearance')}</h4>
-                  <label>
-                    {t('studio.photoStyle')}
-                    <select
-                      disabled={clip.locked}
-                      value={String(clip.props.photoStyle ?? 'cutout')}
-                      onChange={(e) =>
-                        change((c) => {
-                          c.props.photoStyle = e.target.value;
-                        })
-                      }
-                    >
-                      <option value="cutout">{t('studio.cutout')}</option>
-                      <option value="pasted">{t('studio.pasted')}</option>
-                    </select>
-                  </label>
-                  <label className="vm-tl-check">
-                    <input
-                      type="checkbox"
-                      disabled={clip.locked}
-                      checked={Boolean(clip.props.cover)}
-                      onChange={(e) =>
-                        change((c) => {
-                          c.props.cover = e.target.checked;
-                        })
-                      }
-                    />
-                    <span>{t('studio.cover')}</span>
-                  </label>
-                </div>
-              )}
-
-              {isAudioClip && (
-                <div className="vm-tl-group">
-                  <h4>{t('studio.volume')}</h4>
-                  <div className="vm-tl-fields-row">
-                    <label>
-                      {t('studio.volume')}
-                      <input
-                        type="number"
-                        min={0}
-                        max={2}
-                        step={0.05}
-                        disabled={clip.locked}
-                        value={Number(clip.props.volume ?? 1)}
-                        onChange={(e) => {
-                          const v = e.target.valueAsNumber;
-                          if (Number.isFinite(v))
-                            change((c) => {
-                              c.props.volume = Math.max(0, Math.min(2, v));
-                            });
-                        }}
-                      />
-                    </label>
-                    <label>
-                      {t('studio.fadeIn')}
-                      <input
-                        type="number"
-                        min={0}
-                        max={5}
-                        step={0.1}
-                        disabled={clip.locked}
-                        value={Number(clip.props.fadeIn ?? 0)}
-                        onChange={(e) => {
-                          const v = e.target.valueAsNumber;
-                          if (Number.isFinite(v))
-                            change((c) => {
-                              c.props.fadeIn = Math.max(0, v);
-                            });
-                        }}
-                      />
-                    </label>
-                    <label>
-                      {t('studio.fadeOut')}
-                      <input
-                        type="number"
-                        min={0}
-                        max={5}
-                        step={0.1}
-                        disabled={clip.locked}
-                        value={Number(clip.props.fadeOut ?? 0)}
-                        onChange={(e) => {
-                          const v = e.target.valueAsNumber;
-                          if (Number.isFinite(v))
-                            change((c) => {
-                              c.props.fadeOut = Math.max(0, v);
-                            });
-                        }}
-                      />
-                    </label>
-                  </div>
-                  <label className="vm-tl-check">
-                    <input
-                      type="checkbox"
-                      disabled={clip.locked}
-                      checked={Boolean(clip.props.loop)}
-                      onChange={(e) =>
-                        change((c) => {
-                          c.props.loop = e.target.checked;
-                        })
-                      }
-                    />
-                    <span>{t('studio.loop')}</span>
-                  </label>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Scene Paper & Subtitle Style Controls (Always Accessible) */}
-          <div className="vm-tl-group vm-tl-group--scene-style">
-            <h4>{t('studio.sceneStyle')}</h4>
-            <label>
-              {t('studio.paperLabel')}
-              <select
-                value={currentPaper}
-                onChange={(e) => setPaperMaterial(e.target.value, false)}
+          <div className="vm-tl-inspector__tabs">
+            {(['layer', 'scene'] as const).map((tab) => (
+              <button
+                key={tab}
+                type="button"
+                className={inspectorTab === tab ? 'is-active' : ''}
+                onClick={() => setInspectorTab(tab)}
               >
-                {PAPER_IDS.map((pid) => (
-                  <option key={pid} value={pid}>
-                    {pid}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <button type="button" onClick={() => setPaperMaterial(currentPaper, true)}>
-              {t('studio.applyAllScenes')}
-            </button>
-            <label>
-              {t('studio.subtitleLabel')}
-              <select
-                value={currentSubStyle}
-                onChange={(e) => setSubtitleStyle(e.target.value as SubtitleStyle, false)}
-              >
-                {SUBTITLE_STYLES.map((st) => (
-                  <option key={st} value={st}>
-                    {st}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <button
-              type="button"
-              onClick={() => setSubtitleStyle(currentSubStyle as SubtitleStyle, true)}
-            >
-              {t('studio.applyAllScenes')}
-            </button>
+                {t(`studio.inspectorTabs.${tab}`)}
+              </button>
+            ))}
           </div>
-        </aside>
-      </div>
 
-      {/* Bottom Full-Width Multi-Track NLE Timeline */}
-      <div className="vm-tl-dock">
-        <div className="vm-tl-dock__bar">
-          <label>
-            {t('cut.zoom')}
-            <input
-              type="range"
-              min={1}
-              max={8}
-              value={zoom}
-              onChange={(e) => setZoom(+e.target.value)}
-            />
-          </label>
-          <label className="vm-tl-check">
-            <input type="checkbox" checked={snap} onChange={(e) => setSnap(e.target.checked)} />
-            <span>{t('cut.snap')}</span>
-          </label>
-          <button
-            data-testid="cut-layer"
-            onClick={() =>
-              commit((d) => {
-                const highest = Math.max(0, ...d.timeline.tracks.map((l) => l.depth));
-                d.timeline.tracks.push(
-                  TrackSchema.parse({
-                    kind: 'visual',
-                    depth: highest + 1,
-                    id: crypto.randomUUID(),
-                  }),
-                );
-                d.timeline = lanes(d.timeline);
-              })
-            }
-          >
-            {t('cut.layer')}
-          </button>
-        </div>
-
-        <div className="vm-tl-scroll">
-          <div style={{ width: zoom * 100 + '%' }}>
-            <div className="vm-tl-row vm-tl-row--ruler">
-              <header>{t('cut.time')}</header>
-              <div
-                className="vm-tl-ruler"
-                onClick={(e) => {
-                  const r = e.currentTarget.getBoundingClientRect();
-                  seek(((e.clientX - r.left) / r.width) * duration);
-                }}
-              >
-                {Array.from({ length: 10 }, (_, i) => {
-                  const sec = Math.floor((duration * i) / (10 * fps));
-                  return (
-                    <span key={i}>
-                      {Math.floor(sec / 60)}:{String(sec % 60).padStart(2, '0')}
-                    </span>
-                  );
-                })}
-              </div>
-            </div>
-            {cut.tracks.map((l) => (
-              <div className="vm-tl-row" data-kind={l.kind} data-lane={l.id} key={l.id}>
-                <header
-                  draggable={l.kind === 'visual'}
-                  onDragStart={(e) => e.dataTransfer.setData('text/lane', l.id)}
-                  onDragOver={(e) => e.preventDefault()}
-                  onDrop={(e) => {
-                    const id = e.dataTransfer.getData('text/lane');
-                    if (l.kind === 'visual' && id && id !== l.id)
-                      commit((d) => {
-                        const ordered = d.timeline.tracks.filter((a) => a.kind === 'visual');
-                        const i = ordered.findIndex((a) => a.id === id);
-                        if (i < 0) return;
-                        const dest = ordered.findIndex((a) => a.id === l.id);
-                        const [moved] = ordered.splice(i, 1);
-                        ordered.splice(dest, 0, moved!);
-                        ordered.forEach((a, idx) => (a.depth = idx));
-                        d.timeline = lanes(d.timeline);
-                      });
-                  }}
-                >
-                  <span>
-                    {t(`cut.${l.kind}`)} {l.kind === 'visual' ? l.depth : ''}
-                  </span>
-                  <button
-                    aria-label={t('cut.add') + ' ' + t(`cut.${l.kind}`)}
-                    onClick={() => {
-                      search('');
-                      setPicker({ lane: l.id, start: frame });
-                    }}
-                  >
-                    +
-                  </button>
-                </header>
-                <div
-                  className="vm-tl-lane"
-                  onDragOver={(e) => e.preventDefault()}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    const r = e.currentTarget.getBoundingClientRect();
-                    const n = ((e.clientX - r.left) / r.width) * duration;
-                    const raw = e.dataTransfer.getData(LIBRARY_ASSET_MIME);
-                    if (raw) {
-                      try {
-                        const a = JSON.parse(raw);
-                        void attach({ lane: l.id, start: snapped(n) }, a.id, a.kind);
-                      } catch {
-                        setError('invalid');
-                      }
-                      return;
-                    }
-                    const id = e.dataTransfer.getData('text/clip');
-                    const offset = Number(e.dataTransfer.getData('text/offset'));
-                    if (id)
-                      commit((d) => {
-                        const src = d.timeline.tracks.find((a) => a.clips.some((c) => c.id === id));
-                        const c = src?.clips.find((c) => c.id === id);
-                        if (!c || !src || c.locked || src.kind !== l.kind) return;
-                        c.start = snapped(n - offset);
-                        if (src.id !== l.id) {
-                          src.clips = src.clips.filter((x) => x.id !== id);
-                          d.timeline.tracks.find((a) => a.id === l.id)!.clips.push(c);
-                        }
-                      });
-                  }}
-                  onClick={(e) => {
-                    if (e.target === e.currentTarget) {
-                      const r = e.currentTarget.getBoundingClientRect();
-                      seek(((e.clientX - r.left) / r.width) * duration);
-                    }
-                  }}
-                >
-                  <i style={{ left: (frame / duration) * 100 + '%' }} />
-                  {l.clips.map((c) => {
-                    const asset = project.assets.find((a) => a.id === c.assetRef);
-                    return (
-                      <button
-                        key={c.id}
-                        data-id={c.id}
-                        data-start={c.start}
-                        data-duration={c.duration}
-                        data-kind={l.kind}
-                        className="vm-tl-clip"
-                        data-active={selected === c.id}
-                        title={asset?.name || c.id}
-                        style={{
-                          left: (c.start / duration) * 100 + '%',
-                          width: (c.duration / duration) * 100 + '%',
-                          opacity: c.hidden ? 0.4 : 1,
-                        }}
-                        draggable={!c.locked}
-                        onDragStart={(e) => {
-                          select(c.id);
-                          e.dataTransfer.setData('text/clip', c.id);
-                          e.dataTransfer.setData(
-                            'text/offset',
-                            String(
-                              ((e.clientX - e.currentTarget.getBoundingClientRect().left) /
-                                e.currentTarget.parentElement!.clientWidth) *
-                                duration,
-                            ),
-                          );
-                        }}
-                        onClick={() => {
-                          select(c.id);
-                          if (frame < c.start || frame >= c.start + c.duration) seek(c.start);
-                        }}
-                        onContextMenu={(e) => {
-                          e.preventDefault();
-                          if (!c.locked) {
-                            select(c.id);
-                            setPicker({ lane: l.id, replace: c.id, start: c.start });
-                          }
-                        }}
-                      >
-                        {(['left', 'right'] as const).map((side) => (
-                          <span
-                            key={side}
-                            className={'vm-tl-edge ' + side}
-                            onPointerDown={(e) => {
-                              if (c.locked) return;
-                              select(c.id);
-                              const w = e.currentTarget.parentElement!.parentElement!.clientWidth;
-                              gesture(e, (dx, _dy, done) => {
-                                if (done && dx)
-                                  commit((d) => {
-                                    const row = d.timeline.tracks.find((a) => a.id === l.id)!;
-                                    row.clips[row.clips.findIndex((a) => a.id === c.id)] = trim(
-                                      c,
-                                      side,
-                                      snapped(
-                                        c.start +
-                                          (side === 'right' ? c.duration : 0) +
-                                          (dx / w) * duration,
-                                      ),
-                                    );
-                                  });
+          {inspectorTab === 'layer' && (
+            <>
+              {!clip ? (
+                <p className="vm-tl-inspector__empty">{t('studio.noSelection')}</p>
+              ) : (
+                <div className="vm-tl-inspector__groups">
+                  <div className="vm-tl-group">
+                    <div className="vm-tl-group__head">
+                      <h4>{t('studio.timing')}</h4>
+                      <span className="vm-tl-pill vm-tl-pill--subtle">
+                        {t(`cut.${clip.track}`)}
+                      </span>
+                    </div>
+                    <div className="vm-tl-fields-row">
+                      {(['start', 'duration'] as const).map((field) => (
+                        <label key={field}>
+                          {t(`cut.${field}`)}
+                          <input
+                            type="number"
+                            value={clip[field]}
+                            min={field === 'start' ? 0 : 1}
+                            disabled={clip.locked}
+                            onChange={(e) => {
+                              const value = e.target.valueAsNumber;
+                              if (
+                                !Number.isSafeInteger(value) ||
+                                value < (field === 'start' ? 0 : 1)
+                              )
+                                return;
+                              change((c) => {
+                                if (field === 'start') c.start = value;
+                                else Object.assign(c, sliceClip(c, 0, value, fps));
                               });
                             }}
                           />
-                        ))}
-                        {[...new Set(c.keyframes.map((k) => k.frame))].map((f) => (
-                          <b
-                            key={f}
-                            className="vm-tl-key"
-                            style={{ left: (f / c.duration) * 100 + '%' }}
+                        </label>
+                      ))}
+                    </div>
+                    <div className="vm-tl-cmd-grid">
+                      {commands.map((a) => (
+                        <button
+                          key={a}
+                          type="button"
+                          data-testid={'cut-' + a}
+                          className={
+                            a === 'delete' ? 'is-danger' : a === 'replace' ? 'is-accent' : ''
+                          }
+                          disabled={
+                            busy ||
+                            (clip.locked && a !== 'lock') ||
+                            (a === 'split' &&
+                              (frame <= clip.start || frame >= clip.start + clip.duration))
+                          }
+                          aria-pressed={
+                            a === 'lock'
+                              ? clip.locked
+                              : a === 'hide'
+                                ? clip.hidden
+                                : a === 'mute'
+                                  ? !!clip.props.muted
+                                  : undefined
+                          }
+                          onClick={() => action(a)}
+                        >
+                          {t(`cut.${a}`)}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {clip.track === 'text' && (
+                    <div className="vm-tl-group">
+                      <h4>{t('cut.text')}</h4>
+                      <label>
+                        {t('cut.text')}
+                        <input
+                          disabled={clip.locked}
+                          value={String(clip.props.text ?? '')}
+                          onChange={(e) => {
+                            const value = e.target.value;
+                            change((c) => {
+                              c.props.text = value;
+                            });
+                          }}
+                        />
+                      </label>
+                      <label>
+                        {t('studio.textStyleLabel')}
+                        <select
+                          disabled={clip.locked}
+                          value={currentTextStyleName}
+                          onChange={(e) => {
+                            const found = TEXT_STYLES.find((s) => s.name === e.target.value);
+                            if (found)
+                              change((c) => {
+                                c.props.textStyle = found;
+                              });
+                          }}
+                        >
+                          {TEXT_STYLES.map((st) => (
+                            <option key={st.name} value={st.name}>
+                              {st.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <div className="vm-tl-color-row">
+                        <label>
+                          {t('studio.textColorLabel')}
+                          <input
+                            type="color"
+                            disabled={clip.locked}
+                            value={currentTextColor}
+                            onChange={(e) => {
+                              const color = e.target.value;
+                              change((c) => {
+                                c.props.color = color;
+                              });
+                            }}
                           />
-                        ))}
-                        {asset && (asset.type === 'image' || asset.type === 'svg') && (
-                          <img alt="" src={mediaUrl(session.base, asset.file)} />
+                        </label>
+                        <button
+                          type="button"
+                          disabled={clip.locked}
+                          onClick={() =>
+                            change((c) => {
+                              delete c.props.color;
+                            })
+                          }
+                        >
+                          {t('studio.resetColor')}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {visual && pose && (
+                    <div className="vm-tl-group">
+                      <div className="vm-tl-group__head">
+                        <h4>{t('studio.transform')}</h4>
+                        <div className="vm-tl-inline-btns">
+                          <button
+                            type="button"
+                            disabled={clip.locked}
+                            onClick={() =>
+                              change((c) => applyPoseValues(c, local, { x: 0.5, y: 0.5 }))
+                            }
+                          >
+                            {t('studio.resetCenter')}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={clip.locked}
+                            onClick={() =>
+                              change((c) => {
+                                c.keyframes = [];
+                                c.transform = {
+                                  x: 0.5,
+                                  y: 0.5,
+                                  scale: 1,
+                                  rotation: 0,
+                                  opacity: 1,
+                                };
+                                delete c.props.flipX;
+                                delete c.props.flipY;
+                              })
+                            }
+                          >
+                            {t('studio.resetTransform')}
+                          </button>
+                        </div>
+                      </div>
+
+                      <ScrubBar
+                        label={t('cut.x')}
+                        value={pose.x}
+                        min={-0.2}
+                        max={1.2}
+                        step={0.01}
+                        displayMultiplier={100}
+                        disabled={clip.locked}
+                        onPreview={(v) => previewClip((c) => applyPoseValues(c, local, { x: v }))}
+                        onCommit={(v) => change((c) => applyPoseValues(c, local, { x: v }))}
+                      />
+                      <ScrubBar
+                        label={t('cut.y')}
+                        value={pose.y}
+                        min={-0.2}
+                        max={1.2}
+                        step={0.01}
+                        displayMultiplier={100}
+                        disabled={clip.locked}
+                        onPreview={(v) => previewClip((c) => applyPoseValues(c, local, { y: v }))}
+                        onCommit={(v) => change((c) => applyPoseValues(c, local, { y: v }))}
+                      />
+                      <ScrubBar
+                        label={t('cut.scale')}
+                        value={pose.scale}
+                        min={0.1}
+                        max={3}
+                        step={0.02}
+                        displayMultiplier={100}
+                        disabled={clip.locked}
+                        onPreview={(v) =>
+                          previewClip((c) => applyPoseValues(c, local, { scale: v }))
+                        }
+                        onCommit={(v) => change((c) => applyPoseValues(c, local, { scale: v }))}
+                      />
+                      <ScrubBar
+                        label={t('cut.rotation')}
+                        value={pose.rotation}
+                        min={-180}
+                        max={180}
+                        step={1}
+                        disabled={clip.locked}
+                        onPreview={(v) =>
+                          previewClip((c) => applyPoseValues(c, local, { rotation: v }))
+                        }
+                        onCommit={(v) => change((c) => applyPoseValues(c, local, { rotation: v }))}
+                      />
+                      <ScrubBar
+                        label={t('cut.opacity')}
+                        value={pose.opacity}
+                        min={0}
+                        max={1}
+                        step={0.02}
+                        displayMultiplier={100}
+                        disabled={clip.locked}
+                        onPreview={(v) =>
+                          previewClip((c) => applyPoseValues(c, local, { opacity: v }))
+                        }
+                        onCommit={(v) => change((c) => applyPoseValues(c, local, { opacity: v }))}
+                      />
+
+                      <div className="vm-tl-inline-btns">
+                        {clip.track === 'visual' && (
+                          <>
+                            <button
+                              type="button"
+                              aria-pressed={clip.props.flipX === true}
+                              disabled={clip.locked}
+                              onClick={() =>
+                                change((c) => {
+                                  c.props.flipX = !c.props.flipX;
+                                })
+                              }
+                            >
+                              {t('studio.flipH')}
+                            </button>
+                            <button
+                              type="button"
+                              aria-pressed={clip.props.flipY === true}
+                              disabled={clip.locked}
+                              onClick={() =>
+                                change((c) => {
+                                  c.props.flipY = !c.props.flipY;
+                                })
+                              }
+                            >
+                              {t('studio.flipV')}
+                            </button>
+                          </>
                         )}
-                        {asset?.type === 'audio' && (
-                          <Wave src={mediaUrl(session.base, asset.file)} />
+                        <button
+                          type="button"
+                          disabled={clip.locked}
+                          onClick={() => change((c) => keyPose(c, local, pose))}
+                        >
+                          {t('studio.addKeyframe')}
+                        </button>
+                        {clip.keyframes.length > 0 && (
+                          <button
+                            type="button"
+                            disabled={clip.locked}
+                            onClick={() =>
+                              change((c) => {
+                                c.transform = poseAt(c, local);
+                                c.keyframes = [];
+                              })
+                            }
+                          >
+                            {t('studio.clearKeyframes')}
+                          </button>
                         )}
-                        <span>
-                          {asset?.name ||
-                            String(
-                              c.props.text ??
-                                (c.props.template as { title?: string })?.title ??
-                                t(`cut.${l.kind}`),
-                            )}
-                        </span>
-                      </button>
-                    );
-                  })}
+                      </div>
+                    </div>
+                  )}
+
+                  {clip.track === 'visual' && (
+                    <div className="vm-tl-group">
+                      <h4>{t('studio.motionTitle')}</h4>
+                      <label>
+                        {t('studio.photoStyle')}
+                        <select
+                          disabled={clip.locked}
+                          value={String(clip.props.photoStyle ?? 'cutout')}
+                          onChange={(e) =>
+                            change((c) => {
+                              c.props.photoStyle = e.target.value;
+                            })
+                          }
+                        >
+                          <option value="cutout">{t('studio.cutout')}</option>
+                          <option value="pasted">{t('studio.pasted')}</option>
+                        </select>
+                      </label>
+                      <label className="vm-tl-check">
+                        <input
+                          type="checkbox"
+                          disabled={clip.locked}
+                          checked={Boolean(clip.props.cover)}
+                          onChange={(e) =>
+                            change((c) => {
+                              c.props.cover = e.target.checked;
+                            })
+                          }
+                        />
+                        <span>{t('studio.cover')}</span>
+                      </label>
+                      <label>
+                        {t('studio.entranceLabel')}
+                        <select
+                          disabled={clip.locked}
+                          value={activeEntrance}
+                          onChange={(e) => setClipEntrance(e.target.value as EntranceOption)}
+                        >
+                          <option value="none">{t('studio.entranceNone')}</option>
+                          <option value="popIn">{t('studio.entrancePop')}</option>
+                          <option value="slideIn">{t('studio.entranceSlide')}</option>
+                          <option value="fadeIn">{t('studio.entranceFade')}</option>
+                        </select>
+                      </label>
+                      <label>
+                        {t('studio.breathingLabel')}
+                        <select
+                          disabled={clip.locked}
+                          value={activeBreathing}
+                          onChange={(e) => setClipBreathing(e.target.value as BreathingOption)}
+                        >
+                          <option value="none">{t('studio.breathingNone')}</option>
+                          <option value="breathe">{t('studio.breathingBreathe')}</option>
+                          <option value="float">{t('studio.breathingFloat')}</option>
+                          <option value="sway">{t('studio.breathingSway')}</option>
+                        </select>
+                      </label>
+                    </div>
+                  )}
+
+                  {isAudioClip && (
+                    <div className="vm-tl-group">
+                      <h4>{t('studio.volume')}</h4>
+                      <ScrubBar
+                        label={t('studio.volume')}
+                        value={Number(clip.props.volume ?? 1)}
+                        min={0}
+                        max={2}
+                        step={0.05}
+                        displayMultiplier={100}
+                        disabled={clip.locked}
+                        onPreview={(v) =>
+                          previewClip((c) => {
+                            c.props.volume = v;
+                          })
+                        }
+                        onCommit={(v) =>
+                          change((c) => {
+                            c.props.volume = v;
+                          })
+                        }
+                      />
+                      <div className="vm-tl-fields-row">
+                        <label>
+                          {t('studio.fadeIn')}
+                          <input
+                            type="number"
+                            min={0}
+                            max={5}
+                            step={0.1}
+                            disabled={clip.locked}
+                            value={Number(clip.props.fadeIn ?? 0)}
+                            onChange={(e) => {
+                              const v = e.target.valueAsNumber;
+                              if (Number.isFinite(v))
+                                change((c) => {
+                                  c.props.fadeIn = Math.max(0, v);
+                                });
+                            }}
+                          />
+                        </label>
+                        <label>
+                          {t('studio.fadeOut')}
+                          <input
+                            type="number"
+                            min={0}
+                            max={5}
+                            step={0.1}
+                            disabled={clip.locked}
+                            value={Number(clip.props.fadeOut ?? 0)}
+                            onChange={(e) => {
+                              const v = e.target.valueAsNumber;
+                              if (Number.isFinite(v))
+                                change((c) => {
+                                  c.props.fadeOut = Math.max(0, v);
+                                });
+                            }}
+                          />
+                        </label>
+                      </div>
+                      <label className="vm-tl-check">
+                        <input
+                          type="checkbox"
+                          disabled={clip.locked}
+                          checked={Boolean(clip.props.loop)}
+                          onChange={(e) =>
+                            change((c) => {
+                              c.props.loop = e.target.checked;
+                            })
+                          }
+                        />
+                        <span>{t('studio.loop')}</span>
+                      </label>
+                    </div>
+                  )}
+                </div>
+              )}
+            </>
+          )}
+
+          {inspectorTab === 'scene' && (
+            <div className="vm-tl-inspector__groups">
+              <div className="vm-tl-group">
+                <h4>{t('studio.sceneStyle')}</h4>
+                <label>
+                  {t('studio.paperLabel')}
+                  <select
+                    value={currentPaper}
+                    onChange={(e) => setPaperMaterial(e.target.value, false)}
+                  >
+                    {PAPER_IDS.map((pid) => (
+                      <option key={pid} value={pid}>
+                        {pid}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button type="button" onClick={() => setPaperMaterial(currentPaper, true)}>
+                  {t('studio.applyAllScenes')}
+                </button>
+                <ScrubBar
+                  label={t('studio.paperIntensity')}
+                  value={project.settings.paperIntensity}
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  displayMultiplier={100}
+                  onPreview={(v) =>
+                    previewDraft((d) => {
+                      d.settings.paperIntensity = v;
+                    })
+                  }
+                  onCommit={(v) =>
+                    commit((d) => {
+                      d.settings.paperIntensity = v;
+                    })
+                  }
+                />
+                <label>
+                  {t('studio.subtitleLabel')}
+                  <select
+                    value={currentSubStyle}
+                    onChange={(e) => setSubtitleStyle(e.target.value as SubtitleStyle, false)}
+                  >
+                    {SUBTITLE_STYLES.map((st) => (
+                      <option key={st} value={st}>
+                        {st}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setSubtitleStyle(currentSubStyle as SubtitleStyle, true)}
+                >
+                  {t('studio.applyAllScenes')}
+                </button>
+              </div>
+            </div>
+          )}
+        </aside>
+      </div>
+
+      {/* Bottom Full-Width Multi-Track Pro NLE Timeline */}
+      <div className="vm-tl-dock">
+        <div className="vm-tl-dock__bar">
+          <div className="vm-tl-dock__left">
+            <button type="button" data-testid="cut-layer" onClick={() => addTrackKind('visual')}>
+              <Icon name="plus" size={13} />
+              <span>{t('cut.layer')}</span>
+            </button>
+            <button type="button" onClick={addQuickText}>
+              <Icon name="edit" size={13} />
+              <span>{t('studio.addTextQuick')}</span>
+            </button>
+            <select
+              className="vm-tl-add-track-select"
+              aria-label={t('studio.addTrackOfType')}
+              value=""
+              onChange={(e) => {
+                const kind = e.target.value as TrackKind | '';
+                if (kind) addTrackKind(kind);
+              }}
+            >
+              <option value="">{t('studio.addTrackOfType')}</option>
+              {TRACK_KINDS.map((kind) => (
+                <option key={kind} value={kind}>
+                  {t(`cut.${kind}`)}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="vm-tl-dock__right">
+            <label className="vm-tl-check">
+              <input type="checkbox" checked={snap} onChange={(e) => setSnap(e.target.checked)} />
+              <span>{t('cut.snap')}</span>
+            </label>
+            <label className="vm-tl-zoom">
+              <span>{t('cut.zoom')}</span>
+              <input
+                type="range"
+                min={1}
+                max={8}
+                value={zoom}
+                onChange={(e) => setZoom(+e.target.value)}
+              />
+            </label>
+          </div>
+        </div>
+
+        <div className="vm-tl-scroll">
+          <div className="vm-tl-canvas" style={{ width: zoom * 100 + '%' }}>
+            {/* Tall, Smooth Dedicated Scrub Ruler + Draggable Playhead Cap */}
+            <div className="vm-tl-row vm-tl-row--ruler">
+              <header>{t('cut.time')}</header>
+              <div
+                ref={rulerRef}
+                className="vm-tl-ruler"
+                aria-label={t('studio.playheadScrub')}
+                onPointerDown={startRulerScrub}
+              >
+                {Array.from({ length: rulerTicks }, (_, i) => {
+                  const sec = Math.floor((duration * i) / (rulerTicks * fps));
+                  return <span key={i}>{rulerLabel(sec)}</span>;
+                })}
+                <div
+                  className="vm-tl-playhead-cap"
+                  style={{ left: `${playheadPct}%` }}
+                  onPointerDown={startRulerScrub}
+                />
+              </div>
+            </div>
+
+            {/* Tracks container with single continuous pointer-events-none playhead line */}
+            <div className="vm-tl-tracks">
+              <div className="vm-tl-playhead-overlay" aria-hidden="true">
+                <div className="vm-tl-playhead-spacer" />
+                <div className="vm-tl-playhead-lane">
+                  <div className="vm-tl-playhead-line" style={{ left: `${playheadPct}%` }} />
                 </div>
               </div>
-            ))}
+
+              <TrackRows
+                tracks={cut.tracks}
+                assets={project.assets}
+                baseUrl={session.base}
+                duration={duration}
+                selected={selected}
+                onSelectClip={handleSelectClip}
+                onSeekFrame={seek}
+                onOpenPicker={handleOpenPicker}
+                onReorderVisual={handleReorderVisual}
+                onDropLibraryAsset={handleDropLibraryAsset}
+                onMoveClip={handleMoveClip}
+                onTrimEdge={handleTrimEdge}
+              />
+            </div>
           </div>
         </div>
       </div>
 
-      {/* Inline Non-Blocking Picker Panel for Replace / Add (allows drag-to-track!) */}
+      {/* Non-Blocking Visual Thumbnail Picker Panel for Replace / Add (supports click + drag!) */}
       {picker && (
         <aside
           className="vm-tl-picker"
           role="region"
           aria-label={t(picker.replace ? 'cut.replace' : 'cut.add')}
+          data-testid="timeline-asset-picker"
         >
           <div className="vm-tl-picker__head">
-            <strong>{t(picker.replace ? 'cut.replace' : 'cut.add')}</strong>
+            <div className="vm-tl-picker__title">
+              <strong>{t(picker.replace ? 'cut.replace' : 'cut.add')}</strong>
+              {pickKind && <span className="vm-tl-pill">{t(`cut.${pickKind}`)}</span>}
+              <span className="vm-tl-pill vm-tl-pill--subtle">
+                {t('studio.pickerCount', {
+                  count: pickKind === 'text' ? TEXT_STYLES.length : results.length,
+                })}
+              </span>
+            </div>
             <button type="button" onClick={() => setPicker(undefined)}>
               {t('common.close')}
             </button>
           </div>
-          <input
-            aria-label={t('cut.search')}
-            placeholder={t('storyboard.pickerSearch')}
-            value={query}
-            onChange={(e) => search(e.target.value)}
-          />
+          <div className="vm-tl-search-wrap">
+            <Icon name="search" size={15} />
+            <input
+              type="search"
+              aria-label={t('cut.search')}
+              placeholder={t('storyboard.pickerSearch')}
+              value={query}
+              onChange={(e) => search(e.target.value)}
+            />
+          </div>
           <div className="vm-tl-results">
             {pickKind === 'text' &&
               TEXT_STYLES.filter((style) =>
                 style.name.toLowerCase().includes(query.toLowerCase()),
               ).map((style) => (
-                <button key={style.name} onClick={() => applyContent(picker, undefined, style)}>
-                  {style.name}
+                <button
+                  key={style.name}
+                  type="button"
+                  className="vm-tl-result-card vm-tl-result-card--text"
+                  onClick={() => applyContent(picker, undefined, style)}
+                >
+                  <span className="vm-tl-result-name">{style.name}</span>
                 </button>
               ))}
-            {results.map((a) => (
-              <button
-                key={a.id}
-                draggable
-                onDragStart={(e) =>
-                  e.dataTransfer.setData(
-                    LIBRARY_ASSET_MIME,
-                    JSON.stringify({ id: a.id, kind: a.kind }),
-                  )
-                }
-                disabled={busy}
-                onClick={() => void attach(picker, a.id, a.kind)}
-              >
-                {a.name}
-              </button>
-            ))}
+            {results.map((a) => {
+              const isAudioItem = ['music', 'sfx', 'ambience', 'voice'].includes(a.kind);
+              const thumb = thumbs[a.id];
+              return (
+                <button
+                  key={a.id}
+                  type="button"
+                  className="vm-tl-result-card"
+                  draggable
+                  onDragStart={(e) =>
+                    e.dataTransfer.setData(
+                      LIBRARY_ASSET_MIME,
+                      JSON.stringify({ id: a.id, kind: a.kind }),
+                    )
+                  }
+                  disabled={busy}
+                  onClick={() => void attach(picker, a.id, a.kind)}
+                >
+                  <span className={`vm-tl-result-thumb${isAudioItem ? ' is-audio' : ''}`}>
+                    {thumb ? (
+                      <img src={thumbSrc(thumb)} alt="" loading="lazy" />
+                    ) : (
+                      <Icon name={isAudioItem ? 'music' : 'image'} size={20} />
+                    )}
+                  </span>
+                  <span className="vm-tl-result-name">{a.name}</span>
+                </button>
+              );
+            })}
           </div>
-          {!results.length && pickKind !== 'text' && <p>{t('cut.empty')}</p>}
+          {!results.length && pickKind !== 'text' && (
+            <p className="vm-tl-picker__empty">{t('cut.empty')}</p>
+          )}
         </aside>
       )}
 
@@ -1427,46 +2265,5 @@ export function TimelineEditor({
         </Dialog>
       )}
     </section>
-  );
-}
-
-const waves = new Map<string, Promise<string>>();
-function Wave({ src }: { src: string }) {
-  const [path, setPath] = useState('');
-  useEffect(() => {
-    let active = true;
-    let task = waves.get(src);
-    if (!task) {
-      task = (async () => {
-        const ctx = new AudioContext();
-        try {
-          const data = await ctx.decodeAudioData(await (await fetch(src)).arrayBuffer());
-          const samples = data.getChannelData(0);
-          return Array.from({ length: 64 }, (_, i) => {
-            let peak = 0;
-            const start = Math.floor((i * samples.length) / 64);
-            const end = Math.floor(((i + 1) * samples.length) / 64);
-            for (let j = start; j < end; j += Math.max(1, Math.floor((end - start) / 96)))
-              peak = Math.max(peak, Math.abs(samples[j]!));
-            return 'M' + i + ' ' + (10 - peak * 10) + 'v' + peak * 20;
-          }).join(' ');
-        } finally {
-          await ctx.close();
-        }
-      })();
-      waves.set(src, task);
-    }
-    void task.then(
-      (p) => active && setPath(p),
-      () => {},
-    );
-    return () => {
-      active = false;
-    };
-  }, [src]);
-  return (
-    <svg aria-hidden viewBox="0 0 64 20" preserveAspectRatio="none">
-      <path d={path} stroke="currentColor" />
-    </svg>
   );
 }

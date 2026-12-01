@@ -229,7 +229,10 @@ export function candidatesFor(store: LibraryStore, request: AssetRequest, topicC
       }
     }
   }
-  if (!result.length && (request.kind === 'music' || request.kind === 'ambience'))
+  if (
+    !result.length &&
+    (request.kind === 'music' || request.kind === 'ambience' || request.kind === 'sfx')
+  )
     result = store.candidates({ kinds, trash: false }).items;
   return result;
 }
@@ -489,6 +492,7 @@ export async function generateScript(
       .map((c) => c.id),
   );
   const allApprovedVisuals = approvedVisuals(store, geoBrief);
+  const bgPool = allApprovedVisuals.filter((a) => isBackgroundAsset(a, bgCategoryIds));
   if (allApprovedVisuals.length) {
     const globalUsedIds = new Set(
       selected
@@ -496,13 +500,34 @@ export async function generateScript(
         .filter(Boolean)
         .map((a) => a!.id),
     );
+    let lastBgId: number | undefined;
     for (const [i, scene] of latest.scenes.entries()) {
       const row = selected[i]!;
       const usedIds = new Set(row.filter(Boolean).map((a) => a!.id));
       for (const [j, request] of scene.requests.entries()) {
         if (request.kind !== 'visual' || row[j]) continue;
-        if (request.role === 'background') continue;
         const queryText = `${request.description} ${request.tags.join(' ')} ${scene.title} ${scene.narration}`;
+        if (request.role === 'background') {
+          if (!bgPool.length) continue;
+          const bgCandidates = bgPool.filter((a) => !usedIds.has(a.id) && a.id !== lastBgId);
+          const effectiveBgPool = bgCandidates.length ? bgCandidates : bgPool;
+          const pick = effectiveBgPool
+            .map((asset, order) => ({
+              asset,
+              score:
+                score({ ...request, description: queryText }, asset) -
+                (globalUsedIds.has(asset.id) ? 1.2 : 0),
+              order,
+            }))
+            .sort((a, b) => b.score - a.score || a.order - b.order)[0]?.asset;
+          if (pick) {
+            row[j] = pick;
+            usedIds.add(pick.id);
+            globalUsedIds.add(pick.id);
+            lastBgId = pick.id;
+          }
+          continue;
+        }
         const foregroundPool = allApprovedVisuals.filter(
           (a) => !usedIds.has(a.id) && !isBackgroundAsset(a, bgCategoryIds),
         );
@@ -533,7 +558,109 @@ export async function generateScript(
           globalUsedIds.add(pick.id);
         }
       }
+
+      // Ensure every scene gets a calm editorial background when approved backgrounds exist.
+      const hasMatchedBg = scene.requests.some(
+        (req, idx) =>
+          req.kind === 'visual' &&
+          (req.role === 'background' ||
+            (row[idx] && isBackgroundAsset(row[idx]!, bgCategoryIds))) &&
+          Boolean(row[idx]),
+      );
+      if (!hasMatchedBg && bgPool.length) {
+        const queryText = `${scene.title} ${scene.narration} paper editorial background`;
+        const bgCandidates = bgPool.filter((a) => !usedIds.has(a.id) && a.id !== lastBgId);
+        const effectiveBgPool = bgCandidates.length ? bgCandidates : bgPool;
+        const pick = effectiveBgPool
+          .map((asset, order) => ({
+            asset,
+            score:
+              score(
+                {
+                  kind: 'visual',
+                  category: 'backgrounds',
+                  description: queryText,
+                  tags: ['background', 'paper'],
+                },
+                asset,
+              ) - (globalUsedIds.has(asset.id) ? 1.2 : 0),
+            order,
+          }))
+          .sort((a, b) => b.score - a.score || a.order - b.order)[0]?.asset;
+        if (pick) {
+          scene.requests.push({
+            kind: 'visual',
+            category: 'backgrounds',
+            description: pick.name,
+            tags: ['background', 'editorial'],
+            role: 'background',
+            size: 'full',
+            zone: 'center',
+            trigger: '',
+          });
+          row.push(pick);
+          usedIds.add(pick.id);
+          globalUsedIds.add(pick.id);
+          lastBgId = pick.id;
+        }
+      }
     }
+  }
+
+  // Enrich scenes with crisp Vox SFX (paper/whoosh/pop) and background music when available in library.
+  const allApprovedSfx = [...store.assets('sfx')].filter((a) => a.review === 'approved');
+  if (allApprovedSfx.length) {
+    const voxSfxPool = allApprovedSfx.filter((a) =>
+      /\b(paper|whoosh|pop|click|ding)\b/i.test(`${a.path} ${a.name}`),
+    );
+    const sfxPool = voxSfxPool.length ? voxSfxPool : allApprovedSfx;
+    let sfxCursor = 0;
+    for (const [i, scene] of latest.scenes.entries()) {
+      const row = selected[i]!;
+      const hasSfx = scene.requests.some((req, idx) => req.kind === 'sfx' && Boolean(row[idx]));
+      // Match any unmatched SFX request first.
+      for (const [j, req] of scene.requests.entries()) {
+        if (req.kind !== 'sfx' || row[j]) continue;
+        const pick =
+          sfxPool
+            .map((asset, order) => ({ asset, score: score(req, asset), order }))
+            .sort((a, b) => b.score - a.score || a.order - b.order)[0]?.asset ??
+          sfxPool[sfxCursor++ % sfxPool.length];
+        if (pick) row[j] = pick;
+      }
+      // Guarantee crisp Vox paper/whoosh/pop SFX on opening & scene transitions when none exist.
+      const nowHasSfx = scene.requests.some((req, idx) => req.kind === 'sfx' && Boolean(row[idx]));
+      if (!hasSfx && !nowHasSfx && (i === 0 || i % 2 === 1 || scene.template === 'closing')) {
+        const pick = sfxPool[sfxCursor++ % sfxPool.length]!;
+        scene.requests.push({
+          kind: 'sfx',
+          category: 'sfx',
+          description: pick.name,
+          tags: ['sfx', 'paper', 'transition'],
+          role: 'background',
+          trigger: '',
+        });
+        row.push(pick);
+      }
+    }
+  }
+  const allApprovedMusic = [...store.assets('music')].filter((a) => a.review === 'approved');
+  const hasAnyMusic = latest.scenes.some((scene, i) =>
+    scene.requests.some((req, j) => req.kind === 'music' && Boolean(selected[i]?.[j])),
+  );
+  if (allApprovedMusic.length && !hasAnyMusic && latest.scenes[0]) {
+    const pick =
+      allApprovedMusic.find((a) => /calm|neutral|inspiring/i.test(`${a.path} ${a.name}`)) ??
+      allApprovedMusic[0]!;
+    latest.scenes[0].requests.push({
+      kind: 'music',
+      category: '',
+      description: pick.name,
+      tags: ['music', 'editorial'],
+      role: 'background',
+      trigger: '',
+    });
+    selected[0]!.push(pick);
   }
   const shortlist: { slot: string; options: { id: number; description: string }[] }[] = [];
   let remaining = 12;

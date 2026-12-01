@@ -187,11 +187,22 @@ function PaperShape({
     asset && ['image', 'svg'].includes(asset.type) ? assetUrl(project, base, asset.id) : null;
 
   // Full-bleed background cover renders rock-solid & flat (zero tilt, zero tape, zero shake!).
+  const flipX = clip.props.flipX === true ? -1 : 1;
+  const flipY = clip.props.flipY === true ? -1 : 1;
   if (cover && src) {
     const fadeEffects = clip.effects.filter((e) => motionName(e.name) === 'fadeIn');
     const bgMotion = fadeEffects.length
       ? clipMotion({ ...clip, effects: fadeEffects }, frame, 0)
       : { opacity: 1 };
+    const dx = (clip.transform.x - 0.5) * width;
+    const dy = (clip.transform.y - 0.5) * height;
+    const hasBgTransform =
+      dx !== 0 ||
+      dy !== 0 ||
+      clip.transform.scale !== 1 ||
+      clip.transform.rotation !== 0 ||
+      flipX !== 1 ||
+      flipY !== 1;
     return (
       <AbsoluteFill
         style={{
@@ -206,6 +217,10 @@ function PaperShape({
             height: '100%',
             objectFit: 'cover',
             display: 'block',
+            transform: hasBgTransform
+              ? `translate(${dx}px, ${dy}px) scale(${flipX * clip.transform.scale}, ${flipY * clip.transform.scale}) rotate(${clip.transform.rotation}deg)`
+              : undefined,
+            transformOrigin: 'center center',
           }}
         />
       </AbsoluteFill>
@@ -217,7 +232,8 @@ function PaperShape({
     const known = motionName(name);
     return known ? [MOTIONS[known].group] : [];
   });
-  if (!groups.includes('enter')) effects.push({ name: 'popIn', params: {} });
+  if (!groups.includes('enter') && clip.props.noEnter !== true)
+    effects.push({ name: 'popIn', params: {} });
   const breathing =
     clip.props.noAutoMotion === true
       ? undefined
@@ -225,6 +241,7 @@ function PaperShape({
   if (breathing && !groups.includes('breathing')) effects.push({ name: breathing, params: {} });
   const motion = clipMotion({ ...clip, effects }, frame, delay);
   const placement = motionStyle(motion, width, height);
+  const flipTransform = flipX !== 1 || flipY !== 1 ? ` scale(${flipX}, ${flipY})` : '';
   const style: CSSProperties = {
     ...placement,
     position: 'absolute',
@@ -232,7 +249,7 @@ function PaperShape({
     top: clip.transform.y * height - boxH / 2,
     width: boxW,
     height: boxH,
-    transform: `${placement.transform} rotate(${clip.transform.rotation}deg)`,
+    transform: `${placement.transform} rotate(${clip.transform.rotation}deg)${flipTransform}`,
     opacity: motion.opacity * clip.transform.opacity,
   };
   const maskAsset = project.assets.find(
@@ -413,40 +430,51 @@ function StyledTitle({
   const safe = sceneSafeRect(project.settings.format, 'auto');
   if (contentBottom !== undefined) safe.h = Math.min(safe.h, contentBottom - safe.y);
   const titleHeight = Math.min(safe.h * 0.16, Math.min(width, height) * 0.145);
-  const top = Math.max(
-    safe.y,
-    Math.min(safe.y + safe.h - titleHeight, clip.transform.y * height - titleHeight / 2),
-  );
+  const isEditorText = clip.props.editorLayer === true;
+  const top = isEditorText
+    ? Math.max(0, Math.min(height - titleHeight, clip.transform.y * height - titleHeight / 2))
+    : Math.max(
+        safe.y,
+        Math.min(safe.y + safe.h - titleHeight, clip.transform.y * height - titleHeight / 2),
+      );
   const title =
     motion.value === undefined ? String(clip.props.text ?? '') : String(Math.round(motion.value));
   const subtitle = String(clip.props.subtitle ?? '');
   const maxShiftX = Math.max(0, ((1 - Math.min(1, clip.transform.scale)) * safe.w) / 2);
-  const shiftX = Math.max(-maxShiftX, Math.min(maxShiftX, (clip.transform.x - 0.5) * width));
+  const shiftX = isEditorText
+    ? (clip.transform.x - 0.5) * width
+    : Math.max(-maxShiftX, Math.min(maxShiftX, (clip.transform.x - 0.5) * width));
+  const effectiveStyle =
+    typeof clip.props.color === 'string' && clip.props.color.startsWith('#')
+      ? { ...style, color: clip.props.color }
+      : style;
   return (
     <div
       style={{
         position: 'absolute',
-        left: safe.x,
-        top: safe.y,
-        width: safe.w,
-        height: safe.h,
+        left: isEditorText ? 0 : safe.x,
+        top: isEditorText ? 0 : safe.y,
+        width: isEditorText ? width : safe.w,
+        height: isEditorText ? height : safe.h,
         overflow: 'hidden',
       }}
     >
       <div
         style={{
           position: 'absolute',
-          top: top - safe.y,
+          left: isEditorText ? (width - safe.w) / 2 : 0,
+          top: isEditorText ? top : top - safe.y,
           translate: shiftX + 'px',
           scale: String(clip.transform.scale),
           rotate: clip.transform.rotation + 'deg',
+          transformOrigin: 'center center',
           ...motionStyle(motion, width, height),
           opacity: motion.opacity * clip.transform.opacity,
         }}
       >
         <StyledText
           text={title}
-          style={style}
+          style={effectiveStyle}
           width={safe.w}
           height={titleHeight * (subtitle ? 0.72 : 1)}
           family={family}
@@ -454,7 +482,7 @@ function StyledTitle({
         {subtitle && (
           <StyledText
             text={subtitle}
-            style={style}
+            style={effectiveStyle}
             width={safe.w}
             height={titleHeight * 0.28}
             family={family}

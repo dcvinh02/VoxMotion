@@ -530,6 +530,19 @@ export async function editScript(
   const project = readScript(dataDir, file);
   const state = () => ({ kind: 'project' as const, project: view(file, project, global) });
   if (command.action === 'open') return state();
+  if (command.action === 'sceneAudio') {
+    const entry = project.script.voices?.find((row) => row.sceneId === command.sceneId);
+    if (!entry) throw new ProviderError('invalid');
+    const audioPath = join(dirname(file), entry.file);
+    if (!existsSync(audioPath)) throw new ProviderError('storage');
+    if (realpathSync(dirname(audioPath)) !== join(realpathSync(dirname(file)), 'assets'))
+      throw new ProviderError('storage');
+    const mime = entry.file.endsWith('.wav') ? 'audio/wav' : 'audio/mpeg';
+    return {
+      kind: 'audio',
+      data: `data:${mime};base64,${readFileSync(audioPath).toString('base64')}`,
+    };
+  }
   if (command.action === 'cutOpen')
     return { kind: 'cut', document: project, base: (await previewServer(file)).baseUrl };
   if (command.action === 'cutAsset') {

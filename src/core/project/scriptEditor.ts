@@ -68,6 +68,7 @@ const revision = z.string().uuid().optional();
 const approvedUsd = z.number().finite().nonnegative();
 export const editorCommand = z.discriminatedUnion('action', [
   z.object({ action: z.literal('open') }),
+  z.object({ action: z.literal('sceneAudio'), sceneId: z.string().min(1).max(120) }),
   z.object({ action: z.literal('cutOpen') }),
   z.object({
     action: z.literal('cutAsset'),
