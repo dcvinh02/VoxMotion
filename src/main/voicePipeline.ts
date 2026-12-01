@@ -817,17 +817,51 @@ export function syncVoiceTimeline(project: Project, projectDir?: string) {
           } else if (entry.asset.type === 'image') {
             props.photoStyle = 'pasted';
           }
+          const clipDuration = Math.max(1, duration - offset);
+          const aiKeyframes =
+            role !== 'background' && entry.request?.keyframes && entry.request.keyframes.length >= 2
+              ? [...entry.request.keyframes].sort((a, b) => a.at - b.at)
+              : [];
+          const compiledKeyframes: Clip['keyframes'] = [];
+          if (aiKeyframes.length >= 2) {
+            const seenFrames = new Set<number>();
+            for (const kf of aiKeyframes) {
+              const kfFrame = Math.min(
+                clipDuration - 1,
+                Math.max(0, Math.round(kf.at * Math.max(1, clipDuration - 1))),
+              );
+              if (seenFrames.has(kfFrame)) continue;
+              seenFrames.add(kfFrame);
+              const kx = Number(Math.min(0.92, Math.max(0.08, pos.x + kf.dx)).toFixed(4));
+              const ky = Number(Math.min(0.9, Math.max(0.1, pos.y + kf.dy)).toFixed(4));
+              const ks = Number(Math.min(2.2, Math.max(0.35, kf.scale)).toFixed(4));
+              const kr = Number(Math.min(45, Math.max(-45, kf.rotation)).toFixed(2));
+              const ko = Number(Math.min(1, Math.max(0, kf.opacity)).toFixed(4));
+              compiledKeyframes.push(
+                { param: 'x', frame: kfFrame, value: kx, easing: kf.easing },
+                { param: 'y', frame: kfFrame, value: ky, easing: kf.easing },
+                { param: 'scale', frame: kfFrame, value: ks, easing: kf.easing },
+                { param: 'rotation', frame: kfFrame, value: kr, easing: kf.easing },
+                { param: 'opacity', frame: kfFrame, value: ko, easing: kf.easing },
+              );
+            }
+            if (aiKeyframes[0]!.at <= 0.05) {
+              props.noEnter = true;
+            }
+          }
           const clipEffects: Clip['effects'] =
             role === 'background'
               ? [{ name: 'fadeIn', params: { frames: 10 } }]
-              : role === 'midground'
-                ? [subtleEntrance(layerOrder + slotIdx)]
-                : [subtleEntrance(layerOrder + slotIdx), subtleBreathing(layerOrder + slotIdx)];
+              : compiledKeyframes.length > 0
+                ? []
+                : role === 'midground'
+                  ? [subtleEntrance(layerOrder + slotIdx)]
+                  : [subtleEntrance(layerOrder + slotIdx), subtleBreathing(layerOrder + slotIdx)];
           const clip = ClipSchema.parse({
             id: `${id}-${role === 'background' ? 'bg' : role === 'midground' ? 'mid' : role}-${slotIdx}`,
             track: 'visual',
             start: start + offset,
-            duration: Math.max(1, duration - offset),
+            duration: clipDuration,
             assetRef: entry.asset.id,
             transform: {
               x: pos.x,
@@ -837,6 +871,7 @@ export function syncVoiceTimeline(project: Project, projectDir?: string) {
               opacity: 1,
             },
             effects: clipEffects,
+            keyframes: compiledKeyframes,
             props,
           });
           created.push({ clip, offset, trigger: entry.request?.trigger?.trim() });

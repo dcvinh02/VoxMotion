@@ -32,10 +32,14 @@ import {
   sliceClip,
   replaceContent,
   keyPose,
+  setKeyframeEasing,
+  removeKeyframeAt,
   poseAt,
   snapFrame,
+  type KeyframeEasing,
   type Pose,
 } from '@core/project/timelineEdit';
+import { KEYFRAME_EASINGS } from '@core/project/scriptDraft';
 import { LIBRARY_ASSET_MIME, type LibraryAsset } from '@core/library';
 import type { VoxMotionApi } from '../../../preload/api';
 import type { AiError } from '@core/ai';
@@ -134,6 +138,98 @@ function applyPoseValues(clip: Clip, local: number, values: Partial<Pose>) {
     } else {
       clip.transform[key] = value;
     }
+  }
+}
+
+function frameBadge(f: number) {
+  return `f${f}`;
+}
+
+type KeyframePresetId = 'smoothSlide' | 'zoomFocus' | 'riseUp' | 'driftAcross' | 'popSettle';
+const KEYFRAME_PRESET_IDS: readonly KeyframePresetId[] = [
+  'smoothSlide',
+  'zoomFocus',
+  'riseUp',
+  'driftAcross',
+  'popSettle',
+];
+
+function applyKeyframePreset(clip: Clip, preset: KeyframePresetId) {
+  const base = { ...clip.transform };
+  const end = Math.max(1, clip.duration - 1);
+  const intro = Math.min(end, Math.max(1, Math.round(clip.duration * 0.28)));
+  const settle = Math.min(end, Math.max(intro + 1, Math.round(clip.duration * 0.45)));
+  clip.keyframes = [];
+  clip.props.noEnter = true;
+  if (preset === 'smoothSlide') {
+    keyPose(
+      clip,
+      0,
+      {
+        ...base,
+        x: clamp(base.x - 0.14, 0.08, 0.92),
+        scale: Math.max(0.4, base.scale * 0.92),
+        opacity: 0,
+      },
+      'easeOut',
+    );
+    keyPose(clip, intro, { ...base, opacity: 1 }, 'easeOut');
+    keyPose(clip, end, { ...base, x: clamp(base.x + 0.03, 0.08, 0.92), opacity: 1 }, 'easeInOut');
+  } else if (preset === 'zoomFocus') {
+    keyPose(clip, 0, { ...base, scale: Math.max(0.4, base.scale * 0.84), opacity: 0.2 }, 'easeOut');
+    keyPose(clip, intro, { ...base, scale: base.scale * 1.0, opacity: 1 }, 'easeOut');
+    keyPose(
+      clip,
+      end,
+      { ...base, scale: Math.min(2.4, base.scale * 1.14), opacity: 1 },
+      'easeInOut',
+    );
+  } else if (preset === 'riseUp') {
+    keyPose(
+      clip,
+      0,
+      {
+        ...base,
+        y: clamp(base.y + 0.14, 0.1, 0.92),
+        scale: Math.max(0.4, base.scale * 0.9),
+        opacity: 0,
+      },
+      'easeOut',
+    );
+    keyPose(clip, intro, { ...base, y: base.y, opacity: 1 }, 'easeOut');
+    keyPose(clip, end, { ...base, y: clamp(base.y - 0.08, 0.1, 0.92), opacity: 1 }, 'easeInOut');
+  } else if (preset === 'driftAcross') {
+    keyPose(clip, 0, { ...base, x: clamp(base.x - 0.13, 0.08, 0.92), opacity: 0.9 }, 'easeInOut');
+    keyPose(clip, end, { ...base, x: clamp(base.x + 0.13, 0.08, 0.92), opacity: 1 }, 'easeInOut');
+  } else {
+    keyPose(
+      clip,
+      0,
+      {
+        ...base,
+        scale: Math.max(0.35, base.scale * 0.68),
+        rotation: base.rotation - 4,
+        opacity: 0,
+      },
+      'easeOut',
+    );
+    keyPose(
+      clip,
+      intro,
+      {
+        ...base,
+        scale: Math.min(2.4, base.scale * 1.09),
+        rotation: base.rotation + 1.5,
+        opacity: 1,
+      },
+      'easeOut',
+    );
+    keyPose(
+      clip,
+      settle,
+      { ...base, scale: base.scale, rotation: base.rotation, opacity: 1 },
+      'easeInOut',
+    );
   }
 }
 
@@ -484,12 +580,16 @@ export function TimelineEditor({
   const [showChecklist, setShowChecklist] = useState(false);
   const [drawerTab, setDrawerTab] = useState<DrawerTab>('visual');
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('layer');
+  const [newEasing, setNewEasing] = useState<KeyframeEasing>('easeInOut');
+  const [bgCategoryId, setBgCategoryId] = useState<number>();
   const [drawerQuery, setDrawerQuery] = useState('');
   const [drawerItems, setDrawerItems] = useState<LibraryAsset[]>([]);
+  const [drawerTotal, setDrawerTotal] = useState(0);
   const [thumbs, setThumbs] = useState<Record<number, string>>({});
   const thumbLoaded = useRef(new Set<number>());
   const [query, search] = useState('');
   const [results, setResults] = useState<LibraryAsset[]>([]);
+  const [resultsTotal, setResultsTotal] = useState(0);
   const [picker, setPicker] = useState<{ lane: string; replace?: string; start: number }>();
   const [error, setError] = useState<AiError | ''>('');
   const [exportedPath, setExportedPath] = useState('');
@@ -566,51 +666,96 @@ export function TimelineEditor({
     [],
   );
 
-  // Load left Media Library items (with background category filter on 'backgrounds' tab).
+  // Resolve the real `images/backgrounds` category ID once so the Backdrops tab shows all backdrops.
   useEffect(() => {
     let active = true;
-    if (drawerTab === 'text') return;
-    const queryText =
-      drawerTab === 'backgrounds'
-        ? [drawerQuery.trim(), 'background'].filter(Boolean).join(' ')
-        : drawerQuery;
     void api
-      .librarySearch({
-        text: drawerTab === 'backgrounds' && !drawerQuery.trim() ? '' : queryText,
-        kinds: DRAWER_KINDS[drawerTab],
-        review: 'approved',
-        limit: drawerTab === 'backgrounds' ? 100 : 48,
+      .libraryCategories()
+      .then((cats) => {
+        if (!active) return;
+        const bg = cats.find((c) => c.slug === 'backgrounds' || c.path === 'images/backgrounds');
+        if (bg) setBgCategoryId(bg.id);
       })
-      .then(
-        (r) => {
-          if (!active) return;
-          const items =
-            drawerTab === 'backgrounds'
-              ? r.items.filter((i) =>
-                  /background|giay|paper|backdrop|sky|forest|mountain|desert|sunset/i.test(
-                    `${i.path} ${i.name}`,
-                  ),
-                )
-              : r.items;
-          setDrawerItems(items.length ? items : r.items);
-        },
-        () => undefined,
-      );
+      .catch(() => undefined);
     return () => {
       active = false;
     };
-  }, [api, drawerTab, drawerQuery]);
+  }, [api]);
+
+  // Load ALL matching left Media Library items (paginating 100/batch across the entire library).
+  useEffect(() => {
+    let active = true;
+    if (drawerTab === 'text') return;
+    async function loadAllDrawer() {
+      const collected: LibraryAsset[] = [];
+      let offset = 0;
+      while (active && offset < 2000) {
+        const r = await api
+          .librarySearch({
+            text: drawerQuery.trim(),
+            kinds: DRAWER_KINDS[drawerTab],
+            ...(drawerTab === 'backgrounds' && bgCategoryId ? { categoryId: bgCategoryId } : {}),
+            review: 'approved',
+            limit: 100,
+            offset,
+          })
+          .catch(() => null);
+        if (!active || !r) break;
+        const batch =
+          drawerTab === 'backgrounds' && !bgCategoryId
+            ? r.items.filter((i) =>
+                /background|giay|paper|backdrop|sky|forest|mountain|desert|sunset/i.test(
+                  `${i.path} ${i.name}`,
+                ),
+              )
+            : r.items;
+        collected.push(...batch);
+        setDrawerItems([...collected]);
+        setDrawerTotal(
+          drawerTab === 'backgrounds' && !bgCategoryId
+            ? collected.length
+            : (r.total ?? collected.length),
+        );
+        if (!r.more || r.items.length === 0) break;
+        offset += r.items.length;
+      }
+    }
+    void loadAllDrawer();
+    return () => {
+      active = false;
+    };
+  }, [api, drawerTab, drawerQuery, bgCategoryId]);
 
   const pickKind = cut?.tracks.find((l) => l.id === picker?.lane)?.kind;
   useEffect(() => {
     if (!pickKind) return;
     let active = true;
-    void api
-      .librarySearch({ text: query, kinds: types[pickKind], review: 'approved', limit: 80 })
-      .then(
-        (r) => active && setResults(r.items),
-        () => active && setError('storage'),
-      );
+    async function loadAllPicker() {
+      const collected: LibraryAsset[] = [];
+      let offset = 0;
+      while (active && offset < 2000) {
+        const r = await api
+          .librarySearch({
+            text: query.trim(),
+            kinds: types[pickKind!],
+            review: 'approved',
+            limit: 100,
+            offset,
+          })
+          .catch(() => null);
+        if (!active) return;
+        if (!r) {
+          if (offset === 0) setError('storage');
+          break;
+        }
+        collected.push(...r.items);
+        setResults([...collected]);
+        setResultsTotal(r.total ?? collected.length);
+        if (!r.more || r.items.length === 0) break;
+        offset += r.items.length;
+      }
+    }
+    void loadAllPicker();
     return () => {
       active = false;
     };
@@ -624,9 +769,8 @@ export function TimelineEditor({
         if (['image', 'svg', 'map'].includes(item.kind)) ids.push(item.id);
       }
     };
-    if (drawerTab === 'visual' || drawerTab === 'backgrounds')
-      pushVisuals(drawerItems.slice(0, 48));
-    if (picker) pushVisuals(results.slice(0, 60));
+    if (drawerTab === 'visual' || drawerTab === 'backgrounds') pushVisuals(drawerItems);
+    if (picker) pushVisuals(results);
     return [...new Set(ids)].sort((a, b) => a - b).join(',');
   }, [drawerTab, drawerItems, picker, results]);
 
@@ -1398,6 +1542,9 @@ export function TimelineEditor({
               value={drawerQuery}
               onChange={(e) => setDrawerQuery(e.target.value)}
             />
+            {drawerTab !== 'text' && (
+              <span className="vm-tl-drawer__count">{drawerTotal || drawerItems.length}</span>
+            )}
           </div>
           <div className="vm-tl-drawer__grid">
             {drawerTab === 'text' &&
@@ -1835,7 +1982,7 @@ export function TimelineEditor({
                         <button
                           type="button"
                           disabled={clip.locked}
-                          onClick={() => change((c) => keyPose(c, local, pose))}
+                          onClick={() => change((c) => keyPose(c, local, pose, newEasing))}
                         >
                           {t('studio.addKeyframe')}
                         </button>
@@ -1852,6 +1999,102 @@ export function TimelineEditor({
                           >
                             {t('studio.clearKeyframes')}
                           </button>
+                        )}
+                      </div>
+
+                      {/* Pro Keyframe Easing & 1-Click Keyframe Motion Presets */}
+                      <div className="vm-tl-kf-section">
+                        <label>
+                          {t('studio.easingLabel')}
+                          <select
+                            disabled={clip.locked}
+                            value={newEasing}
+                            onChange={(e) => setNewEasing(e.target.value as KeyframeEasing)}
+                          >
+                            {KEYFRAME_EASINGS.map((ease) => (
+                              <option key={ease} value={ease}>
+                                {t(`studio.easing.${ease}`)}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label>
+                          {t('studio.keyframePresetsTitle')}
+                          <select
+                            disabled={clip.locked}
+                            value=""
+                            onChange={(e) => {
+                              const preset = e.target.value as KeyframePresetId | '';
+                              if (preset) change((c) => applyKeyframePreset(c, preset));
+                            }}
+                          >
+                            <option value="">{t('studio.keyframePresetsTitle')}</option>
+                            {KEYFRAME_PRESET_IDS.map((pid) => (
+                              <option key={pid} value={pid}>
+                                {t(`studio.keyframePresets.${pid}`)}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+
+                        {clip.keyframes.length > 0 && (
+                          <div className="vm-tl-kf-list">
+                            <span className="vm-tl-kf-list__title">
+                              {t('studio.keyframesListTitle')}
+                            </span>
+                            {[...new Set(clip.keyframes.map((k) => k.frame))]
+                              .sort((a, b) => a - b)
+                              .map((kfFrame) => {
+                                const firstAtFrame = clip.keyframes.find(
+                                  (k) => k.frame === kfFrame,
+                                );
+                                const currentEase: KeyframeEasing =
+                                  firstAtFrame?.easing ?? 'easeInOut';
+                                return (
+                                  <div
+                                    key={kfFrame}
+                                    className={`vm-tl-kf-row${local === kfFrame ? ' is-current' : ''}`}
+                                  >
+                                    <button
+                                      type="button"
+                                      className="vm-tl-kf-jump"
+                                      onClick={() => seek(clip.start + kfFrame)}
+                                    >
+                                      {frameBadge(kfFrame)}
+                                    </button>
+                                    <select
+                                      aria-label={t('studio.easingLabel')}
+                                      disabled={clip.locked}
+                                      value={currentEase}
+                                      onChange={(e) =>
+                                        change((c) =>
+                                          setKeyframeEasing(
+                                            c,
+                                            kfFrame,
+                                            e.target.value as KeyframeEasing,
+                                          ),
+                                        )
+                                      }
+                                    >
+                                      {KEYFRAME_EASINGS.map((ease) => (
+                                        <option key={ease} value={ease}>
+                                          {t(`studio.easing.${ease}`)}
+                                        </option>
+                                      ))}
+                                    </select>
+                                    <button
+                                      type="button"
+                                      className="vm-tl-kf-del"
+                                      aria-label={t('studio.removeKeyframe')}
+                                      disabled={clip.locked}
+                                      onClick={() => change((c) => removeKeyframeAt(c, kfFrame))}
+                                    >
+                                      ×
+                                    </button>
+                                  </div>
+                                );
+                              })}
+                          </div>
                         )}
                       </div>
                     </div>
@@ -2172,7 +2415,7 @@ export function TimelineEditor({
               {pickKind && <span className="vm-tl-pill">{t(`cut.${pickKind}`)}</span>}
               <span className="vm-tl-pill vm-tl-pill--subtle">
                 {t('studio.pickerCount', {
-                  count: pickKind === 'text' ? TEXT_STYLES.length : results.length,
+                  count: pickKind === 'text' ? TEXT_STYLES.length : resultsTotal || results.length,
                 })}
               </span>
             </div>

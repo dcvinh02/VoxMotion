@@ -1,5 +1,16 @@
 # VoxMotion – Tiến độ
 
+## Nạp đầy đủ toàn bộ kho tài nguyên trong Timeline & biên đạo Keyframe chuyển động AI kèm Easing (2026-12-02) ✅
+
+- **Hiển thị đầy đủ toàn bộ kho tài nguyên (gỡ bỏ giới hạn 48/80 mục) (`TimelineEditor.tsx`, `SceneAssetsBoard.tsx`, `ScriptPage.tsx`):**
+  - Tự động nạp phân trang 100 mục/lượt xuyên suốt toàn bộ kho SQLite cho **Thư viện trái Timeline** (dùng đúng `categoryId` của `images/backgrounds` ở tab _Nền_), **hộp chọn Thay/Thêm lớp trên Timeline**, **hộp chọn Bước 3 (Tài nguyên)** và **Bước 1 (Ảnh từ kho)**, kèm số lượng tổng và nạp thumbnail song song đầy đủ không bị cắt.
+- **Biên đạo chuyển động Keyframe AI kèm đường cong Easing (`scriptDraft.ts`, `scriptPrompt.v1.ts`, `voicePipeline.ts`):**
+  - Bổ sung `keyframes` (`at`, `dx`, `dy`, `scale`, `rotation`, `opacity`, `easing: linear | easeIn | easeOut | easeInOut`) vào lược đồ `assetRequest` / `strictAssetRequest` và hướng dẫn đạo diễn `SCRIPT_PROMPT` để AI chủ động tạo quỹ đạo chuyển động mượt mà khi cảnh cần chuyển động (tên lửa phóng lên, mây trôi ngang, phóng nhấn mạnh chi tiết, trượt đối chiếu…).
+  - `syncVoiceTimeline` biên dịch trực tiếp `request.keyframes` thành `clip.keyframes` có easing thật, hiện rõ các mốc kim cương ngay trên Timeline để chỉnh sửa tiếp.
+- **Trình chỉnh Keyframe & Easing + 5 mẫu chuyển động 1 chạm trong Inspector Timeline (`TimelineEditor.tsx`, `TimelineEditor.css`, `timelineEdit.ts`):**
+  - Bổ sung chọn đường cong Easing mặc định, danh sách từng điểm Keyframe (`f0`, `f42`…) bấm nhảy thẳng tới khung hình, đổi Easing trực tiếp từng mốc hoặc xóa từng mốc, cùng 5 mẫu chuyển động 1 chạm (_Trượt vào mượt_, _Phóng nhấn mạnh_, _Bay lên mượt_, _Lướt ngang cảnh_, _Nhún bật đàn hồi_).
+- **Kiểm thử & nghiệm thu trực quan:** `format`, `typecheck`, `lint`, `vitest` (53/53 tệp, 1.063/1.063 bài gồm unit test biên dịch AI keyframe), `build`, `scripts/test-main-flow.mjs` (MAE 4,34; 300 clip / 5 phút seek 17,7 ms) và kiểm thử trực quan Electron xác nhận nạp đủ `125/125` tài nguyên cả thư viện trái lẫn hộp Thay lớp cùng giao diện Keyframe & Easing.
+
 ## Nâng cấp Timeline Pro NLE mượt mà, thuộc tính lớp phản hồi trực tiếp, nút nghe từng cảnh, dấu tích stepper & tự động gắn Nền + SFX (2026-12-02) ✅
 
 - **Dấu tích hoàn thành stepper tinh gọn & nút Nghe thử từng cảnh giọng đọc (`ScriptPage.css`, `ScriptEditor.tsx`, `src/main/scriptEditor.ts`):**

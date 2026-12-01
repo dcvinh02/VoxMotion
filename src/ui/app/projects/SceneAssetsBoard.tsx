@@ -49,32 +49,51 @@ export function SceneAssetsBoard({
   useEffect(() => {
     if (!picker) return;
     let alive = true;
-    void api
-      .librarySearch({
-        text: query.trim(),
-        kinds: ['svg', 'image', 'map', 'music', 'sfx', 'ambience'],
-        review: 'approved',
-        limit: 80,
-      })
-      .then(
-        async (res) => {
-          if (!alive) return;
-          setItems(res.items);
-          const visuals = res.items.filter((i) => !['music', 'sfx', 'ambience'].includes(i.kind));
-          let cursor = 0;
-          async function worker() {
-            while (alive && cursor < visuals.length) {
-              const item = visuals[cursor++]!;
-              const thumb = await api.libraryThumbnail(item.id).catch(() => '');
-              if (alive && thumb) {
-                setPickerThumbs((prev) => ({ ...prev, [item.id]: thumb }));
-              }
+    const kinds: LibraryAsset['kind'][] = ['svg', 'image', 'map', 'music', 'sfx', 'ambience'];
+    async function loadAll() {
+      const collected: LibraryAsset[] = [];
+      let offset = 0;
+      const thumbQueue: LibraryAsset[] = [];
+      let thumbWorkerRunning = false;
+      const runThumbWorkers = () => {
+        if (thumbWorkerRunning) return;
+        thumbWorkerRunning = true;
+        async function worker() {
+          while (alive && thumbQueue.length > 0) {
+            const item = thumbQueue.shift()!;
+            const thumb = await api.libraryThumbnail(item.id).catch(() => '');
+            if (alive && thumb) {
+              setPickerThumbs((prev) => ({ ...prev, [item.id]: thumb }));
             }
           }
-          await Promise.all([worker(), worker(), worker(), worker()]);
-        },
-        () => undefined,
-      );
+        }
+        void Promise.all([worker(), worker(), worker(), worker()]).finally(() => {
+          thumbWorkerRunning = false;
+          if (alive && thumbQueue.length > 0) runThumbWorkers();
+        });
+      };
+      while (alive && offset < 2000) {
+        const res = await api
+          .librarySearch({
+            text: query.trim(),
+            kinds,
+            review: 'approved',
+            limit: 100,
+            offset,
+          })
+          .catch(() => null);
+        if (!alive || !res) break;
+        collected.push(...res.items);
+        setItems([...collected]);
+        for (const item of res.items) {
+          if (!['music', 'sfx', 'ambience'].includes(item.kind)) thumbQueue.push(item);
+        }
+        runThumbWorkers();
+        if (!res.more || res.items.length === 0) break;
+        offset += res.items.length;
+      }
+    }
+    void loadAll();
     return () => {
       alive = false;
     };

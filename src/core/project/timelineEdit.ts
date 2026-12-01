@@ -41,11 +41,28 @@ export function poseAt(clip: Clip, frame: number): Pose {
   }
   return pose;
 }
-export function keyPose(clip: Clip, frame: number, values: Partial<Pose>) {
+export type KeyframeEasing = 'linear' | 'easeIn' | 'easeOut' | 'easeInOut';
+
+export function keyPose(
+  clip: Clip,
+  frame: number,
+  values: Partial<Pose>,
+  easing: KeyframeEasing = 'easeInOut',
+) {
   for (const [param, value] of Object.entries(values)) {
     clip.keyframes = clip.keyframes.filter((k) => k.param !== param || k.frame !== frame);
-    clip.keyframes.push({ param, frame, value, easing: 'linear' });
+    clip.keyframes.push({ param, frame, value, easing });
   }
+}
+
+export function setKeyframeEasing(clip: Clip, frame: number, easing: KeyframeEasing) {
+  for (const kf of clip.keyframes) {
+    if (kf.frame === frame) kf.easing = easing;
+  }
+}
+
+export function removeKeyframeAt(clip: Clip, frame: number) {
+  clip.keyframes = clip.keyframes.filter((k) => k.frame !== frame);
 }
 export function sliceClip(clip: Clip, from: number, to: number, fps: number): Clip {
   const result = structuredClone(clip);

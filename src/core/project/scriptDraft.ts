@@ -56,6 +56,19 @@ export const ASSET_ZONES = [
 export type AssetRole = (typeof ASSET_ROLES)[number];
 export type AssetSize = (typeof ASSET_SIZES)[number];
 export type AssetZone = (typeof ASSET_ZONES)[number];
+export const KEYFRAME_EASINGS = ['linear', 'easeIn', 'easeOut', 'easeInOut'] as const;
+export type KeyframeEasing = (typeof KEYFRAME_EASINGS)[number];
+
+export const assetKeyframe = z.object({
+  at: z.number().min(0).max(1),
+  dx: z.number().min(-0.45).max(0.45),
+  dy: z.number().min(-0.45).max(0.45),
+  scale: z.number().min(0.4).max(1.8),
+  rotation: z.number().min(-45).max(45),
+  opacity: z.number().min(0).max(1),
+  easing: z.enum(KEYFRAME_EASINGS),
+});
+export type AssetKeyframe = z.infer<typeof assetKeyframe>;
 
 export const assetRequest = z.object({
   kind: z.enum(['visual', 'music', 'sfx', 'ambience']),
@@ -66,12 +79,14 @@ export const assetRequest = z.object({
   size: z.enum(ASSET_SIZES).optional(),
   zone: z.enum(ASSET_ZONES).optional(),
   trigger: z.string().trim().max(80).optional(),
+  keyframes: z.array(assetKeyframe).max(6).optional(),
 });
 export const strictAssetRequest = assetRequest.extend({
   role: z.enum(ASSET_ROLES),
   size: z.enum(ASSET_SIZES),
   zone: z.enum(ASSET_ZONES),
   trigger: z.string().trim().max(80),
+  keyframes: z.array(assetKeyframe).max(6),
 });
 export const draftScene = z.object({
   title: short,

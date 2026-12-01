@@ -800,3 +800,45 @@ it('assigns non-overlapping zones when adding scene assets, infers backgrounds, 
     store.close();
   }
 });
+
+it('compiles AI-authored keyframes with easing curves into timeline clips', () => {
+  const raw = migrateProject(JSON.parse(readFileSync(file, 'utf8')));
+  const folder = dirname(file);
+  mkdirSync(join(folder, 'assets'), { recursive: true });
+  writeFileSync(
+    join(folder, 'assets/rocket.svg'),
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100"/></svg>',
+  );
+  raw.assets.push({
+    id: 'library-77',
+    type: 'svg',
+    file: 'assets/rocket.svg',
+    name: 'Rocket',
+    license: '',
+    source: '',
+  });
+  raw.script.scenes[0]!.draft!.requests = [
+    {
+      kind: 'visual',
+      category: 'science',
+      description: 'Launching rocket',
+      tags: ['rocket'],
+      role: 'hero',
+      size: 'medium',
+      zone: 'center',
+      trigger: '',
+      keyframes: [
+        { at: 0, dx: 0, dy: 0.2, scale: 0.85, rotation: -4, opacity: 0, easing: 'easeOut' },
+        { at: 0.5, dx: 0, dy: 0, scale: 1.0, rotation: 0, opacity: 1, easing: 'easeOut' },
+        { at: 1, dx: 0.05, dy: -0.18, scale: 1.12, rotation: 4, opacity: 1, easing: 'easeInOut' },
+      ],
+    },
+  ];
+  raw.script.scenes[0]!.draft!.matches = [{ id: 77, name: 'Rocket' }];
+  syncVoiceTimeline(raw, folder);
+  const hero = raw.timeline.tracks.find((t) => t.id === 'voice-pipeline-visual-hero')!.clips[0]!;
+  expect(hero.keyframes.length).toBeGreaterThanOrEqual(15);
+  expect(hero.keyframes.some((k) => k.param === 'y' && k.easing === 'easeOut')).toBe(true);
+  expect(hero.keyframes.some((k) => k.param === 'scale' && k.easing === 'easeInOut')).toBe(true);
+  expect(hero.props.noEnter).toBe(true);
+});

@@ -168,37 +168,37 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
     go(f ? Number(localStorage.getItem('flow-step:' + f) ?? 1) : 0, f);
   }
 
-  // Live server-side library search (accent-folding FTS + tags + descriptions across the full catalog).
+  // Live server-side library search across ALL approved visuals (paginating 100/batch smoothly).
   useEffect(() => {
     let active = true;
-    void api
-      .librarySearch({
-        text: imageQuery.trim(),
-        review: 'approved',
-        kinds: ['image', 'svg', 'map'],
-        limit: 60,
-        offset: imagesOffset,
-      })
-      .then(
-        (r) => {
-          if (!active) return;
-          setImagesMore(r.more);
-          setImages((prev) => {
-            const next =
-              imagesOffset === 0
-                ? r.items
-                : [...prev, ...r.items.filter((x) => !prev.some((p) => p.id === x.id))];
-            setImagesTotal(r.total ?? next.length);
-            return next;
-          });
-          setImageNames((prev) => {
-            const next = { ...prev };
-            for (const item of r.items) next[item.id] = item.name;
-            return next;
-          });
-        },
-        () => {},
-      );
+    async function loadAll() {
+      const collected: { id: number; name: string }[] = [];
+      let offset = 0;
+      while (active && offset < 2000) {
+        const r = await api
+          .librarySearch({
+            text: imageQuery.trim(),
+            review: 'approved',
+            kinds: ['image', 'svg', 'map'],
+            limit: 100,
+            offset,
+          })
+          .catch(() => null);
+        if (!active || !r) break;
+        collected.push(...r.items);
+        setImages([...collected]);
+        setImagesTotal(r.total ?? collected.length);
+        setImagesMore(r.more && offset + r.items.length < 2000);
+        setImageNames((prev) => {
+          const next = { ...prev };
+          for (const item of r.items) next[item.id] = item.name;
+          return next;
+        });
+        if (!r.more || r.items.length === 0) break;
+        offset += r.items.length;
+      }
+    }
+    void loadAll();
     return () => {
       active = false;
     };
