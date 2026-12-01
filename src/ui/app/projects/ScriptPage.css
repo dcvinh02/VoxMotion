@@ -1085,6 +1085,56 @@
   gap: 4px;
   flex-wrap: wrap;
 }
+.vm-asset-card__controls {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+.vm-asset-card__controls select {
+  width: 100%;
+  min-width: 0;
+  padding: 3px 5px !important;
+  font-size: 0.72rem !important;
+  border-radius: 6px !important;
+  background: var(--vm-color-surface) !important;
+  border: 1px solid var(--vm-color-border-strong) !important;
+  color: var(--vm-color-text) !important;
+}
+.vm-asset-picker__placement {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 8px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  background: var(--vm-color-surface-sunken);
+  border: 1px solid var(--vm-color-border);
+  min-width: 0;
+}
+.vm-asset-picker__placement label {
+  display: grid;
+  gap: 4px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--vm-color-text-muted);
+  min-width: 0;
+}
+.vm-asset-picker__placement select {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 5px 6px;
+  border-radius: 7px;
+  border: 1px solid var(--vm-color-border-strong);
+  background: var(--vm-color-surface);
+  color: var(--vm-color-text);
+  font: inherit;
+  font-size: 0.78rem;
+}
+.vm-lib-picker__more {
+  display: flex;
+  justify-content: center;
+  padding-top: 4px;
+}
 .vm-badge {
   font-size: 0.69rem;
   font-weight: 600;
@@ -1141,10 +1191,13 @@
 .vm-asset-picker {
   display: grid;
   gap: 12px;
-  min-width: min(82vw, 660px);
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
 }
 .vm-asset-picker__search {
   width: 100%;
+  box-sizing: border-box;
   border: 1px solid var(--vm-color-border-strong);
   border-radius: 10px;
   padding: 9px 12px;
@@ -1154,10 +1207,11 @@
 }
 .vm-asset-picker__grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(126px, 1fr));
-  gap: 10px;
-  max-height: 54vh;
-  overflow: auto;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 8px;
+  max-height: 50vh;
+  overflow-y: auto;
+  overflow-x: hidden;
   padding: 2px;
 }
 .vm-asset-picker__item {

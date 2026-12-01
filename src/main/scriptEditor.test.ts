@@ -721,3 +721,82 @@ it('automatically falls back to VieNeu-TTS when primary cloud TTS hits quota', a
   expect(vieneuSpy).toHaveBeenCalledTimes(2);
   synthesize.mockImplementation(async (_p, input) => mockAdapters.tts.synthesize(input));
 });
+
+it('assigns non-overlapping zones when adding scene assets, infers backgrounds, and supports slot updates', async () => {
+  const store = new LibraryStore(data);
+  try {
+    const bgCat = store.categories().find((c) => c.slug === 'backgrounds')!;
+    const objCat = store.categories().find((c) => c.slug === 'objects') ?? store.categories()[0]!;
+    mkdirSync(join(store.root, bgCat.path), { recursive: true });
+    mkdirSync(join(store.root, objCat.path), { recursive: true });
+    const bgPath = bgCat.path + '/warm-paper.svg';
+    const objPath = objCat.path + '/cup.svg';
+    writeFileSync(
+      join(store.root, bgPath),
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180"/>',
+    );
+    writeFileSync(
+      join(store.root, objPath),
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"/>',
+    );
+    const [bgId, objId] = store.upsert([
+      { path: bgPath, categoryId: bgCat.id, kind: 'svg', name: 'Warm Paper', review: 'approved' },
+      { path: objPath, categoryId: objCat.id, kind: 'svg', name: 'Coffee Cup', review: 'approved' },
+    ]);
+
+    const opened = project(await editScript(data, file, { action: 'open' }, ai));
+    const sceneId = opened.scenes[0]!.id;
+    // Mark first slot as center hero so adding another visual must choose a different zone.
+    const firstReq = opened.scenes[0]!.assets!.requests[0]!;
+    const centered = project(
+      await editScript(
+        data,
+        file,
+        {
+          action: 'sceneAsset',
+          revision: opened.revision,
+          sceneId,
+          op: 'update',
+          slot: 0,
+          request: { ...firstReq, role: 'hero', zone: 'center', size: 'medium' },
+        },
+        ai,
+        [],
+        { library: store },
+      ),
+    );
+    expect(centered.scenes[0]!.assets!.requests[0]!.zone).toBe('center');
+
+    // Add a foreground object -> must auto-avoid 'center'!
+    const withObj = project(
+      await editScript(
+        data,
+        file,
+        { action: 'sceneAsset', revision: centered.revision, sceneId, op: 'add', libraryId: objId },
+        ai,
+        [],
+        { library: store },
+      ),
+    );
+    const addedObjReq = withObj.scenes[0]!.assets!.requests.at(-1)!;
+    expect(addedObjReq.role).toBe('hero');
+    expect(addedObjReq.zone).not.toBe('center');
+
+    // Add a background asset -> must auto-infer role='background' & size='full'!
+    const withBg = project(
+      await editScript(
+        data,
+        file,
+        { action: 'sceneAsset', revision: withObj.revision, sceneId, op: 'add', libraryId: bgId },
+        ai,
+        [],
+        { library: store },
+      ),
+    );
+    const addedBgReq = withBg.scenes[0]!.assets!.requests.at(-1)!;
+    expect(addedBgReq.role).toBe('background');
+    expect(addedBgReq.size).toBe('full');
+  } finally {
+    store.close();
+  }
+});

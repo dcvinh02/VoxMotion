@@ -77,6 +77,8 @@ export const en: Messages = {
     imageSelected: '{{count}} selected',
     imageClear: 'Clear selection',
     imageEmpty: 'No matching images found in library.',
+    imageCount: 'Showing {{shown}} of {{total}} assets',
+    imageLoadMore: 'Load more assets',
     cancelGenerate: 'Cancel generation',
     durationPreset: {
       s30: '30s',
@@ -216,6 +218,11 @@ export const en: Messages = {
     pickerTitle: 'Choose asset from library',
     pickerSearch: 'Search by name or topic...',
     pickerEmpty: 'No matching assets found in your library.',
+    roleLabel: 'Layer role',
+    sizeLabel: 'Size',
+    zoneLabel: 'Zone',
+    autoDetect: 'Auto-detect',
+    autoAvoid: 'Auto-avoid overlap',
   },
   studio: {
     title: 'Timeline Studio',

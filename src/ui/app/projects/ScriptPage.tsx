@@ -16,6 +16,7 @@ import {
   MAX_SCRIPT_SECONDS,
   SCENE_COMPLEXITY_IDS,
   scriptBrief,
+  type AssetRequest,
   type SceneComplexity,
   type ScriptBrief,
   type ScriptQuote,
@@ -141,6 +142,10 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
   );
 
   const [images, setImages] = useState<{ id: number; name: string }[]>([]);
+  const [imagesTotal, setImagesTotal] = useState(0);
+  const [imagesMore, setImagesMore] = useState(false);
+  const [imagesOffset, setImagesOffset] = useState(0);
+  const [imageNames, setImageNames] = useState<Record<number, string>>({});
   const [imageMode, setImageMode] = useState<'auto' | 'manual'>(() =>
     (brief.imageIds?.length ?? 0) > 0 ? 'manual' : 'auto',
   );
@@ -163,12 +168,41 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
     go(f ? Number(localStorage.getItem('flow-step:' + f) ?? 1) : 0, f);
   }
 
+  // Live server-side library search (accent-folding FTS + tags + descriptions across the full catalog).
   useEffect(() => {
-    void api.librarySearch({ review: 'approved', kinds: ['image', 'svg'], limit: 100 }).then(
-      (r) => setImages(r.items),
-      () => {},
-    );
-  }, [api]);
+    let active = true;
+    void api
+      .librarySearch({
+        text: imageQuery.trim(),
+        review: 'approved',
+        kinds: ['image', 'svg', 'map'],
+        limit: 60,
+        offset: imagesOffset,
+      })
+      .then(
+        (r) => {
+          if (!active) return;
+          setImagesMore(r.more);
+          setImages((prev) => {
+            const next =
+              imagesOffset === 0
+                ? r.items
+                : [...prev, ...r.items.filter((x) => !prev.some((p) => p.id === x.id))];
+            setImagesTotal(r.total ?? next.length);
+            return next;
+          });
+          setImageNames((prev) => {
+            const next = { ...prev };
+            for (const item of r.items) next[item.id] = item.name;
+            return next;
+          });
+        },
+        () => {},
+      );
+    return () => {
+      active = false;
+    };
+  }, [api, imageQuery, imagesOffset]);
 
   const [projects, setProjects] = useState<ScriptProjectSummary[]>([]);
   const loadProjects = useCallback(() => {
@@ -209,16 +243,12 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
   const showHub = !file && !creating && projects.length > 0;
   const showComposer = (!file && (creating || projects.length === 0)) || (!!file && step === 0);
 
-  const filteredLibraryImages = images.filter(
-    (img) => !imageQuery.trim() || img.name.toLowerCase().includes(imageQuery.trim().toLowerCase()),
-  );
-
   // Lazily load real library thumbnails for manual picker, Project Hub covers, and Step 2 storyboard.
   const thumbLoaded = useRef(new Set<number>());
   const neededThumbIds: number[] = [];
   if (showComposer && imageMode === 'manual') {
     for (const id of brief.imageIds ?? []) neededThumbIds.push(id);
-    for (const img of filteredLibraryImages.slice(0, 48)) neededThumbIds.push(img.id);
+    for (const img of images) neededThumbIds.push(img.id);
   }
   if (showHub) {
     for (const p of projects) {
@@ -291,9 +321,10 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
 
   function mutateSceneAsset(
     sceneId: string,
-    op: 'replace' | 'add' | 'remove',
+    op: 'replace' | 'add' | 'remove' | 'update',
     slot?: number,
     libraryId?: number,
+    request?: AssetRequest,
   ) {
     if (!file || !state) return;
     const pending = runTask({
@@ -307,6 +338,7 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
           op,
           slot,
           libraryId,
+          request,
         }),
     });
     setTaskId(pending.id);
@@ -813,7 +845,12 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
                       onReplace={(slot, libraryId) =>
                         mutateSceneAsset(scene.id, 'replace', slot, libraryId)
                       }
-                      onAdd={(libraryId) => mutateSceneAsset(scene.id, 'add', undefined, libraryId)}
+                      onAdd={(libraryId, request) =>
+                        mutateSceneAsset(scene.id, 'add', undefined, libraryId, request)
+                      }
+                      onUpdate={(slot, request) =>
+                        mutateSceneAsset(scene.id, 'update', slot, undefined, request)
+                      }
                       onRemove={(slot) => mutateSceneAsset(scene.id, 'remove', slot)}
                     />
                   </Card>
@@ -1110,9 +1147,15 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
                             aria-label={t('flow.imageSearch')}
                             placeholder={t('flow.imageSearch')}
                             value={imageQuery}
-                            onChange={(e) => setImageQuery(e.target.value)}
+                            onChange={(e) => {
+                              setImageQuery(e.target.value);
+                              setImagesOffset(0);
+                            }}
                           />
                         </div>
+                        <span className="vm-pill vm-pill--subtle">
+                          {t('flow.imageCount', { shown: images.length, total: imagesTotal })}
+                        </span>
                         {(brief.imageIds?.length ?? 0) > 0 && (
                           <div className="vm-lib-picker__selected-bar">
                             <span className="vm-pill vm-pill--accent">
@@ -1132,11 +1175,12 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
                       {(brief.imageIds?.length ?? 0) > 0 && (
                         <div className="vm-lib-picker__chips">
                           {brief.imageIds!.map((id) => {
-                            const item = images.find((a) => a.id === id);
+                            const label =
+                              imageNames[id] ?? images.find((a) => a.id === id)?.name ?? `#${id}`;
                             return (
                               <span key={id} className="vm-lib-chip">
                                 {assetThumbs[id] && <img src={thumbSrc(assetThumbs[id])} alt="" />}
-                                <span>{item?.name ?? `#${id}`}</span>
+                                <span>{label}</span>
                                 <button
                                   type="button"
                                   className="vm-pill__remove"
@@ -1155,43 +1199,57 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
                           })}
                         </div>
                       )}
-                      {filteredLibraryImages.length ? (
-                        <div className="vm-lib-picker__grid">
-                          {filteredLibraryImages.slice(0, 48).map((item) => {
-                            const selected = (brief.imageIds ?? []).includes(item.id);
-                            return (
-                              <button
-                                key={item.id}
+                      {images.length ? (
+                        <>
+                          <div className="vm-lib-picker__grid">
+                            {images.map((item) => {
+                              const selected = (brief.imageIds ?? []).includes(item.id);
+                              return (
+                                <button
+                                  key={item.id}
+                                  type="button"
+                                  className={`vm-lib-tile${selected ? ' is-selected' : ''}`}
+                                  aria-pressed={selected}
+                                  onClick={() => {
+                                    const currentIds = brief.imageIds ?? [];
+                                    const nextIds = selected
+                                      ? currentIds.filter((x) => x !== item.id)
+                                      : currentIds.length < 40
+                                        ? [...currentIds, item.id]
+                                        : currentIds;
+                                    change({ ...brief, imageIds: nextIds });
+                                  }}
+                                >
+                                  <span className="vm-lib-tile__thumb">
+                                    {assetThumbs[item.id] ? (
+                                      <img src={thumbSrc(assetThumbs[item.id]!)} alt={item.name} />
+                                    ) : (
+                                      <Icon name="image" size={20} />
+                                    )}
+                                    {selected && (
+                                      <span className="vm-lib-tile__check" aria-hidden="true">
+                                        <Icon name="check" size={12} />
+                                      </span>
+                                    )}
+                                  </span>
+                                  <span className="vm-lib-tile__name">{item.name}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                          {(imagesMore || images.length < imagesTotal) && (
+                            <div className="vm-lib-picker__more">
+                              <Button
                                 type="button"
-                                className={`vm-lib-tile${selected ? ' is-selected' : ''}`}
-                                aria-pressed={selected}
-                                onClick={() => {
-                                  const currentIds = brief.imageIds ?? [];
-                                  const nextIds = selected
-                                    ? currentIds.filter((x) => x !== item.id)
-                                    : currentIds.length < 40
-                                      ? [...currentIds, item.id]
-                                      : currentIds;
-                                  change({ ...brief, imageIds: nextIds });
-                                }}
+                                size="sm"
+                                variant="secondary"
+                                onClick={() => setImagesOffset(images.length)}
                               >
-                                <span className="vm-lib-tile__thumb">
-                                  {assetThumbs[item.id] ? (
-                                    <img src={thumbSrc(assetThumbs[item.id]!)} alt={item.name} />
-                                  ) : (
-                                    <Icon name="image" size={20} />
-                                  )}
-                                  {selected && (
-                                    <span className="vm-lib-tile__check" aria-hidden="true">
-                                      <Icon name="check" size={12} />
-                                    </span>
-                                  )}
-                                </span>
-                                <span className="vm-lib-tile__name">{item.name}</span>
-                              </button>
-                            );
-                          })}
-                        </div>
+                                {t('flow.imageLoadMore')}
+                              </Button>
+                            </div>
+                          )}
+                        </>
                       ) : (
                         <p className="vm-meta-note">{t('flow.imageEmpty')}</p>
                       )}

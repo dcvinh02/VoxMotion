@@ -1,6 +1,15 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { SceneEdit } from '@core/project/scriptEditor';
+import {
+  ASSET_ROLES,
+  ASSET_SIZES,
+  ASSET_ZONES,
+  type AssetRequest,
+  type AssetRole,
+  type AssetSize,
+  type AssetZone,
+} from '@core/project/scriptDraft';
 import type { LibraryAsset } from '@core/library';
 import type { VoxMotionApi } from '../../../preload/api';
 import { Button } from '../../components/Button';
@@ -15,6 +24,7 @@ export function SceneAssetsBoard({
   disabled,
   onReplace,
   onAdd,
+  onUpdate,
   onRemove,
 }: {
   api: VoxMotionApi;
@@ -22,7 +32,8 @@ export function SceneAssetsBoard({
   thumbnails: Record<number, string>;
   disabled?: boolean;
   onReplace: (slot: number, libraryId: number) => void;
-  onAdd: (libraryId: number) => void;
+  onAdd: (libraryId: number, request?: AssetRequest) => void;
+  onUpdate: (slot: number, request: AssetRequest) => void;
   onRemove: (slot: number) => void;
 }) {
   const { t } = useTranslation();
@@ -30,6 +41,9 @@ export function SceneAssetsBoard({
   const [query, setQuery] = useState('');
   const [items, setItems] = useState<LibraryAsset[]>([]);
   const [pickerThumbs, setPickerThumbs] = useState<Record<number, string>>({});
+  const [addRole, setAddRole] = useState<AssetRole | ''>('');
+  const [addSize, setAddSize] = useState<AssetSize | ''>('');
+  const [addZone, setAddZone] = useState<AssetZone | ''>('');
   const [showDraw, setShowDraw] = useState(false);
 
   useEffect(() => {
@@ -37,10 +51,10 @@ export function SceneAssetsBoard({
     let alive = true;
     void api
       .librarySearch({
-        text: query,
+        text: query.trim(),
         kinds: ['svg', 'image', 'map', 'music', 'sfx', 'ambience'],
         review: 'approved',
-        limit: 48,
+        limit: 80,
       })
       .then(
         async (res) => {
@@ -84,6 +98,9 @@ export function SceneAssetsBoard({
             disabled={disabled}
             onClick={() => {
               setQuery('');
+              setAddRole('');
+              setAddSize('');
+              setAddZone('');
               setPicker({ mode: 'add' });
             }}
           >
@@ -128,15 +145,67 @@ export function SceneAssetsBoard({
                 )}
               </div>
               <div className="vm-asset-card__body">
-                <div className="vm-asset-card__badges">
-                  {req.role && (
-                    <span className={`vm-badge vm-badge--role-${req.role}`}>
-                      {t(`storyboard.role.${req.role}`)}
-                    </span>
-                  )}
-                  {req.size && <span className="vm-badge">{t(`storyboard.size.${req.size}`)}</span>}
-                  {req.zone && <span className="vm-badge">{t(`storyboard.zone.${req.zone}`)}</span>}
-                </div>
+                {!isAudio ? (
+                  <div className="vm-asset-card__controls">
+                    <select
+                      aria-label={t('storyboard.roleLabel')}
+                      disabled={disabled}
+                      value={req.role ?? 'hero'}
+                      onChange={(e) => {
+                        const role = e.target.value as AssetRole;
+                        onUpdate(idx, {
+                          ...req,
+                          role,
+                          size:
+                            role === 'background'
+                              ? 'full'
+                              : req.size === 'full'
+                                ? 'medium'
+                                : req.size,
+                          zone: role === 'background' ? 'center' : (req.zone ?? 'center'),
+                        });
+                      }}
+                    >
+                      {ASSET_ROLES.map((r) => (
+                        <option key={r} value={r}>
+                          {t(`storyboard.role.${r}`)}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      aria-label={t('storyboard.sizeLabel')}
+                      disabled={disabled}
+                      value={req.size ?? (req.role === 'background' ? 'full' : 'medium')}
+                      onChange={(e) => onUpdate(idx, { ...req, size: e.target.value as AssetSize })}
+                    >
+                      {ASSET_SIZES.map((s) => (
+                        <option key={s} value={s}>
+                          {t(`storyboard.size.${s}`)}
+                        </option>
+                      ))}
+                    </select>
+                    {req.role !== 'background' && (
+                      <select
+                        aria-label={t('storyboard.zoneLabel')}
+                        disabled={disabled}
+                        value={req.zone ?? 'center'}
+                        onChange={(e) =>
+                          onUpdate(idx, { ...req, zone: e.target.value as AssetZone })
+                        }
+                      >
+                        {ASSET_ZONES.map((z) => (
+                          <option key={z} value={z}>
+                            {t(`storyboard.zone.${z}`)}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+                ) : (
+                  <div className="vm-asset-card__badges">
+                    <span className="vm-badge vm-badge--role-accent">{t(`cut.${req.kind}`)}</span>
+                  </div>
+                )}
                 <strong className="vm-asset-card__name">
                   {match?.name ?? t('scriptPage.missing')}
                 </strong>
@@ -189,8 +258,56 @@ export function SceneAssetsBoard({
       {picker && (
         <Dialog open onClose={() => setPicker(null)} title={t('storyboard.pickerTitle')}>
           <div className="vm-asset-picker">
+            {picker.mode === 'add' && (
+              <div className="vm-asset-picker__placement">
+                <label>
+                  <span>{t('storyboard.roleLabel')}</span>
+                  <select
+                    value={addRole}
+                    onChange={(e) => setAddRole(e.target.value as AssetRole | '')}
+                  >
+                    <option value="">{t('storyboard.autoDetect')}</option>
+                    {ASSET_ROLES.map((r) => (
+                      <option key={r} value={r}>
+                        {t(`storyboard.role.${r}`)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  <span>{t('storyboard.zoneLabel')}</span>
+                  <select
+                    value={addZone}
+                    disabled={addRole === 'background'}
+                    onChange={(e) => setAddZone(e.target.value as AssetZone | '')}
+                  >
+                    <option value="">{t('storyboard.autoAvoid')}</option>
+                    {ASSET_ZONES.map((z) => (
+                      <option key={z} value={z}>
+                        {t(`storyboard.zone.${z}`)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  <span>{t('storyboard.sizeLabel')}</span>
+                  <select
+                    value={addSize}
+                    onChange={(e) => setAddSize(e.target.value as AssetSize | '')}
+                  >
+                    <option value="">{t('storyboard.autoDetect')}</option>
+                    {ASSET_SIZES.map((s) => (
+                      <option key={s} value={s}>
+                        {t(`storyboard.size.${s}`)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            )}
             <input
               className="vm-asset-picker__search"
+              type="search"
               aria-label={t('cut.search')}
               placeholder={t('storyboard.pickerSearch')}
               value={query}
@@ -211,7 +328,28 @@ export function SceneAssetsBoard({
                       if (current.mode === 'replace' && current.slot !== undefined) {
                         onReplace(current.slot, item.id);
                       } else {
-                        onAdd(item.id);
+                        const kind: AssetRequest['kind'] =
+                          item.kind === 'music'
+                            ? 'music'
+                            : item.kind === 'sfx'
+                              ? 'sfx'
+                              : item.kind === 'ambience'
+                                ? 'ambience'
+                                : 'visual';
+                        const customRequest: AssetRequest | undefined =
+                          kind === 'visual' && (addRole || addSize || addZone)
+                            ? {
+                                kind: 'visual',
+                                category: item.categoryId ? String(item.categoryId) : 'objects',
+                                description: item.name,
+                                tags: [],
+                                ...(addRole ? { role: addRole } : {}),
+                                ...(addSize ? { size: addSize } : {}),
+                                ...(addZone ? { zone: addZone } : {}),
+                                trigger: '',
+                              }
+                            : undefined;
+                        onAdd(item.id, customRequest);
                       }
                     }}
                   >

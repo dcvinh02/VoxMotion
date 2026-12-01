@@ -599,6 +599,9 @@ export async function editScript(
             command.request?.kind ?? 'visual';
           let inferredCategory = command.request?.category ?? 'objects';
           let inferredDesc = command.request?.description ?? 'Custom asset';
+          let inferredRole = command.request?.role;
+          let inferredSize = command.request?.size;
+          let inferredZone = command.request?.zone;
           if (command.libraryId) {
             if (!store) throw new ProviderError('invalid');
             const { item } = attachLibraryAsset(file, project, store, command.libraryId, dataDir);
@@ -611,21 +614,92 @@ export async function editScript(
                   : item.kind === 'ambience'
                     ? 'ambience'
                     : 'visual';
-            inferredCategory = item.categoryId ? String(item.categoryId) : inferredCategory;
+            const cat = store.categories().find((c) => c.id === item.categoryId);
+            inferredCategory =
+              cat?.slug ?? (item.categoryId ? String(item.categoryId) : inferredCategory);
             inferredDesc = command.request?.description || item.name;
+            if (inferredKind === 'visual' && !inferredRole) {
+              const pathText = `${cat?.path ?? ''} ${item.path} ${item.name}`.toLowerCase();
+              if (
+                cat?.slug === 'backgrounds' ||
+                /\/backgrounds\/|backdrop|wallpaper|giay-/.test(pathText)
+              ) {
+                inferredRole = 'background';
+              } else if (
+                cat?.slug === 'symbols' ||
+                /\b(arrow|circle|pin|badge|star|check|question|highlight|chevron)\b/.test(pathText)
+              ) {
+                inferredRole = 'accent';
+              } else if (
+                item.kind === 'map' ||
+                ['maps', 'buildings', 'nature', 'countries', 'world'].includes(cat?.slug ?? '')
+              ) {
+                inferredRole = 'midground';
+              } else {
+                inferredRole = 'hero';
+              }
+            }
           }
-          reqs.push(
-            command.request ?? {
-              kind: inferredKind,
-              category: inferredCategory,
-              description: inferredDesc,
-              tags: [],
-              role: inferredKind === 'visual' ? 'hero' : undefined,
-              size: inferredKind === 'visual' ? 'medium' : undefined,
-              zone: inferredKind === 'visual' ? 'center' : undefined,
-            },
-          );
+          if (inferredKind === 'visual') {
+            inferredRole ??= 'hero';
+            inferredSize ??=
+              inferredRole === 'background'
+                ? 'full'
+                : inferredRole === 'accent'
+                  ? 'small'
+                  : 'medium';
+            if (!inferredZone) {
+              if (inferredRole === 'background') {
+                inferredZone = 'center';
+              } else {
+                const usedZones = new Set(
+                  reqs
+                    .filter((r) => r.kind === 'visual' && r.role !== 'background' && r.zone)
+                    .map((r) => r.zone!),
+                );
+                const preferredOrder =
+                  project.settings.format === '9:16'
+                    ? ([
+                        'center',
+                        'top',
+                        'bottom',
+                        'upper-right',
+                        'lower-left',
+                        'upper-left',
+                        'lower-right',
+                        'right',
+                        'left',
+                      ] as const)
+                    : ([
+                        'center',
+                        'right',
+                        'left',
+                        'upper-right',
+                        'lower-left',
+                        'upper-left',
+                        'lower-right',
+                        'top',
+                        'bottom',
+                      ] as const);
+                inferredZone = preferredOrder.find((z) => !usedZones.has(z)) ?? 'upper-right';
+              }
+            }
+          }
+          reqs.push({
+            kind: inferredKind,
+            category: inferredCategory,
+            description: inferredDesc,
+            tags: command.request?.tags ?? [],
+            role: inferredKind === 'visual' ? inferredRole : 'background',
+            size: inferredKind === 'visual' ? inferredSize : undefined,
+            zone: inferredKind === 'visual' ? inferredZone : undefined,
+            trigger: command.request?.trigger ?? '',
+          });
           matches.push(matched);
+        } else if (command.op === 'update') {
+          if (command.slot === undefined || command.slot >= reqs.length || !command.request)
+            throw new ProviderError('invalid');
+          reqs[command.slot] = { ...reqs[command.slot]!, ...command.request };
         } else {
           if (command.slot === undefined || command.slot >= reqs.length)
             throw new ProviderError('invalid');

@@ -121,7 +121,7 @@ export const editorCommand = z.discriminatedUnion('action', [
     action: z.literal('sceneAsset'),
     revision,
     sceneId: z.string().min(1).max(120),
-    op: z.enum(['replace', 'add', 'remove']),
+    op: z.enum(['replace', 'add', 'remove', 'update']),
     slot: z.number().int().min(0).max(30).optional(),
     libraryId: z.number().int().positive().optional(),
     request: assetRequest.optional(),

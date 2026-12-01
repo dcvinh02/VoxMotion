@@ -325,7 +325,7 @@ export async function generateScript(
 ) {
   const brief = scriptBrief.parse(input);
   const images = (brief.imageIds ?? []).map((id) => store.get(id));
-  if (images.some((a) => a.review !== 'approved' || !['svg', 'image'].includes(a.kind)))
+  if (images.some((a) => a.review !== 'approved' || !['svg', 'image', 'map'].includes(a.kind)))
     throw new ProviderError('invalid');
   if (
     brief.attachments?.some(

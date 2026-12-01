@@ -78,6 +78,8 @@ export const vi = {
     imageSelected: 'Đã chọn {{count}} ảnh',
     imageClear: 'Bỏ chọn tất cả',
     imageEmpty: 'Không tìm thấy ảnh phù hợp trong kho.',
+    imageCount: 'Đang hiện {{shown}}/{{total}} tài nguyên',
+    imageLoadMore: 'Tải thêm tài nguyên',
     cancelGenerate: 'Hủy tạo dự án',
     durationPreset: {
       s30: '30 giây',
@@ -217,6 +219,11 @@ export const vi = {
     pickerTitle: 'Chọn tài nguyên từ kho',
     pickerSearch: 'Tìm kiếm theo tên hoặc chủ đề...',
     pickerEmpty: 'Không tìm thấy tài nguyên phù hợp trong kho.',
+    roleLabel: 'Vai trò lớp',
+    sizeLabel: 'Kích thước',
+    zoneLabel: 'Vị trí',
+    autoDetect: 'Tự nhận diện',
+    autoAvoid: 'Tự tránh chồng',
   },
   studio: {
     title: 'Phòng dựng Timeline',

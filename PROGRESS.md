@@ -15,7 +15,11 @@
   - Thay danh sách chữ ở nút **Thay lớp** và thư viện bên trái (4 tab _Hình ảnh_, _Nền_, _Nhạc & SFX_, _Kiểu chữ_) thành lưới **thumbnail thu nhỏ** trên nền giấy ấm kèm thanh tìm kiếm rõ ràng.
 - **Tự động bổ sung Nền editorial & SFX chuẩn Vox (`src/main/scriptDraft.ts`, `src/main/scriptPrompt.v1.ts`):**
   - Gỡ bỏ đoạn bỏ qua `role === 'background'`, bật fallback cho `sfx` và tự động ghép ảnh nền editorial (`images/backgrounds`), hiệu ứng âm thanh Vox (`paper`/`whoosh`/`pop`/`click`/`ding`) cùng nhạc nền nhẹ khi kho đã có tài nguyên duyệt.
-- **Kiểm thử & nghiệm thu trực quan:** `format`, `typecheck`, `lint`, `vitest` (53/53 tệp, 1.061/1.061 bài), `build`, `scripts/test-main-flow.mjs` (MAE 4,33; 300 clip / 5 phút seek 18,0 ms) và đối chiếu trực quan ảnh chụp Step 3 + Timeline Pro NLE + hộp Thay lớp có thumbnail.
+- **Khắc phục triệt để thêm tài nguyên ở Bước 3 (Tài nguyên) & tìm kiếm đầy đủ kho ảnh ở Bước 1 (Nhập) (`src/main/scriptEditor.ts`, `src/main/voicePipeline.ts`, `SceneAssetsBoard.tsx`, `ScriptPage.tsx`):**
+  - Thêm tài nguyên ở Bước 3 tự nhận diện vai trò theo danh mục (`backgrounds` → `Nền/Tràn khung`, `symbols` → `Điểm nhấn/Nhỏ`, `maps/buildings/nature` → `Trung cảnh`, còn lại → `Chủ thể`) và tự chọn **vùng trống chưa bị chiếm** thay vì ép vào `Giữa` đè lên lớp cũ; bỏ trần cắt bớt lớp và chỉ `fadeOut` thay thế chủ thể cùng vùng khi cả hai có `trigger` lời đọc riêng biệt.
+  - Bổ sung bộ chọn **Vai trò · Kích thước · Vị trí** trực tiếp trên từng thẻ tài nguyên (`op: 'update'`) và ngay trong hộp thoại **+ Thêm tài nguyên** (`Tự nhận diện` / `Tự tránh chồng`).
+  - Bước 1 (**Ảnh từ kho**) gọi tìm kiếm FTS trực tiếp từ SQLite qua `api.librarySearch` trên toàn bộ kho (`image`, `svg`, `map`), hiển thị tổng số kết quả (`Đang hiện X/Y tài nguyên`) và nút **Tải thêm tài nguyên** thay vì giới hạn cứng 100 ảnh đầu.
+- **Kiểm thử & nghiệm thu trực quan:** `format`, `typecheck`, `lint`, `vitest` (53/53 tệp, 1.062/1.062 bài), `build`, `scripts/test-main-flow.mjs` (MAE 4,33; 300 clip / 5 phút seek 18,0 ms) và đối chiếu trực quan ảnh chụp Step 1 tìm kiếm kho + Step 3 điều khiển vai trò/vị trí/kích thước + Timeline Pro NLE.
 
 ## Nâng cấp tạo giọng thật, thanh tiến trình từng cảnh, mô hình ElevenLabs v3/v4 trực tiếp & thiết kế lại Kịch bản + Tài nguyên (2026-12-02) ✅
 

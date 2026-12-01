@@ -523,7 +523,7 @@ export function syncVoiceTimeline(project: Project, projectDir?: string) {
   );
 
   const density = SCENE_COMPLEXITY_LAYERS[script.brief?.complexity ?? 'standard'];
-  const maxVisualLayers = Math.max(2, density.maxLayers - 1);
+  const maxVisualLayers = Math.max(12, density.maxLayers);
   const metricsCache = new Map<string, VisualMetrics>();
   const metricsOf = (asset: Asset) => {
     let cached = metricsCache.get(asset.id);
@@ -749,7 +749,7 @@ export function syncVoiceTimeline(project: Project, projectDir?: string) {
       for (const role of ['background', 'midground', 'hero', 'accent'] as const) {
         const list = grouped[role];
         const slots = layoutSlots(role, list.length, project.settings.format);
-        const created: { clip: Clip; offset: number }[] = [];
+        const created: { clip: Clip; offset: number; trigger?: string }[] = [];
         for (const [slotIdx, entry] of list.entries()) {
           const fallbackSlot = slots[slotIdx % slots.length]!;
           const offset =
@@ -839,18 +839,21 @@ export function syncVoiceTimeline(project: Project, projectDir?: string) {
             effects: clipEffects,
             props,
           });
-          created.push({ clip, offset });
+          created.push({ clip, offset, trigger: entry.request?.trigger?.trim() });
           if (role !== 'background') layerOrder++;
         }
 
-        // Beat transitions: if two hero assets occupy the same zone at different spoken beats,
-        // fade out the earlier hero smoothly when the next hero enters.
+        // Beat transitions: ONLY fade out an earlier hero when BOTH heroes explicitly declare
+        // distinct scripted spoken triggers in the same zone — never cut off layers just because
+        // the user added an extra asset to the scene!
         if (role === 'hero' && created.length >= 2) {
           const ordered = [...created].sort((a, b) => a.offset - b.offset);
           const minGap = Math.round(fps * 0.9);
           for (let i = 0; i < ordered.length; i++) {
             const cur = ordered[i]!;
+            if (!cur.trigger) continue;
             const next = ordered.slice(i + 1).find((cand) => {
+              if (!cand.trigger || cand.trigger === cur.trigger) return false;
               if (cand.offset - cur.offset < minGap) return false;
               const dx = cand.clip.transform.x - cur.clip.transform.x;
               const dy = cand.clip.transform.y - cur.clip.transform.y;
