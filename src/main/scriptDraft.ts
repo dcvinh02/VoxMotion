@@ -120,58 +120,133 @@ function approvedVisuals(store: LibraryStore, geoBrief: boolean): LibraryAsset[]
   return out;
 }
 
-function buildLibraryCatalog(
+export interface LibraryCatalogSummary {
+  backgrounds?: string;
+  visuals?: string;
+  sfx?: string;
+  music?: string;
+}
+
+function joinBounded(entries: string[], maxChars: number): string {
+  const parts: string[] = [];
+  let length = 0;
+  for (const entry of entries) {
+    if (!entry) continue;
+    const sep = parts.length ? 3 : 0;
+    if (length + entry.length + sep > maxChars) break;
+    parts.push(entry);
+    length += entry.length + sep;
+  }
+  return parts.join(' · ');
+}
+
+export function buildLibraryCatalog(
   store: LibraryStore,
   brief: ScriptBrief,
   geoBrief: boolean,
-  maxChars = 1400,
-): string {
+): LibraryCatalogSummary | undefined {
   const categories = store.categories();
   const catById = new Map(categories.map((c) => [c.id, c]));
-  const all = approvedVisuals(store, geoBrief);
-  if (!all.length) return '';
+  const bgCategoryIds = new Set(
+    categories
+      .filter((c) => c.slug === 'backgrounds' || c.path.endsWith('/backgrounds'))
+      .map((c) => c.id),
+  );
   const queryText = [
     brief.topic,
     brief.purpose,
     ...brief.sources.map((s) => `${s.title} ${s.content}`),
   ].join(' ');
   const queryTokens = new Set(tokens(queryText));
-  const scored = all
-    .map((asset, order) => {
-      const nameToks = tokens([asset.name, ...asset.labels.vi, ...asset.labels.en].join(' '));
-      const descToks = tokens(asset.description);
-      const primary = new Set(nameToks.filter((t) => queryTokens.has(t))).size;
-      const secondary = new Set(descToks.filter((t) => queryTokens.has(t))).size;
-      return { asset, score: primary * 3 + secondary, order };
-    })
+  const rankAsset = (asset: LibraryAsset, order: number) => {
+    const nameToks = tokens([asset.name, ...asset.labels.vi, ...asset.labels.en].join(' '));
+    const descToks = tokens(asset.description);
+    const primary = new Set(nameToks.filter((t) => queryTokens.has(t))).size;
+    const secondary = new Set(descToks.filter((t) => queryTokens.has(t))).size;
+    return { asset, score: primary * 3 + secondary, order };
+  };
+
+  const all = approvedVisuals(store, geoBrief);
+  const bgAssets = all
+    .filter((a) => isBackgroundAsset(a, bgCategoryIds))
+    .map(rankAsset)
+    .sort((a, b) => b.score - a.score || a.order - b.order);
+  const fgAssets = all
+    .filter((a) => !isBackgroundAsset(a, bgCategoryIds))
+    .map(rankAsset)
     .sort((a, b) => b.score - a.score || a.order - b.order);
 
-  const chosen: LibraryAsset[] = [];
-  const seen = new Set<number>();
-  const add = (asset: LibraryAsset) => {
-    if (seen.has(asset.id)) return;
-    seen.add(asset.id);
-    chosen.push(asset);
+  // Backgrounds: topic-matched first, then calm paper/editorial backdrops.
+  const chosenBgs: LibraryAsset[] = [];
+  const seenBg = new Set<number>();
+  const addBg = (asset: LibraryAsset) => {
+    if (seenBg.has(asset.id) || chosenBgs.length >= 14) return;
+    seenBg.add(asset.id);
+    chosenBgs.push(asset);
   };
-  for (const row of scored) {
-    if (row.score > 0 && chosen.length < 24) add(row.asset);
+  for (const row of bgAssets) if (row.score > 0 && chosenBgs.length < 8) addBg(row.asset);
+  for (const row of bgAssets) {
+    if (chosenBgs.length >= 14) break;
+    if (/giay|paper|cream|kraft|linen|editorial|sky|cloud|nature/iu.test(row.asset.name))
+      addBg(row.asset);
   }
+  for (const row of bgAssets) addBg(row.asset);
+
+  // Foreground visuals: topic-matched first, then core Vox editorial slugs.
+  const chosenFg: LibraryAsset[] = [];
+  const seenFg = new Set<number>();
+  const addFg = (asset: LibraryAsset) => {
+    if (seenFg.has(asset.id) || chosenFg.length >= 34) return;
+    seenFg.add(asset.id);
+    chosenFg.push(asset);
+  };
+  for (const row of fgAssets) if (row.score > 0 && chosenFg.length < 22) addFg(row.asset);
   const editorialSlugs = new Set(['symbols', 'charts', 'science', 'nature', 'objects', 'people']);
-  for (const row of scored) {
-    if (chosen.length >= 40) break;
+  for (const row of fgAssets) {
+    if (chosenFg.length >= 34) break;
     const slug = catById.get(row.asset.categoryId)?.slug ?? '';
-    if (editorialSlugs.has(slug)) add(row.asset);
+    if (editorialSlugs.has(slug)) addFg(row.asset);
   }
-  const parts: string[] = [];
-  let length = 0;
-  for (const asset of chosen) {
+
+  // Crisp SFX & music catalog so the AI requests real available sound categories/tracks.
+  const approvedSfx = [...store.assets('sfx')].filter((a) => a.review === 'approved');
+  const sfxEntries: string[] = [];
+  const seenSfxSlug = new Set<string>();
+  for (const asset of approvedSfx) {
     const slug = catById.get(asset.categoryId)?.slug ?? '';
-    const entry = slug ? `${asset.name} [${slug}]` : asset.name;
-    if (length + entry.length + 3 > maxChars) break;
-    parts.push(entry);
-    length += entry.length + 3;
+    const key = slug || asset.name.toLowerCase();
+    if (seenSfxSlug.has(key)) continue;
+    seenSfxSlug.add(key);
+    sfxEntries.push(slug ? `${asset.name} [${slug}]` : asset.name);
+    if (sfxEntries.length >= 12) break;
   }
-  return parts.join(' · ');
+
+  const approvedMusic = [...store.assets('music')].filter((a) => a.review === 'approved');
+  const musicEntries = approvedMusic.slice(0, 8).map((asset) => {
+    const slug = catById.get(asset.categoryId)?.slug ?? '';
+    return slug ? `${asset.name} [${slug}]` : asset.name;
+  });
+
+  const summary: LibraryCatalogSummary = {};
+  const backgrounds = joinBounded(
+    chosenBgs.map((a) => a.name),
+    550,
+  );
+  const visuals = joinBounded(
+    chosenFg.map((a) => {
+      const slug = catById.get(a.categoryId)?.slug ?? '';
+      return slug ? `${a.name} [${slug}]` : a.name;
+    }),
+    1200,
+  );
+  const sfx = joinBounded(sfxEntries, 360);
+  const music = joinBounded(musicEntries, 300);
+
+  if (backgrounds) summary.backgrounds = backgrounds;
+  if (visuals) summary.visuals = visuals;
+  if (sfx) summary.sfx = sfx;
+  if (music) summary.music = music;
+  return Object.keys(summary).length ? summary : undefined;
 }
 
 export function candidatesFor(store: LibraryStore, request: AssetRequest, topicContext = '') {
@@ -205,8 +280,25 @@ export function candidatesFor(store: LibraryStore, request: AssetRequest, topicC
     trash: false,
   };
   if (categories.length === 1) query.categoryId = categories[0]?.id;
-  const filterRelevant = (items: LibraryAsset[]) =>
-    request.kind === 'visual' && !geoTopic ? items.filter((a) => !isMapAsset(a)) : items;
+  const filterRelevant = (items: LibraryAsset[]) => {
+    if (request.kind !== 'visual') return items;
+    const bgIds = new Set(
+      store
+        .categories()
+        .filter((c) => c.slug === 'backgrounds' || c.path.endsWith('/backgrounds'))
+        .map((c) => c.id),
+    );
+    const wantsBg = request.role === 'background' || cleanedCat.toLowerCase() === 'backgrounds';
+    let filtered = geoTopic ? items : items.filter((a) => !isMapAsset(a));
+    if (wantsBg) {
+      const onlyBg = filtered.filter((a) => isBackgroundAsset(a, bgIds));
+      if (onlyBg.length) filtered = onlyBg;
+    } else {
+      const onlyFg = filtered.filter((a) => !isBackgroundAsset(a, bgIds));
+      if (onlyFg.length) filtered = onlyFg;
+    }
+    return filtered;
+  };
 
   let result = filterRelevant(store.candidates(query).items);
   if (!result.length && request.tags.length)

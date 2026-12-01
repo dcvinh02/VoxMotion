@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { LibraryStore } from '../library/store';
 import {
+  buildLibraryCatalog,
   candidatesFor,
   generateScript,
   saveScriptDraft,
@@ -321,4 +322,9 @@ it('auto-enriches scenes with editorial backgrounds, Vox SFX, and music when app
   expect(
     result.scenes[0]?.requests.some((r, i) => r.kind === 'music' && result.scenes[0]?.matches[i]),
   ).toBe(true);
+
+  const catalog = buildLibraryCatalog(store, { ...brief, language: 'en' }, false);
+  expect(catalog?.backgrounds).toContain('Paper Cream Backdrop');
+  expect(catalog?.sfx).toContain('Paper Whoosh');
+  expect(catalog?.music).toContain('Calm Editorial');
 });

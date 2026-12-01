@@ -44,12 +44,27 @@ import type { VoxVideoProps } from '../compositionProps';
 const INK = '#111111';
 const YELLOW = '#F5C518';
 
-function SceneBackground({ clip, settings }: { clip: Clip; settings: Project['settings'] }) {
+function SceneBackground({ clip, project, base }: { clip: Clip; project: Project; base: string }) {
+  const settings = project.settings;
   const name = clip.props.paper ?? settings.paper;
   const material = paperMaterial(name, settings.customPapers);
   const color =
     name === 'cream' && typeof clip.props.color === 'string' ? clip.props.color : material.color;
   const still = clip.props.staticBackdrop === true;
+  const bgRef =
+    typeof clip.props.bgAssetRef === 'string' && clip.props.bgAssetRef
+      ? clip.props.bgAssetRef
+      : !clip.props.template && clip.assetRef
+        ? clip.assetRef
+        : null;
+  const bgAsset = bgRef
+    ? project.assets.find((a) => a.id === bgRef && (a.type === 'image' || a.type === 'svg'))
+    : undefined;
+  const bgSrc = bgAsset ? assetUrl(project, base, bgAsset.id) : null;
+  const bgOpacity =
+    typeof clip.props.bgOpacity === 'number' && Number.isFinite(clip.props.bgOpacity)
+      ? Math.min(1, Math.max(0, clip.props.bgOpacity))
+      : 1;
   return (
     <AbsoluteFill style={{ backgroundColor: color }}>
       <PaperLayer
@@ -57,13 +72,27 @@ function SceneBackground({ clip, settings }: { clip: Clip; settings: Project['se
         material={{ ...material, color }}
         intensity={settings.paperIntensity}
         depth={0}
-        jitterScale={still ? 0 : 1}
-        style={{ position: 'absolute', inset: still ? 0 : '-3%' }}
+        jitterScale={still || Boolean(bgSrc) ? 0 : 1}
+        style={{ position: 'absolute', inset: still || Boolean(bgSrc) ? 0 : '-3%' }}
       />
+      {bgSrc && (
+        <AbsoluteFill style={{ opacity: bgOpacity, overflow: 'hidden' }}>
+          <Img
+            src={bgSrc}
+            style={{
+              width: '100%',
+              height: '100%',
+              objectFit: 'cover',
+              display: 'block',
+            }}
+          />
+        </AbsoluteFill>
+      )}
       <AbsoluteFill
         style={{
-          background:
-            'radial-gradient(ellipse at 50% 40%, transparent 55%, rgba(60,40,10,0.22) 100%)',
+          background: bgSrc
+            ? 'radial-gradient(ellipse at 50% 42%, transparent 62%, rgba(20,16,8,0.18) 100%)'
+            : 'radial-gradient(ellipse at 50% 40%, transparent 55%, rgba(60,40,10,0.22) 100%)',
         }}
       />
     </AbsoluteFill>
@@ -722,7 +751,7 @@ export function VoxVideo({ project, assetBaseUrl }: VoxVideoProps) {
                 <AbsoluteFill
                   style={background ? motionStyle(background, width, height) : undefined}
                 >
-                  <SceneBackground clip={clip} settings={project.settings} />
+                  <SceneBackground clip={clip} project={project} base={assetBaseUrl} />
                 </AbsoluteFill>
               </Sequence>
             ))}

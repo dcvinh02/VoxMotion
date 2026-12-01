@@ -1,5 +1,19 @@
 # VoxMotion – Tiến độ
 
+## Sửa triệt để phát âm thanh Nghe thử giọng đọc, mở kho ảnh nền toàn diện trong Timeline & nâng cấp danh mục AI toàn luồng (2026-12-02) ✅
+
+- **Khắc phục triệt để lỗi Nghe thử giọng đọc không phát tiếng (`src/renderer/index.html`, `ScriptEditor.tsx`):**
+  - Bổ sung `data:` vào chính sách CSP `media-src` (`http://127.0.0.1:* 'self' data: blob:`) — nguyên nhân gốc khiến Chromium chặn âm thầm toàn bộ audio base64 từ nút **Nghe thử** từng cảnh và trình nghe thử mẫu.
+  - Chuyển đổi audio base64 sang `Blob` URL (`URL.createObjectURL`) kèm giải phóng bộ nhớ (`URL.revokeObjectURL`) cho cả nút nghe từng cảnh lẫn trình `<audio>` nghe mẫu, đồng thời hiển thị cảnh báo lỗi rõ ràng nếu âm thanh không phát được thay vì nuốt lỗi im lặng.
+- **Mở khóa hoàn toàn ảnh nền từ kho cho mọi cảnh trên Timeline (`VoxVideo.tsx`, `timelineEdit.ts`, `TimelineEditor.tsx`, `TimelineEditor.css`):**
+  - `SceneBackground` hỗ trợ trực tiếp `clip.props.bgAssetRef` và `bgOpacity`, dựng ảnh/SVG nền phủ tràn khung tĩnh tuyệt đối (không rung/nghiêng) nằm dưới toàn bộ lớp vật thể và chữ; `replaceContent` trên track `Cảnh` giữ nguyên bố cục đa lớp thay vì ép sang mẫu `photo`.
+  - Bổ sung thẻ **Ảnh nền từ kho** ngay đầu tab Inspector **Nền & Phụ đề** (xem thumbnail nền hiện tại, **Chọn / Thay ảnh nền từ kho** với bộ lọc **Nền kho** / **Tất cả ảnh & SVG**, **Áp dụng toàn video**, **Bỏ ảnh nền (dùng giấy)** và thanh kéo **Độ rõ ảnh nền**).
+  - Bấm vào bất kỳ nền nào ở tab **Nền** của thư viện trái (hoặc kéo thả vào track `Cảnh`) sẽ áp dụng trọn thời lượng cho cảnh hiện tại và tự dọn lớp nền `cover` cũ trùng lặp thay vì chèn mẩu 3 giây đè lên lớp trung cảnh.
+- **Rà soát & nâng cấp toàn luồng Prompt + Danh mục kho cho AI (`src/main/scriptDraft.ts`, `src/main/scriptPrompt.v1.ts`, `src/main/voicePipeline.ts`):**
+  - Tái cấu trúc `buildLibraryCatalog()` thành 4 danh mục rõ ràng gửi thẳng cho AI (`backgrounds`, `visuals`, `sfx`, `music`), lọc tách biệt hoàn toàn ảnh nền (`images/backgrounds`) khỏi chủ thể tiền cảnh khi ghép tài nguyên, và bổ sung hướng dẫn chống chồng vùng/chọn nền & SFX sát kho thật trong `SCRIPT_PROMPT`.
+  - `syncVoiceTimeline` tự bảo toàn tùy chỉnh nền cảnh (`bgAssetRef`, `bgOpacity`, `paper`) của người dùng khi tạo lại giọng đọc từng cảnh.
+- **Kiểm thử & nghiệm thu trực quan:** `format`, `typecheck`, `lint`, `vitest` (53/53 tệp, 1.064/1.064 bài), `build`, `scripts/test-main-flow.mjs` (MAE 5,63; 300 clip / 5 phút seek 25,3 ms) và kiểm thử thực tế trên Electron xác nhận phát audio `Nghe thử` thành công (`readyState: 4`, `duration: 4.92s`, `paused: false`, **0 lỗi CSP**) cùng toàn bộ quy trình thay/áp dụng/xóa ảnh nền từ kho trên Timeline.
+
 ## Nạp đầy đủ toàn bộ kho tài nguyên trong Timeline & biên đạo Keyframe chuyển động AI kèm Easing (2026-12-02) ✅
 
 - **Hiển thị đầy đủ toàn bộ kho tài nguyên (gỡ bỏ giới hạn 48/80 mục) (`TimelineEditor.tsx`, `SceneAssetsBoard.tsx`, `ScriptPage.tsx`):**

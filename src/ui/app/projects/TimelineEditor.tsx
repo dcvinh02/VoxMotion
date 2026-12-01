@@ -48,6 +48,9 @@ import './TimelineEditor.css';
 type SubtitleStyle = (typeof SUBTITLE_STYLES)[number];
 type DrawerTab = 'visual' | 'backgrounds' | 'audio' | 'text';
 type InspectorTab = 'layer' | 'scene';
+type PickerTarget =
+  | { mode: 'clip'; lane: string; replace?: string; start: number }
+  | { mode: 'sceneBackground'; applyAll?: boolean };
 
 const Preview = memo(function Preview(props: VoxVideoProps) {
   const sounds = useMemo(() => audioPlan(props.project).clips, [props.project]);
@@ -476,7 +479,11 @@ const TrackRows = memo(function TrackRows({
             }}
           >
             {l.clips.map((c) => {
-              const asset = c.assetRef ? assetById.get(c.assetRef) : undefined;
+              const effectiveRef =
+                l.kind === 'scenes' && typeof c.props.bgAssetRef === 'string' && c.props.bgAssetRef
+                  ? c.props.bgAssetRef
+                  : c.assetRef;
+              const asset = effectiveRef ? assetById.get(effectiveRef) : undefined;
               const label =
                 asset?.name ||
                 String(
@@ -590,7 +597,8 @@ export function TimelineEditor({
   const [query, search] = useState('');
   const [results, setResults] = useState<LibraryAsset[]>([]);
   const [resultsTotal, setResultsTotal] = useState(0);
-  const [picker, setPicker] = useState<{ lane: string; replace?: string; start: number }>();
+  const [picker, setPicker] = useState<PickerTarget>();
+  const [pickerBgOnly, setPickerBgOnly] = useState(true);
   const [error, setError] = useState<AiError | ''>('');
   const [exportedPath, setExportedPath] = useState('');
   const [exportError, setExportError] = useState('');
@@ -726,10 +734,17 @@ export function TimelineEditor({
     };
   }, [api, drawerTab, drawerQuery, bgCategoryId]);
 
-  const pickKind = cut?.tracks.find((l) => l.id === picker?.lane)?.kind;
+  const pickKind =
+    picker?.mode === 'sceneBackground'
+      ? ('scenes' as const)
+      : picker?.mode === 'clip'
+        ? cut?.tracks.find((l) => l.id === picker.lane)?.kind
+        : undefined;
   useEffect(() => {
     if (!pickKind) return;
     let active = true;
+    const isBgPicker = picker?.mode === 'sceneBackground';
+    const filterByBgCat = isBgPicker && pickerBgOnly && Boolean(bgCategoryId);
     async function loadAllPicker() {
       const collected: LibraryAsset[] = [];
       let offset = 0;
@@ -737,7 +752,8 @@ export function TimelineEditor({
         const r = await api
           .librarySearch({
             text: query.trim(),
-            kinds: types[pickKind!],
+            kinds: isBgPicker && pickerBgOnly ? ['image', 'svg'] : types[pickKind!],
+            ...(filterByBgCat ? { categoryId: bgCategoryId } : {}),
             review: 'approved',
             limit: 100,
             offset,
@@ -748,9 +764,21 @@ export function TimelineEditor({
           if (offset === 0) setError('storage');
           break;
         }
-        collected.push(...r.items);
+        const batch =
+          isBgPicker && pickerBgOnly && !bgCategoryId
+            ? r.items.filter((i) =>
+                /background|giay|paper|backdrop|sky|forest|mountain|desert|sunset/i.test(
+                  `${i.path} ${i.name}`,
+                ),
+              )
+            : r.items;
+        collected.push(...batch);
         setResults([...collected]);
-        setResultsTotal(r.total ?? collected.length);
+        setResultsTotal(
+          isBgPicker && pickerBgOnly && !bgCategoryId
+            ? collected.length
+            : (r.total ?? collected.length),
+        );
         if (!r.more || r.items.length === 0) break;
         offset += r.items.length;
       }
@@ -759,7 +787,7 @@ export function TimelineEditor({
     return () => {
       active = false;
     };
-  }, [api, pickKind, query]);
+  }, [api, pickKind, picker, pickerBgOnly, bgCategoryId, query]);
 
   // Parallel 4-worker visual thumbnail loader shared by BOTH Left Library Drawer & Replace/Add Picker.
   const visualThumbIds = useMemo(() => {
@@ -885,7 +913,7 @@ export function TimelineEditor({
     if (!clip || !lane || !cut) return;
     if (a === 'replace') {
       search('');
-      setPicker({ lane: lane.id, replace: clip.id, start: clip.start });
+      setPicker({ mode: 'clip', lane: lane.id, replace: clip.id, start: clip.start });
       return;
     }
     change((c, l) => {
@@ -911,7 +939,7 @@ export function TimelineEditor({
   }
 
   function applyContent(
-    target: NonNullable<typeof picker>,
+    target: Extract<PickerTarget, { mode: 'clip' }>,
     asset?: Project['assets'][number],
     style?: TextStyle,
   ) {
@@ -930,8 +958,89 @@ export function TimelineEditor({
     setInspectorTab('layer');
   }
 
+  const applySceneBackgroundAsset = useCallback(
+    (asset: Project['assets'][number] | null, allScenes: boolean, targetFrame?: number) => {
+      const atFrame = targetFrame ?? frame;
+      commit((d) => {
+        if (asset && !d.assets.some((a) => a.id === asset.id)) d.assets.push(asset);
+        let scenesTrack = d.timeline.tracks.find((tr) => tr.kind === 'scenes');
+        if (!scenesTrack) {
+          scenesTrack = TrackSchema.parse({ id: 'lane-scenes', kind: 'scenes' });
+          d.timeline.tracks.unshift(scenesTrack);
+        }
+        if (!scenesTrack.clips.length) {
+          scenesTrack.clips.push(newClip('scenes', 0, Math.max(1, d.timeline.durationInFrames)));
+        }
+        const matched = allScenes
+          ? scenesTrack.clips
+          : scenesTrack.clips.filter((c) => atFrame >= c.start && atFrame < c.start + c.duration);
+        const targets = matched.length ? matched : [scenesTrack.clips[0]!];
+        for (const sc of targets) {
+          if (sc.locked) continue;
+          if (asset) {
+            sc.props.bgAssetRef = asset.id;
+            sc.props.staticBackdrop = true;
+            if (!sc.props.template) sc.assetRef = asset.id;
+          } else {
+            delete sc.props.bgAssetRef;
+            delete sc.props.bgOpacity;
+            if (!sc.props.template) sc.assetRef = null;
+          }
+          // Clean up any legacy full-bleed cover visual clips overlapping this scene so the new
+          // scene background (or clean paper texture) is never hidden underneath a stale cover clip.
+          for (const tr of d.timeline.tracks) {
+            if (tr.kind !== 'visual') continue;
+            tr.clips = tr.clips.filter(
+              (vc) =>
+                !(
+                  vc.props.cover === true &&
+                  !vc.locked &&
+                  vc.start < sc.start + sc.duration &&
+                  vc.start + vc.duration > sc.start
+                ),
+            );
+          }
+        }
+      });
+    },
+    [commit, frame],
+  );
+
+  const applySceneBackground = useCallback(
+    async (id: number, allScenes = false, targetFrame?: number) => {
+      if (!project || !session || busy) return;
+      try {
+        const op = runTask({
+          title: text('cut.add'),
+          category: 'system',
+          run: () => api.scriptEdit(file, { action: 'cutAsset', id, updatedAt: session.stamp }),
+        });
+        setTaskId(op.id);
+        const r = await op.result;
+        if (!r.ok || r.data.kind !== 'asset' || !r.data.asset) {
+          setError('invalid');
+          return;
+        }
+        const { asset, updatedAt } = r.data;
+        const nextSession = { ...session, stamp: updatedAt };
+        sessions.set(file, nextSession);
+        setSession(nextSession);
+        applySceneBackgroundAsset(asset, allScenes, targetFrame);
+        setPicker(undefined);
+        setInspectorTab('scene');
+      } catch {
+        setError('storage');
+      }
+    },
+    [api, applySceneBackgroundAsset, busy, file, project, runTask, session],
+  );
+
   const attach = useCallback(
-    async (target: NonNullable<typeof picker>, id: number, kind: LibraryAsset['kind']) => {
+    async (
+      target: Extract<PickerTarget, { mode: 'clip' }>,
+      id: number,
+      kind: LibraryAsset['kind'],
+    ) => {
       if (!project || !session || busy) return;
       const track = project.timeline.tracks.find((l) => l.id === target.lane);
       if (
@@ -966,14 +1075,25 @@ export function TimelineEditor({
           if (!target.replace) l.clips.push(c);
           if (asset && !d.assets.some((a) => a.id === asset.id)) d.assets.push(asset);
           replaceContent(c, asset, style);
-          if (l.kind === 'visual' && l.depth === 0 && !target.replace) {
-            c.props.cover = true;
-            c.props.photoStyle = 'pasted';
+          // If replacing a multi-layer scene clip's background, clear conflicting cover clips too.
+          if (l.kind === 'scenes' && !c.props.template && asset) {
+            for (const tr of d.timeline.tracks) {
+              if (tr.kind !== 'visual') continue;
+              tr.clips = tr.clips.filter(
+                (vc) =>
+                  !(
+                    vc.props.cover === true &&
+                    !vc.locked &&
+                    vc.start < c.start + c.duration &&
+                    vc.start + vc.duration > c.start
+                  ),
+              );
+            }
           }
           select(c.id);
         });
         setPicker(undefined);
-        setInspectorTab('layer');
+        setInspectorTab(track.kind === 'scenes' ? 'scene' : 'layer');
       } catch {
         setError('storage');
       }
@@ -983,7 +1103,10 @@ export function TimelineEditor({
 
   function insertFromDrawer(item: LibraryAsset) {
     if (!cut) return;
-    const isBackdrop = drawerTab === 'backgrounds';
+    if (drawerTab === 'backgrounds') {
+      void applySceneBackground(item.id, false);
+      return;
+    }
     const desiredKind: TrackKind =
       item.kind === 'music'
         ? 'music'
@@ -994,13 +1117,11 @@ export function TimelineEditor({
             : item.kind === 'text-style'
               ? 'text'
               : 'visual';
-    const targetTrack = isBackdrop
-      ? (cut.tracks.find((l) => l.kind === 'visual' && l.depth === 0) ??
-        cut.tracks.find((l) => l.kind === 'visual'))
-      : (cut.tracks.find((l) => l.kind === desiredKind && l.depth >= 2) ??
-        cut.tracks.find((l) => l.kind === desiredKind));
+    const targetTrack =
+      cut.tracks.find((l) => l.kind === desiredKind && l.depth >= 2) ??
+      cut.tracks.find((l) => l.kind === desiredKind);
     if (!targetTrack) return;
-    void attach({ lane: targetTrack.id, start: frame }, item.id, item.kind);
+    void attach({ mode: 'clip', lane: targetTrack.id, start: frame }, item.id, item.kind);
   }
 
   function addTrackKind(kind: TrackKind) {
@@ -1022,7 +1143,7 @@ export function TimelineEditor({
     if (!cut) return;
     const textLane = cut.tracks.find((tr) => tr.kind === 'text');
     if (textLane) {
-      applyContent({ lane: textLane.id, start: frame }, undefined, TEXT_STYLES[0]);
+      applyContent({ mode: 'clip', lane: textLane.id, start: frame }, undefined, TEXT_STYLES[0]);
     }
   }
 
@@ -1144,6 +1265,7 @@ export function TimelineEditor({
   const handleOpenPicker = useCallback((laneId: string, replaceId?: string, start?: number) => {
     search('');
     setPicker({
+      mode: 'clip',
       lane: laneId,
       replace: replaceId,
       start: start ?? player.current?.getCurrentFrame() ?? 0,
@@ -1168,9 +1290,14 @@ export function TimelineEditor({
 
   const handleDropLibraryAsset = useCallback(
     (laneId: string, id: number, kind: LibraryAsset['kind'], rawFrame: number) => {
-      void attach({ lane: laneId, start: snapped(rawFrame) }, id, kind);
+      const targetTrack = cut?.tracks.find((l) => l.id === laneId);
+      if (targetTrack?.kind === 'scenes' && ['image', 'svg', 'map'].includes(kind)) {
+        void applySceneBackground(id, false, Math.max(0, Math.round(rawFrame)));
+        return;
+      }
+      void attach({ mode: 'clip', lane: laneId, start: snapped(rawFrame) }, id, kind);
     },
-    [attach, snapped],
+    [applySceneBackground, attach, cut, snapped],
   );
 
   const handleMoveClip = useCallback(
@@ -1277,6 +1404,36 @@ export function TimelineEditor({
     .find((tr) => tr.kind === 'scenes')
     ?.clips.find((c) => frame >= c.start && frame < c.start + c.duration);
   const currentPaper = String(currentSceneClip?.props.paper ?? project.settings.paper ?? 'cream');
+  const activeCoverVisualClip = cut.tracks
+    .filter((tr) => tr.kind === 'visual' && !tr.muted)
+    .flatMap((tr) => tr.clips)
+    .find(
+      (c) =>
+        !c.hidden &&
+        c.props.cover === true &&
+        frame >= c.start &&
+        frame < c.start + c.duration &&
+        Boolean(c.assetRef),
+    );
+  const activeSceneBgRef =
+    (typeof currentSceneClip?.props.bgAssetRef === 'string' && currentSceneClip.props.bgAssetRef
+      ? currentSceneClip.props.bgAssetRef
+      : !currentSceneClip?.props.template && currentSceneClip?.assetRef
+        ? currentSceneClip.assetRef
+        : null) ??
+    activeCoverVisualClip?.assetRef ??
+    null;
+  const activeSceneBgAsset = activeSceneBgRef
+    ? project.assets.find(
+        (a) => a.id === activeSceneBgRef && (a.type === 'image' || a.type === 'svg'),
+      )
+    : undefined;
+  const currentBgOpacity =
+    typeof currentSceneClip?.props.bgOpacity === 'number'
+      ? currentSceneClip.props.bgOpacity
+      : activeCoverVisualClip
+        ? activeCoverVisualClip.transform.opacity
+        : 1;
   const currentSubtitleTrack = cut.tracks.find((tr) => tr.kind === 'subtitles');
   const currentSubClip = currentSubtitleTrack?.clips.find(
     (c) => frame >= c.start && frame < c.start + c.duration,
@@ -1558,7 +1715,11 @@ export function TimelineEditor({
                   onClick={() => {
                     const textLane = cut.tracks.find((tr) => tr.kind === 'text');
                     if (textLane)
-                      applyContent({ lane: textLane.id, start: frame }, undefined, style);
+                      applyContent(
+                        { mode: 'clip', lane: textLane.id, start: frame },
+                        undefined,
+                        style,
+                      );
                   }}
                 >
                   <span className="vm-tl-drawer__text-preview">{style.name}</span>
@@ -2242,6 +2403,119 @@ export function TimelineEditor({
 
           {inspectorTab === 'scene' && (
             <div className="vm-tl-inspector__groups">
+              <div className="vm-tl-group" data-testid="scene-bg-panel">
+                <h4>{t('studio.sceneBgTitle')}</h4>
+                <div className="vm-tl-bg-card">
+                  <div className="vm-tl-bg-card__thumb">
+                    {activeSceneBgAsset ? (
+                      <img
+                        src={mediaUrl(session.base, activeSceneBgAsset.file)}
+                        alt={activeSceneBgAsset.name}
+                      />
+                    ) : (
+                      <Icon name="image" size={20} />
+                    )}
+                  </div>
+                  <div className="vm-tl-bg-card__meta">
+                    <strong>
+                      {activeSceneBgAsset ? activeSceneBgAsset.name : t('studio.sceneBgPaperOnly')}
+                    </strong>
+                    <span>
+                      {activeSceneBgAsset
+                        ? t('studio.sceneBgLibraryActive')
+                        : t('studio.sceneBgHint')}
+                    </span>
+                  </div>
+                </div>
+                <div className="vm-tl-bg-actions">
+                  <button
+                    type="button"
+                    className="is-accent"
+                    data-testid="scene-bg-pick"
+                    disabled={busy}
+                    onClick={() => {
+                      search('');
+                      setPickerBgOnly(true);
+                      setPicker({ mode: 'sceneBackground', applyAll: false });
+                    }}
+                  >
+                    {t(activeSceneBgAsset ? 'studio.sceneBgReplace' : 'studio.sceneBgChoose')}
+                  </button>
+                  {activeSceneBgAsset && (
+                    <>
+                      <button
+                        type="button"
+                        data-testid="scene-bg-apply-all"
+                        disabled={busy}
+                        onClick={() => applySceneBackgroundAsset(activeSceneBgAsset, true)}
+                      >
+                        {t('studio.applyAllScenes')}
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="scene-bg-clear"
+                        disabled={busy}
+                        onClick={() => applySceneBackgroundAsset(null, false)}
+                      >
+                        {t('studio.sceneBgClear')}
+                      </button>
+                    </>
+                  )}
+                </div>
+                {activeSceneBgAsset && (
+                  <ScrubBar
+                    label={t('studio.sceneBgOpacity')}
+                    value={currentBgOpacity}
+                    min={0.1}
+                    max={1}
+                    step={0.05}
+                    displayMultiplier={100}
+                    onPreview={(v) =>
+                      previewDraft((d) => {
+                        for (const tr of d.timeline.tracks) {
+                          if (tr.kind === 'scenes') {
+                            for (const c of tr.clips) {
+                              if (frame >= c.start && frame < c.start + c.duration)
+                                c.props.bgOpacity = v;
+                            }
+                          } else if (tr.kind === 'visual') {
+                            for (const c of tr.clips) {
+                              if (
+                                c.props.cover === true &&
+                                frame >= c.start &&
+                                frame < c.start + c.duration
+                              )
+                                c.transform.opacity = v;
+                            }
+                          }
+                        }
+                      })
+                    }
+                    onCommit={(v) =>
+                      commit((d) => {
+                        for (const tr of d.timeline.tracks) {
+                          if (tr.kind === 'scenes') {
+                            for (const c of tr.clips) {
+                              if (frame >= c.start && frame < c.start + c.duration)
+                                c.props.bgOpacity = v;
+                            }
+                          } else if (tr.kind === 'visual') {
+                            for (const c of tr.clips) {
+                              if (
+                                c.props.cover === true &&
+                                frame >= c.start &&
+                                frame < c.start + c.duration
+                              )
+                                c.transform.opacity = v;
+                            }
+                          }
+                        }
+                      })
+                    }
+                  />
+                )}
+              </div>
+
               <div className="vm-tl-group">
                 <h4>{t('studio.sceneStyle')}</h4>
                 <label>
@@ -2401,18 +2675,48 @@ export function TimelineEditor({
         </div>
       </div>
 
-      {/* Non-Blocking Visual Thumbnail Picker Panel for Replace / Add (supports click + drag!) */}
+      {/* Non-Blocking Visual Thumbnail Picker Panel for Replace / Add / Scene Background */}
       {picker && (
         <aside
           className="vm-tl-picker"
           role="region"
-          aria-label={t(picker.replace ? 'cut.replace' : 'cut.add')}
+          aria-label={
+            picker.mode === 'sceneBackground'
+              ? t('studio.sceneBgTitle')
+              : t(picker.replace ? 'cut.replace' : 'cut.add')
+          }
           data-testid="timeline-asset-picker"
         >
           <div className="vm-tl-picker__head">
             <div className="vm-tl-picker__title">
-              <strong>{t(picker.replace ? 'cut.replace' : 'cut.add')}</strong>
-              {pickKind && <span className="vm-tl-pill">{t(`cut.${pickKind}`)}</span>}
+              <strong>
+                {picker.mode === 'sceneBackground'
+                  ? t('studio.sceneBgTitle')
+                  : t(picker.replace ? 'cut.replace' : 'cut.add')}
+              </strong>
+              {pickKind && picker.mode === 'clip' && (
+                <span className="vm-tl-pill">{t(`cut.${pickKind}`)}</span>
+              )}
+              {picker.mode === 'sceneBackground' && (
+                <div className="vm-tl-picker__scope">
+                  <button
+                    type="button"
+                    className={pickerBgOnly ? 'is-active' : ''}
+                    data-testid="picker-scope-bg"
+                    onClick={() => setPickerBgOnly(true)}
+                  >
+                    {t('studio.sceneBgFilterBackdrops')}
+                  </button>
+                  <button
+                    type="button"
+                    className={!pickerBgOnly ? 'is-active' : ''}
+                    data-testid="picker-scope-all"
+                    onClick={() => setPickerBgOnly(false)}
+                  >
+                    {t('studio.sceneBgFilterAllVisuals')}
+                  </button>
+                </div>
+              )}
               <span className="vm-tl-pill vm-tl-pill--subtle">
                 {t('studio.pickerCount', {
                   count: pickKind === 'text' ? TEXT_STYLES.length : resultsTotal || results.length,
@@ -2434,7 +2738,8 @@ export function TimelineEditor({
             />
           </div>
           <div className="vm-tl-results">
-            {pickKind === 'text' &&
+            {picker.mode === 'clip' &&
+              pickKind === 'text' &&
               TEXT_STYLES.filter((style) =>
                 style.name.toLowerCase().includes(query.toLowerCase()),
               ).map((style) => (
@@ -2463,7 +2768,11 @@ export function TimelineEditor({
                     )
                   }
                   disabled={busy}
-                  onClick={() => void attach(picker, a.id, a.kind)}
+                  onClick={() =>
+                    picker.mode === 'sceneBackground'
+                      ? void applySceneBackground(a.id, Boolean(picker.applyAll))
+                      : void attach(picker, a.id, a.kind)
+                  }
                 >
                   <span className={`vm-tl-result-thumb${isAudioItem ? ' is-audio' : ''}`}>
                     {thumb ? (

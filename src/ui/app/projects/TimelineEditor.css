@@ -1127,6 +1127,82 @@
   color: var(--vm-color-text-muted);
 }
 
+/* Scene Background Library Card & Picker Scope Pills */
+.vm-tl-bg-card {
+  display: grid;
+  grid-template-columns: 60px minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+  padding: 8px;
+  border-radius: 10px;
+  border: 1px solid var(--vm-color-border);
+  background: var(--vm-color-surface-sunken);
+}
+.vm-tl-bg-card__thumb {
+  width: 60px;
+  height: 44px;
+  border-radius: 7px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(circle at 50% 40%, #fbf3df 0%, #efe1c1 100%);
+  color: #6b5e4c;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.vm-tl-bg-card__thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.vm-tl-bg-card__meta {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.vm-tl-bg-card__meta strong {
+  font-size: 0.8rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vm-tl-bg-card__meta span {
+  font-size: 0.72rem;
+  color: var(--vm-color-text-muted);
+  line-height: 1.3;
+}
+.vm-tl-bg-actions {
+  display: grid;
+  gap: 6px;
+}
+.vm-tl-bg-actions button.is-accent {
+  background: color-mix(in srgb, var(--vm-color-accent) 18%, var(--vm-color-surface-sunken));
+  border-color: color-mix(in srgb, var(--vm-color-accent) 55%, var(--vm-color-border));
+  color: var(--vm-color-accent-text);
+  font-weight: 600;
+}
+.vm-tl-picker__scope {
+  display: inline-flex;
+  gap: 4px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--vm-color-surface-sunken);
+  border: 1px solid var(--vm-color-border);
+}
+.vm-tl-picker__scope button {
+  padding: 3px 9px !important;
+  font-size: 0.74rem !important;
+  border: none !important;
+  background: transparent !important;
+  color: var(--vm-color-text-muted) !important;
+  border-radius: 6px !important;
+}
+.vm-tl-picker__scope button.is-active {
+  background: var(--vm-color-accent) !important;
+  color: #141210 !important;
+  font-weight: 700;
+}
+
 /* Pre-export Checklist */
 .vm-tl-checklist {
   list-style: none;

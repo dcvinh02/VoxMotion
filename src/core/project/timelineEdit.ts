@@ -148,12 +148,18 @@ export function replaceContent(
       : style;
     clip.props.text ??= style.name;
   }
-  if (clip.track === 'scenes')
-    clip.props.template = {
-      ...(clip.props.template as object),
-      id: 'photo',
-      approvedMapRef: undefined,
-    };
+  if (clip.track === 'scenes') {
+    if (clip.props.template) {
+      clip.props.template = {
+        ...(clip.props.template as object),
+        id: 'photo',
+        approvedMapRef: undefined,
+      };
+    } else {
+      clip.props.bgAssetRef = asset?.id ?? null;
+      clip.props.staticBackdrop = true;
+    }
+  }
   if (clip.track === 'subtitles' && asset)
     clip.props.subtitles = {
       ...(clip.props.subtitles as object),

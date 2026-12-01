@@ -82,6 +82,16 @@ const PRESET_MODEL_IDS = new Set<string>([
 
 const secBadge = (seconds: number) => `${seconds}s`;
 
+function dataUriToBlobUrl(uri: string): { url: string; revoke: boolean } {
+  const match = /^data:([^;,]+)?;base64,(.*)$/s.exec(uri);
+  if (!match) return { url: uri, revoke: false };
+  const mime = match[1] || 'audio/mpeg';
+  const binary = atob(match[2] || '');
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return { url: URL.createObjectURL(new Blob([bytes], { type: mime })), revoke: true };
+}
+
 const VIENEU_CATALOG: CatalogItem[] = VIENEU_VOICES.map((v) => ({
   id: v.id,
   name: v.name,
@@ -181,18 +191,35 @@ export function ScriptEditor({
   });
   const [sample, setSample] = useState('');
   const [audio, setAudio] = useState('');
+  const [audioPlayError, setAudioPlayError] = useState('');
   const [playingSceneId, setPlayingSceneId] = useState('');
   const sceneAudioRef = useRef<HTMLAudioElement | null>(null);
+  const sceneAudioUrlRef = useRef<string | null>(null);
+  const sampleAudioUrlRef = useRef<string | null>(null);
   const stopSceneAudio = useCallback(() => {
     if (sceneAudioRef.current) {
       sceneAudioRef.current.pause();
       sceneAudioRef.current.src = '';
       sceneAudioRef.current = null;
     }
+    if (sceneAudioUrlRef.current) {
+      URL.revokeObjectURL(sceneAudioUrlRef.current);
+      sceneAudioUrlRef.current = null;
+    }
     setPlayingSceneId('');
   }, []);
   useEffect(() => stopSceneAudio, [stopSceneAudio, file, voiceStep]);
+  useEffect(
+    () => () => {
+      if (sampleAudioUrlRef.current) {
+        URL.revokeObjectURL(sampleAudioUrlRef.current);
+        sampleAudioUrlRef.current = null;
+      }
+    },
+    [],
+  );
   async function toggleSceneAudio(sceneId: string) {
+    setAudioPlayError('');
     if (playingSceneId === sceneId) {
       stopSceneAudio();
       return;
@@ -206,13 +233,24 @@ export function ScriptEditor({
         if (!res.ok) setError(res.error);
         return;
       }
-      const el = new Audio(res.data.data);
+      const { url, revoke } = dataUriToBlobUrl(res.data.data);
+      if (revoke) sceneAudioUrlRef.current = url;
+      const el = new Audio(url);
+      el.preload = 'auto';
       sceneAudioRef.current = el;
-      el.onended = () => setPlayingSceneId((cur) => (cur === sceneId ? '' : cur));
-      el.onerror = () => setPlayingSceneId((cur) => (cur === sceneId ? '' : cur));
+      el.onended = () => {
+        if (sceneAudioRef.current === el) stopSceneAudio();
+      };
+      el.onerror = () => {
+        if (sceneAudioRef.current === el) {
+          stopSceneAudio();
+          setAudioPlayError(t('scriptEditor.voiceStudio.audioPlayFailed'));
+        }
+      };
       await el.play();
     } catch {
-      setPlayingSceneId('');
+      stopSceneAudio();
+      setAudioPlayError(t('scriptEditor.voiceStudio.audioPlayFailed'));
     }
   }
   const [version, setVersion] = useState('');
@@ -574,7 +612,14 @@ export function ScriptEditor({
             onVoiced?.();
         }
         if (result.data.kind === 'audio') {
-          setAudio(result.data.data);
+          setAudioPlayError('');
+          if (sampleAudioUrlRef.current) {
+            URL.revokeObjectURL(sampleAudioUrlRef.current);
+            sampleAudioUrlRef.current = null;
+          }
+          const { url, revoke } = dataUriToBlobUrl(result.data.data);
+          if (revoke) sampleAudioUrlRef.current = url;
+          setAudio(url);
           if (result.data.fallbackFrom && result.data.usedVoice) {
             setFallbackNotice(
               t('vieneu.fallbackNotice', {
@@ -1435,7 +1480,19 @@ export function ScriptEditor({
                     {t('scriptEditor.preview')}
                   </Button>
                 </div>
-                {audio && <audio className="vm-voice-player" controls src={audio} />}
+                {audio && (
+                  <audio
+                    className="vm-voice-player"
+                    controls
+                    src={audio}
+                    onError={() => setAudioPlayError(t('scriptEditor.voiceStudio.audioPlayFailed'))}
+                  />
+                )}
+                {audioPlayError && (
+                  <p role="alert" className="vm-meta-note">
+                    {audioPlayError}
+                  </p>
+                )}
               </section>
             </fieldset>
 
@@ -1520,6 +1577,15 @@ export function ScriptEditor({
                           (e) => e === error,
                         ) && <a href={routeHref('settings')}>{t('nav.settings')}</a>}
                       </div>
+                    </div>
+                  </div>
+                )}
+
+                {audioPlayError && (
+                  <div role="alert" className="vm-voice-alert" data-testid="voice-audio-error">
+                    <Icon name="alert" size={16} />
+                    <div className="vm-voice-alert__body">
+                      <strong>{audioPlayError}</strong>
                     </div>
                   </div>
                 )}

@@ -117,4 +117,26 @@ describe('timeline editing', () => {
     expect(h.current.tracks.map((t) => t.kind)).toEqual([...TRACK_KINDS]);
     expect(performance.now() - start).toBeLessThan(100);
   });
+
+  it('sets bgAssetRef on multi-layer scenes without converting to photo template, while preserving legacy template replacement', () => {
+    const bgAsset = {
+      id: 'library-42',
+      type: 'image' as const,
+      file: 'assets/library-42.png',
+      name: 'Paper Cream',
+      license: '',
+      source: '',
+    };
+    const multiLayerScene = newClip('scenes', 0, 90);
+    replaceContent(multiLayerScene, bgAsset);
+    expect(multiLayerScene.props.bgAssetRef).toBe('library-42');
+    expect(multiLayerScene.props.staticBackdrop).toBe(true);
+    expect(multiLayerScene.props.template).toBeUndefined();
+
+    const templateScene = newClip('scenes', 0, 90);
+    templateScene.props.template = { id: 'list', title: 'Legacy' };
+    replaceContent(templateScene, bgAsset);
+    expect((templateScene.props.template as { id: string }).id).toBe('photo');
+    expect(templateScene.assetRef).toBe('library-42');
+  });
 });

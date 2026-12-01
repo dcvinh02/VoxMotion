@@ -480,6 +480,25 @@ function layoutSlots(role: VisualRole, count: number, format: Project['settings'
 export function syncVoiceTimeline(project: Project, projectDir?: string) {
   const { timeline, script } = project;
   const { fps } = timeline;
+  const prevSceneBackdrop = new Map<
+    string,
+    { bgAssetRef?: string; bgOpacity?: number; paper?: string }
+  >();
+  for (const tr of timeline.tracks) {
+    if (tr.id !== prefix + 'scenes') continue;
+    for (const c of tr.clips) {
+      const bgAssetRef =
+        typeof c.props.bgAssetRef === 'string' && c.props.bgAssetRef
+          ? c.props.bgAssetRef
+          : undefined;
+      const bgOpacity =
+        typeof c.props.bgOpacity === 'number' && Number.isFinite(c.props.bgOpacity)
+          ? c.props.bgOpacity
+          : undefined;
+      const paper = typeof c.props.paper === 'string' ? c.props.paper : undefined;
+      if (bgAssetRef || paper) prevSceneBackdrop.set(c.id, { bgAssetRef, bgOpacity, paper });
+    }
+  }
   const retained = timeline.tracks.filter((track) => !track.id.startsWith(prefix));
   const scenes = TrackSchema.parse({ id: prefix + 'scenes', kind: 'scenes', clips: [] });
   const bgTrack = TrackSchema.parse({
@@ -619,19 +638,27 @@ export function syncVoiceTimeline(project: Project, projectDir?: string) {
         index > 0
           ? [{ name: TRANSITIONS[(index - 1) % TRANSITIONS.length]!, params: {}, startFrame: 0 }]
           : [];
+      const preservedBg = prevSceneBackdrop.get(id + '-scene');
+      const hasPreservedBgAsset =
+        Boolean(preservedBg?.bgAssetRef) &&
+        project.assets.some((a) => a.id === preservedBg?.bgAssetRef);
       scenes.clips.push(
         ClipSchema.parse({
           id: id + '-scene',
           track: 'scenes',
           start,
           duration,
-          assetRef: null,
+          assetRef: hasPreservedBgAsset ? preservedBg!.bgAssetRef! : null,
           effects: sceneEffects,
           props: {
-            paper: project.settings.paper,
+            paper: preservedBg?.paper ?? project.settings.paper,
             color: '#F6EBD0',
             voiceCues: cues,
             staticBackdrop: true,
+            ...(hasPreservedBgAsset ? { bgAssetRef: preservedBg!.bgAssetRef } : {}),
+            ...(hasPreservedBgAsset && preservedBg?.bgOpacity !== undefined
+              ? { bgOpacity: preservedBg.bgOpacity }
+              : {}),
           },
         }),
       );
@@ -747,6 +774,7 @@ export function syncVoiceTimeline(project: Project, projectDir?: string) {
       const altZones = fallbackZonesFor(project.settings.format);
       let layerOrder = 0;
       for (const role of ['background', 'midground', 'hero', 'accent'] as const) {
+        if (role === 'background' && hasPreservedBgAsset) continue;
         const list = grouped[role];
         const slots = layoutSlots(role, list.length, project.settings.format);
         const created: { clip: Clip; offset: number; trigger?: string }[] = [];
