@@ -1,5 +1,17 @@
 # VoxMotion – Tiến độ
 
+## Thiết kế lại bước Giọng đọc & bộ chọn mô hình/giọng AI trực quan (2026-12-01) ✅
+
+- **Danh sách mô hình TTS gợi ý sẵn & tự chọn mặc định (`ScriptEditor.tsx`):**
+  - Bổ sung bộ mô hình gợi ý sẵn theo từng nhà cung cấp (`ElevenLabs`: `eleven_multilingual_v2`, `eleven_flash_v2_5`, `eleven_turbo_v2_5`; `OpenAI`: `tts-1`, `tts-1-hd`, `gpt-4o-mini-tts`; `Google Cloud`: `neural2`, `wavenet`, `standard`; `Local`: `kokoro`, `tts-1`; `VieNeu-TTS`: `vieneu-tts-int8`), tự ưu tiên mô hình đã có đơn giá trong `budget.rates` và vẫn hỗ trợ nhập mã mô hình tùy chỉnh.
+  - Tự động chọn sẵn nhà cung cấp giọng đọc khả dụng đầu tiên cho dự án mới thay vì để trống.
+- **Tự động nạp danh sách giọng dạng thẻ trực quan (`ScriptEditor.tsx`, `ScriptPage.css`):**
+  - Tự động gọi `aiList(..., 'voices')` ngay khi vào bước Giọng đọc hoặc đổi nhà cung cấp, tự chọn sẵn giọng miễn phí đầu tiên nếu chưa có giọng.
+  - Hiển thị lưới thẻ giọng đọc có ô tìm kiếm theo tên/ngôn ngữ, bộ lọc **Chỉ hiện giọng miễn phí**, nhãn miễn phí/gói trả phí, nút làm mới và tùy chọn nhập ID giọng thủ công.
+- **Bố cục Voice Studio 2 cột mạch lạc & mở khóa bước Giọng đọc cho dự án đã có giọng (`ScriptEditor.tsx`, `ScriptPage.tsx`):**
+  - Cột trái theo đúng trình tự **1. Nguồn giọng & Mô hình → 2. Chọn giọng đọc → 3. Nghe thử trước khi tạo** (tự điền sẵn câu đầu kịch bản); cột phải gồm thẻ tóm tắt tiến độ + nút tạo giọng chính và danh sách cảnh đánh số kèm trạng thái và nút nhập bản ghi tay. Ẩn lịch sử phiên bản kịch bản khi đang ở bước Giọng đọc.
+- **Kiểm thử & nghiệm thu:** `format:check`, `typecheck`, `lint`, `vitest`, `build`, `scripts/test-main-flow.mjs` (MAE 7,53) và đối chiếu trực quan ảnh chụp bước Giọng đọc thực tế (tự nạp đủ 30 giọng ElevenLabs + mô hình `eleven_multilingual_v2`).
+
 ## Nâng cấp trang Chi phí AI, giới hạn 15 phút, hủy tạo dự án, chọn ảnh kho trực quan & thumbnail dự án (2026-12-01) ✅
 
 - **Thiết kế lại bảng Chi phí AI rõ ràng và logic hơn (`AiSettings.tsx`, `AiSettings.css`):**

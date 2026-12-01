@@ -327,7 +327,10 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
   const reviewKey = 'flow-assets:' + file;
   const reviewRevision = state?.revision ?? 'initial';
   const auto = !!state?.brief?.auto;
-  const reviewed = auto || localStorage.getItem(reviewKey) === reviewRevision;
+  const reviewed =
+    auto ||
+    Boolean(state?.scenes.some((s) => s.voiceReady)) ||
+    localStorage.getItem(reviewKey) === reviewRevision;
   const ready =
     !!state?.approved && state.scenes.length > 0 && state.scenes.every((s) => s.voiceReady);
   const [cutDirty, setCutDirty] = useState(false);
