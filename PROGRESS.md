@@ -1,5 +1,19 @@
 # VoxMotion – Tiến độ
 
+## Nâng cấp tạo giọng thật, thanh tiến trình từng cảnh, mô hình ElevenLabs v3/v4 trực tiếp & thiết kế lại Kịch bản + Tài nguyên (2026-12-02) ✅
+
+- **Tạo giọng thật chặt chẽ & không trả kết quả giả khi ElevenLabs lỗi (`src/main/index.ts`, `ScriptEditor.tsx`):**
+  - Chỉ dùng danh sách dự phòng `ttsFallbacks` khi người dùng chọn chế độ **Tự động theo thứ tự ưu tiên** (`provider === 'auto'`), còn khi chọn rõ **ElevenLabs** (hoặc nguồn cụ thể khác) thì chỉ chạy đúng nguồn đó và báo lỗi thật ngay khi thất bại.
+  - Sửa lỗi khiến bấm **Tạo giọng cho cảnh cần cập nhật** tưởng như im lặng: tự đồng bộ lại `revision` mới nhất khi chuyển vào bước Giọng đọc, hiển thị hộp cảnh báo lỗi đỏ nổi bật ngay trên nút tạo giọng kèm nút sửa nhanh 1 chạm **Áp dụng đơn giá mặc định & Báo giá lại** (khi mô hình mới như `v3`/`v4` chưa có đơn giá) và **Tải lại phiên bản mới nhất** (khi `staleScript`), đồng thời báo rõ khi toàn bộ cảnh đã khớp giọng.
+- **Thanh tiến trình tổng & thanh tiến trình trực tiếp cho từng cảnh (`ScriptEditor.tsx`, `ScriptPage.css`):**
+  - Bổ sung thanh tiến trình tổng (`X/Y cảnh`, phần trăm trực tiếp) ở thẻ tóm tắt và thanh tiến trình riêng (`role="progressbar"`) trên từng thẻ cảnh (`Đang chờ` → `Đang tạo giọng` → `Đang tải về` → `Đang căn chữ` → `Đã xong` xanh lục / `Lỗi` đỏ).
+- **Nạp trực tiếp danh sách mô hình ElevenLabs mới nhất (`v3`, `v4`, ...) & lọc giọng theo ngôn ngữ (`src/providers/index.ts`, `src/main/ai-service.ts`, `ScriptEditor.tsx`):**
+  - Bổ sung `TTSProvider.listModels()` gọi `GET /v1/models` của ElevenLabs (lọc `can_do_text_to_speech !== false`, sắp xếp mới nhất trước: `eleven_v4*` → `eleven_v3*` → `eleven_multilingual_v2` → `eleven_flash_v2_5` → `eleven_turbo_v2_5`) và mở rộng `AiService.list(..., 'models')` cho các dịch vụ TTS; thêm bộ lọc nhanh **Mọi ngôn ngữ / Tiếng Việt / Tiếng Anh** trên thẻ giọng đọc.
+- **Thiết kế lại Bước 1 (Kịch bản) & Bước 2 (Tài nguyên) theo bố cục Studio 2 cột mạch lạc (`ScriptEditor.tsx`, `ScriptPage.tsx`, `SceneAssetsBoard.tsx`, `ScriptPage.css`):**
+  - **Kịch bản (Bước 1):** Mục lục cảnh cố định bên trái (lọc `Tất cả cảnh` hoặc chọn từng cảnh đánh số `01`..`N`, nút duyệt/thêm cảnh nổi bật, gom các công cụ AI viết lại / phát âm / lịch sử vào khối thu gọn); bên phải là thẻ biên tập cảnh sạch gọn (Tiêu đề + Chữ trên màn hình 2 cột, Lời đọc rõ thoáng, bỏ phần trùng lặp của bước Tài nguyên và Giọng đọc).
+  - **Tài nguyên (Bước 2):** Thanh tóm tắt `X/Y tài nguyên đã khớp` + khổ hình khóa + nút Tiếp tục nổi bật; mục lục cảnh cố định bên trái có nhãn tỷ lệ khớp/thiếu theo từng cảnh; thẻ Storyboard bên phải hiển thị trích đoạn lời đọc cùng thẻ tài nguyên nền giấy ấm `#f6ebd0`, nạp thumbnail song song 4 luồng và biểu tượng âm thanh riêng (`music`).
+- **Kiểm thử & nghiệm thu trực quan:** `format`, `typecheck`, `lint`, `vitest` (53/53 tệp, 1.060/1.060 bài gồm unit test `listModels()` ElevenLabs `v4`/`v3`/`v2`), `build`, `scripts/test-main-flow.mjs` (MAE 7,53) và đối chiếu trực tiếp ảnh chụp 1440×900 cả 3 bước Kịch bản, Tài nguyên và Giọng đọc.
+
 ## Thiết kế lại bước Giọng đọc & bộ chọn mô hình/giọng AI trực quan (2026-12-01) ✅
 
 - **Danh sách mô hình TTS gợi ý sẵn & tự chọn mặc định (`ScriptEditor.tsx`):**

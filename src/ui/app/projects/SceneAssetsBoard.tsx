@@ -5,6 +5,7 @@ import type { LibraryAsset } from '@core/library';
 import type { VoxMotionApi } from '../../../preload/api';
 import { Button } from '../../components/Button';
 import { Dialog } from '../../components/Dialog';
+import { Icon } from '../../components/Icon';
 import { ArtworkPanel } from '../library/ArtworkPanel';
 
 export function SceneAssetsBoard({
@@ -45,14 +46,18 @@ export function SceneAssetsBoard({
         async (res) => {
           if (!alive) return;
           setItems(res.items);
-          for (const item of res.items) {
-            if (!alive) break;
-            if (['music', 'sfx', 'ambience'].includes(item.kind)) continue;
-            const thumb = await api.libraryThumbnail(item.id).catch(() => '');
-            if (alive && thumb) {
-              setPickerThumbs((prev) => ({ ...prev, [item.id]: thumb }));
+          const visuals = res.items.filter((i) => !['music', 'sfx', 'ambience'].includes(i.kind));
+          let cursor = 0;
+          async function worker() {
+            while (alive && cursor < visuals.length) {
+              const item = visuals[cursor++]!;
+              const thumb = await api.libraryThumbnail(item.id).catch(() => '');
+              if (alive && thumb) {
+                setPickerThumbs((prev) => ({ ...prev, [item.id]: thumb }));
+              }
             }
           }
+          await Promise.all([worker(), worker(), worker(), worker()]);
         },
         () => undefined,
       );
@@ -67,12 +72,15 @@ export function SceneAssetsBoard({
   return (
     <div className="vm-scene-assets" data-testid={`scene-assets-${scene.id}`}>
       <div className="vm-scene-assets__head">
-        <strong>{t('storyboard.allAssets', { count: requests.length })}</strong>
+        <span className="vm-meta-note">
+          {t('storyboard.allAssets', { count: requests.length })}
+        </span>
         <div className="vm-scene-assets__head-actions">
           <Button
             type="button"
             size="sm"
             variant="secondary"
+            icon={<Icon name="plus" size={14} />}
             disabled={disabled}
             onClick={() => {
               setQuery('');
@@ -85,6 +93,7 @@ export function SceneAssetsBoard({
             type="button"
             size="sm"
             variant="ghost"
+            icon={<Icon name="wand" size={14} />}
             disabled={disabled}
             onClick={() => setShowDraw((v) => !v)}
           >
@@ -104,16 +113,17 @@ export function SceneAssetsBoard({
               className={`vm-asset-card${match ? '' : ' vm-asset-card--missing'}`}
               data-testid={`scene-asset-slot-${idx}`}
             >
-              <div className="vm-asset-card__thumb">
+              <div className={`vm-asset-card__thumb${isAudio ? ' is-audio' : ''}`}>
                 {thumb ? (
                   <img
-                    src={`data:image/png;base64,${thumb}`}
+                    src={thumb.startsWith('data:') ? thumb : `data:image/png;base64,${thumb}`}
                     alt={match?.name ?? ''}
                     loading="lazy"
                   />
                 ) : (
                   <span className="vm-asset-card__placeholder">
-                    {isAudio ? t(`cut.${req.kind}`) : t('scriptPage.missing')}
+                    <Icon name={isAudio ? 'music' : 'image'} size={18} />
+                    <span>{isAudio ? t(`cut.${req.kind}`) : t('scriptPage.missing')}</span>
                   </span>
                 )}
               </div>
@@ -131,11 +141,11 @@ export function SceneAssetsBoard({
                   {match?.name ?? t('scriptPage.missing')}
                 </strong>
                 <p className="vm-asset-card__desc">{req.description}</p>
-                <p className="vm-asset-card__trigger">
-                  {req.trigger
-                    ? t('storyboard.triggerLabel', { trigger: req.trigger })
-                    : t('storyboard.noTrigger')}
-                </p>
+                {req.trigger && (
+                  <p className="vm-asset-card__trigger">
+                    {t('storyboard.triggerLabel', { trigger: req.trigger })}
+                  </p>
+                )}
               </div>
               <div className="vm-asset-card__actions">
                 <Button
@@ -154,11 +164,11 @@ export function SceneAssetsBoard({
                   type="button"
                   size="sm"
                   variant="ghost"
+                  aria-label={t('storyboard.removeSlot')}
+                  icon={<Icon name="trash" size={14} />}
                   disabled={disabled}
                   onClick={() => onRemove(idx)}
-                >
-                  {t('storyboard.removeSlot')}
-                </Button>
+                />
               </div>
             </article>
           );
@@ -189,6 +199,7 @@ export function SceneAssetsBoard({
             <div className="vm-asset-picker__grid">
               {items.map((item) => {
                 const thumb = pickerThumbs[item.id] ?? thumbnails[item.id];
+                const isAudioItem = ['music', 'sfx', 'ambience'].includes(item.kind);
                 return (
                   <button
                     key={item.id}
@@ -204,11 +215,15 @@ export function SceneAssetsBoard({
                       }
                     }}
                   >
-                    <div className="vm-asset-picker__thumb">
+                    <div className={`vm-asset-picker__thumb${isAudioItem ? ' is-audio' : ''}`}>
                       {thumb ? (
-                        <img src={`data:image/png;base64,${thumb}`} alt="" loading="lazy" />
+                        <img
+                          src={thumb.startsWith('data:') ? thumb : `data:image/png;base64,${thumb}`}
+                          alt=""
+                          loading="lazy"
+                        />
                       ) : (
-                        <span>{item.kind}</span>
+                        <Icon name={isAudioItem ? 'music' : 'image'} size={18} />
                       )}
                     </div>
                     <span className="vm-asset-picker__label">{item.name}</span>

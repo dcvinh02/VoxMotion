@@ -194,7 +194,10 @@ export class AiService {
     const cached = this.cache.get(key);
     if (cached && !refreshList) return cached;
     const adapters = this.adapters(id);
-    const lookup = type === 'models' ? adapters.llm?.listModels() : adapters.tts?.listVoices();
+    const lookup =
+      type === 'models'
+        ? (adapters.llm?.listModels() ?? adapters.tts?.listModels?.())
+        : adapters.tts?.listVoices();
     if (!lookup) throw new ProviderError('invalid');
     this.cache.set(key, lookup);
     void lookup.catch(() => {

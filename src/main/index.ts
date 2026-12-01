@@ -869,9 +869,18 @@ function registerIpc(): void {
           if (!selected.canceled) recording = selected.filePaths[0];
         }
         const voiceLang =
-          command.action === 'voice' || command.action === 'preview'
+          command.action === 'voice' ||
+          command.action === 'preview' ||
+          command.action === 'voiceQuote'
             ? command.voice.language
             : 'vi-VN';
+        const autoFallbacks =
+          (command.action === 'voice' ||
+            command.action === 'preview' ||
+            command.action === 'voiceQuote') &&
+          command.voice.provider === 'auto'
+            ? buildTtsFallbacks(voiceLang)
+            : undefined;
         const result = await editScript(
           dir,
           file,
@@ -882,10 +891,7 @@ function registerIpc(): void {
             library: _store,
             recording,
             binaries: libraryBinaries(),
-            ttsFallbacks:
-              command.action === 'voice' || command.action === 'preview'
-                ? buildTtsFallbacks(voiceLang)
-                : undefined,
+            ttsFallbacks: autoFallbacks,
             log: (entry) => log().event(entry),
             progress: (value) => {
               if (!event.sender.isDestroyed())

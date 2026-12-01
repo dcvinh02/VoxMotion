@@ -30,6 +30,7 @@ export type Speech = {
 };
 export interface TTSProvider {
   listVoices(): Promise<CatalogItem[]>;
+  listModels?(): Promise<CatalogItem[]>;
   synthesize(input: SpeechRequest): Promise<Speech>;
 }
 export class ProviderError extends Error {
@@ -392,6 +393,47 @@ export function createProvider(config: ProviderConfig, key?: string, fetcher = f
     : undefined;
   const tts: TTSProvider | undefined = ['openai', 'google', 'elevenlabs', 'local'].includes(vendor)
     ? {
+        async listModels() {
+          if (vendor === 'elevenlabs') {
+            const raw = await responseJson('/v1/models');
+            const models = records(raw).filter((m) => m.can_do_text_to_speech !== false);
+            const rank = (id: string) => {
+              if (/^eleven_v4/i.test(id)) return 0;
+              if (/^eleven_v3/i.test(id)) return 1;
+              if (id === 'eleven_multilingual_v2') return 2;
+              if (/^eleven_flash_v2_5/i.test(id)) return 3;
+              if (/^eleven_turbo_v2_5/i.test(id)) return 4;
+              return 5;
+            };
+            return models
+              .map((m) =>
+                item(m.model_id, m.name, {
+                  languages: records(m.languages)
+                    .map((l) => str(l.language_id))
+                    .filter((v): v is string => Boolean(v)),
+                }),
+              )
+              .sort((a, b) => rank(a.id) - rank(b.id));
+          }
+          if (vendor === 'openai') {
+            return [
+              { id: 'gpt-4o-mini-tts', name: 'GPT-4o Mini TTS' },
+              { id: 'tts-1', name: 'TTS-1' },
+              { id: 'tts-1-hd', name: 'TTS-1 HD' },
+            ];
+          }
+          if (vendor === 'google') {
+            return [
+              { id: 'neural2', name: 'Neural2' },
+              { id: 'wavenet', name: 'WaveNet' },
+              { id: 'standard', name: 'Standard' },
+            ];
+          }
+          return [
+            { id: 'kokoro', name: 'Kokoro Local' },
+            { id: 'tts-1', name: 'Local TTS-1' },
+          ];
+        },
         async listVoices() {
           if (vendor === 'google')
             return records((await json('/voices')).voices).map((v) =>

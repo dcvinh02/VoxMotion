@@ -116,6 +116,7 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
   const [cloneFormat, setCloneFormat] = useState<VideoFormat>('16:9');
   const [deleteTarget, setDeleteTarget] = useState<ScriptProjectSummary | null>(null);
   const [assetThumbs, setAssetThumbs] = useState<Record<number, string>>({});
+  const [selectedAssetScene, setSelectedAssetScene] = useState('');
   const restored = useRef('');
 
   const accept = useCallback(
@@ -155,6 +156,7 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
     setFile(f);
     setOutput('');
     setState(undefined);
+    setSelectedAssetScene('');
     setCreating(!f && !toHub);
     restored.current = '';
     localStorage.setItem('flow-file', f);
@@ -167,27 +169,6 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
       () => {},
     );
   }, [api]);
-
-  useEffect(() => {
-    if (!state || step !== 2) return;
-    let active = true;
-    const ids = new Set(
-      state.scenes.flatMap(
-        (scene) => scene.assets?.matches.flatMap((m) => (m ? [m.id] : [])) ?? [],
-      ),
-    );
-    async function load() {
-      for (const id of ids) {
-        if (!active) break;
-        const img = await api.libraryThumbnail(id).catch(() => '');
-        if (active && img) setAssetThumbs((prev) => ({ ...prev, [id]: img }));
-      }
-    }
-    void load();
-    return () => {
-      active = false;
-    };
-  }, [api, state, step]);
 
   const [projects, setProjects] = useState<ScriptProjectSummary[]>([]);
   const loadProjects = useCallback(() => {
@@ -210,7 +191,7 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
     (img) => !imageQuery.trim() || img.name.toLowerCase().includes(imageQuery.trim().toLowerCase()),
   );
 
-  // Lazily load real library thumbnails for the manual picker and Project Hub covers.
+  // Lazily load real library thumbnails for manual picker, Project Hub covers, and Step 2 storyboard.
   const thumbLoaded = useRef(new Set<number>());
   const neededThumbIds: number[] = [];
   if (showComposer && imageMode === 'manual') {
@@ -220,6 +201,13 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
   if (showHub) {
     for (const p of projects) {
       if (!p.thumbnail && p.coverAssetIds?.[0]) neededThumbIds.push(p.coverAssetIds[0]);
+    }
+  }
+  if (file && step === 2 && state) {
+    for (const scene of state.scenes) {
+      for (const m of scene.assets?.matches ?? []) {
+        if (m) neededThumbIds.push(m.id);
+      }
     }
   }
   const thumbKey = [...new Set(neededThumbIds)].sort((a, b) => a - b).join(',');
@@ -386,6 +374,18 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
       !hubSearch.trim() || p.title.toLowerCase().includes(hubSearch.trim().toLowerCase());
     return matchesTab && matchesQuery;
   });
+  const totalAssetSlots = (state?.scenes ?? []).reduce(
+    (sum, s) => sum + (s.assets?.requests.length ?? 0),
+    0,
+  );
+  const matchedAssetSlots = (state?.scenes ?? []).reduce(
+    (sum, s) => sum + (s.assets?.matches.filter(Boolean).length ?? 0),
+    0,
+  );
+  const visibleAssetScenes =
+    state && selectedAssetScene
+      ? state.scenes.filter((s) => s.id === selectedAssetScene)
+      : (state?.scenes ?? []);
 
   return (
     <div className="vm-page vm-script" data-testid="page-projects">
@@ -682,11 +682,19 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
 
       {/* ACTIVE PROJECT: Full Visual Storyboard Assets (Step 2) */}
       {file && step === 2 && state && (
-        <section className="vm-storyboard vm-panel-in">
+        <section className="vm-storyboard vm-panel-in" data-testid="assets-studio">
           <div className="vm-storyboard__bar">
             <div className="vm-storyboard__bar-info">
               <h2>{t('flow.assets')}</h2>
-              <span className="vm-pill vm-pill--accent">
+              <span
+                className={`vm-pill ${matchedAssetSlots === totalAssetSlots ? 'vm-pill--ok' : 'vm-pill--accent'}`}
+              >
+                {t('scriptEditor.matchedAssetsSummary', {
+                  matched: matchedAssetSlots,
+                  total: totalAssetSlots,
+                })}
+              </span>
+              <span className="vm-pill vm-pill--subtle">
                 {t('hub.formatLocked', { format: state.format })}
               </span>
               {state.brief?.attachments?.map((a) => (
@@ -706,28 +714,91 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
               {t('flow.next')}
             </Button>
           </div>
-          {state.scenes.map((scene, index) => (
-            <Card key={scene.id} className="vm-storyboard-scene">
-              <header className="vm-storyboard-scene__head">
-                <span className="vm-scene-num vm-mono">{String(index + 1).padStart(2, '0')}</span>
-                <div>
-                  <strong>{scene.title}</strong>
-                  <p className="vm-meta-note">{scene.narration}</p>
+
+          <div className="vm-assets-studio">
+            <aside className="vm-assets-studio__rail">
+              <div className="vm-script-rail-card">
+                <div className="vm-script-rail-card__head">
+                  <h3>{t('scriptEditor.outlineTitle')}</h3>
+                  <span className="vm-pill vm-pill--subtle vm-mono">{state.scenes.length}</span>
                 </div>
-              </header>
-              <SceneAssetsBoard
-                api={api}
-                scene={scene}
-                thumbnails={assetThumbs}
-                disabled={busy}
-                onReplace={(slot, libraryId) =>
-                  mutateSceneAsset(scene.id, 'replace', slot, libraryId)
-                }
-                onAdd={(libraryId) => mutateSceneAsset(scene.id, 'add', undefined, libraryId)}
-                onRemove={(slot) => mutateSceneAsset(scene.id, 'remove', slot)}
-              />
-            </Card>
-          ))}
+                <div className="vm-outline-list">
+                  <button
+                    type="button"
+                    className={`vm-outline-item${!selectedAssetScene ? ' is-active' : ''}`}
+                    onClick={() => setSelectedAssetScene('')}
+                  >
+                    <span className="vm-outline-item__num vm-mono">
+                      <Icon name="layers" size={13} />
+                    </span>
+                    <span className="vm-outline-item__title">
+                      {t('scriptEditor.allScenesFilter', { count: state.scenes.length })}
+                    </span>
+                  </button>
+                  {state.scenes.map((scene, index) => {
+                    const reqCount = scene.assets?.requests.length ?? 0;
+                    const matchCount = scene.assets?.matches.filter(Boolean).length ?? 0;
+                    const hasMissing = matchCount < reqCount;
+                    return (
+                      <button
+                        key={scene.id}
+                        type="button"
+                        className={`vm-outline-item${selectedAssetScene === scene.id ? ' is-active' : ''}`}
+                        onClick={() =>
+                          setSelectedAssetScene((prev) => (prev === scene.id ? '' : scene.id))
+                        }
+                      >
+                        <span className="vm-outline-item__num vm-mono">
+                          {String(index + 1).padStart(2, '0')}
+                        </span>
+                        <span className="vm-outline-item__title">{scene.title}</span>
+                        <span
+                          className={`vm-outline-item__badge vm-mono${hasMissing ? ' is-warn' : ' is-ok'}`}
+                        >
+                          {matchCount}/{reqCount}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </aside>
+
+            <div className="vm-assets-studio__main">
+              {visibleAssetScenes.map((scene) => {
+                const index = state.scenes.findIndex((s) => s.id === scene.id);
+                return (
+                  <Card key={scene.id} className="vm-storyboard-scene">
+                    <header className="vm-storyboard-scene__head">
+                      <span className="vm-scene-num vm-mono">
+                        {String(index + 1).padStart(2, '0')}
+                      </span>
+                      <div className="vm-storyboard-scene__copy">
+                        <div className="vm-storyboard-scene__title-row">
+                          <strong>{scene.title}</strong>
+                          {scene.onScreen && (
+                            <span className="vm-pill vm-pill--subtle">{scene.onScreen}</span>
+                          )}
+                        </div>
+                        <p className="vm-storyboard-scene__quote">{scene.narration}</p>
+                      </div>
+                    </header>
+                    <SceneAssetsBoard
+                      api={api}
+                      scene={scene}
+                      thumbnails={assetThumbs}
+                      disabled={busy}
+                      onReplace={(slot, libraryId) =>
+                        mutateSceneAsset(scene.id, 'replace', slot, libraryId)
+                      }
+                      onAdd={(libraryId) => mutateSceneAsset(scene.id, 'add', undefined, libraryId)}
+                      onRemove={(slot) => mutateSceneAsset(scene.id, 'remove', slot)}
+                    />
+                  </Card>
+                );
+              })}
+            </div>
+          </div>
         </section>
       )}
 

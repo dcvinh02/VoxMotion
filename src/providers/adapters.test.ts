@@ -230,3 +230,16 @@ it('orders ElevenLabs premade voices ahead of paid-library professional voices',
     { id: 'lib-1', tier: 'paid' },
   ]);
 });
+
+it('lists live ElevenLabs TTS models sorted newest first (v4/v3/v2) and skips non-TTS models', async () => {
+  const simulate = vi.fn<typeof fetch>().mockResolvedValueOnce(
+    Response.json([
+      { model_id: 'eleven_multilingual_v2', name: 'Multilingual v2', can_do_text_to_speech: true },
+      { model_id: 'scribe_v1', name: 'Scribe STT', can_do_text_to_speech: false },
+      { model_id: 'eleven_v3', name: 'Eleven v3', can_do_text_to_speech: true },
+      { model_id: 'eleven_v4', name: 'Eleven v4', can_do_text_to_speech: true },
+    ]),
+  );
+  const models = await createProvider(config('elevenlabs'), key, simulate).tts?.listModels?.();
+  expect(models?.map((m) => m.id)).toEqual(['eleven_v4', 'eleven_v3', 'eleven_multilingual_v2']);
+});
