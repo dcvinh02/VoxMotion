@@ -14,8 +14,9 @@ import { NoticeToasts, useNotices } from '../feedback/NoticeCenter';
 import { TaskCenter } from '../feedback/TaskCenter';
 import { ThemeProvider } from '../theme/ThemeContext';
 import { HomePage } from './home/HomePage';
+import { AiPage } from './ai/AiPage';
+import { CostsPage } from './costs/CostsPage';
 import { LogsPage } from './logs/LogsPage';
-import { AiSettings } from './settings/AiSettings';
 import { SettingsPage } from './settings/SettingsPage';
 import { isLogShortcut, shortcutEvent, useActivityLog } from './useActivityLog';
 import { PlaceholderPage } from './PlaceholderPage';
@@ -82,8 +83,8 @@ function AppWithPreferences({ api, bootstrap, i18n, devPages }: Required<AppProp
   /** What the suggested actions in error messages do, app-wide. */
   const onErrorAction = useCallback(
     (id: ErrorActionId) => {
-      if (id === 'openSettings' || id === 'chooseModel')
-        window.location.hash = routeHref('settings');
+      if (id === 'openSettings') window.location.hash = routeHref('settings');
+      else if (id === 'chooseModel') window.location.hash = routeHref('ai');
       else if (id === 'openDataFolder') void api.openDataFolder();
     },
     [api],
@@ -190,8 +191,10 @@ function Shell({
     page = <BrandPage api={api} />;
   } else if (route === 'posts') {
     page = <PostsPage api={api} />;
+  } else if (route === 'ai') {
+    page = <AiPage api={api} mock={mockMode} />;
   } else if (route === 'costs') {
-    page = <AiSettings api={api} costs />;
+    page = <CostsPage api={api} />;
   } else if (route === 'settings') {
     page = <SettingsPage api={api} preferences={preferences} platform={platform} />;
   } else if (route === LOGS_ROUTE.id) {

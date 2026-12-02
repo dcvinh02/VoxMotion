@@ -27,6 +27,7 @@ import type { VoxMotionApi } from '../../../preload/api';
 import { Card } from '../../components/Card';
 import { Button } from '../../components/Button';
 import { Icon } from '../../components/Icon';
+import { InfoTip, Tooltip } from '../../components/Tooltip';
 import { useRunTask, useTask } from '../../feedback/TaskContext';
 import { TaskProgress } from '../../feedback/TaskProgress';
 import { text } from '../../feedback/types';
@@ -1066,7 +1067,14 @@ export function ScriptEditor({
                         />
                       </label>
                       <label>
-                        {t('scriptEditor.onScreen')}
+                        <span>
+                          {t('scriptEditor.onScreen')}
+                          <InfoTip
+                            content={t('tooltips.projects.onScreen')}
+                            label={t('scriptEditor.onScreen')}
+                            align="end"
+                          />
+                        </span>
                         <input
                           maxLength={300}
                           value={scene.onScreen}
@@ -1289,7 +1297,7 @@ export function ScriptEditor({
                 {!providers.length && !vieneu?.installed && !mock && (
                   <p className="vm-meta-warn">
                     {t('scriptEditor.voiceStudio.noProviderHint')}{' '}
-                    <a href={routeHref('settings')}>{t('nav.settings')}</a>
+                    <a href={routeHref('ai')}>{t('nav.ai')}</a>
                   </p>
                 )}
                 {!vieneu?.installed && providers.length > 0 && (
@@ -1370,7 +1378,13 @@ export function ScriptEditor({
                               checked={freeVoicesOnly}
                               onChange={(e) => setFreeVoicesOnly(e.target.checked)}
                             />
-                            <span>{t('scriptEditor.voiceStudio.freeOnly')}</span>
+                            <span>
+                              {t('scriptEditor.voiceStudio.freeOnly')}
+                              <InfoTip
+                                content={t('tooltips.projects.freeVoicesOnly')}
+                                label={t('scriptEditor.voiceStudio.freeOnly')}
+                              />
+                            </span>
                           </label>
                         )}
                       </div>
@@ -1426,13 +1440,19 @@ export function ScriptEditor({
                     )}
 
                     <div className="vm-voice-manual-wrap">
-                      <button
-                        type="button"
-                        className="vm-voice-manual-toggle"
-                        onClick={() => setManualVoiceId((v) => !v)}
+                      <Tooltip
+                        content={t('tooltips.projects.customVoiceId')}
+                        placement="top"
+                        align="start"
                       >
-                        {t('scriptEditor.voiceStudio.customVoiceToggle')}
-                      </button>
+                        <button
+                          type="button"
+                          className="vm-voice-manual-toggle"
+                          onClick={() => setManualVoiceId((v) => !v)}
+                        >
+                          {t('scriptEditor.voiceStudio.customVoiceToggle')}
+                        </button>
+                      </Tooltip>
                       {manualVoiceId && (
                         <label>
                           <span className="vm-sr-only">{t('scriptEditor.voiceId')}</span>
@@ -1575,7 +1595,7 @@ export function ScriptEditor({
                         )}
                         {(['missingKey', 'auth', 'permission', 'voicePermission'] as const).some(
                           (e) => e === error,
-                        ) && <a href={routeHref('settings')}>{t('nav.settings')}</a>}
+                        ) && <a href={routeHref('ai')}>{t('nav.ai')}</a>}
                       </div>
                     </div>
                   </div>
@@ -1718,20 +1738,26 @@ export function ScriptEditor({
                             )}
                           </Button>
                         )}
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          disabled={busy || dirty || !project.approved}
-                          onClick={() =>
-                            perform({
-                              action: 'recording',
-                              sceneId: scene.id,
-                              revision: project.revision,
-                            })
-                          }
+                        <Tooltip
+                          content={t('tooltips.projects.importRecording')}
+                          placement="top"
+                          align="end"
                         >
-                          {t('scriptEditor.recording')}
-                        </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled={busy || dirty || !project.approved}
+                            onClick={() =>
+                              perform({
+                                action: 'recording',
+                                sceneId: scene.id,
+                                revision: project.revision,
+                              })
+                            }
+                          >
+                            {t('scriptEditor.recording')}
+                          </Button>
+                        </Tooltip>
                       </div>
                     </li>
                   );

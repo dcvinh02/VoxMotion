@@ -14,6 +14,7 @@ import { Card } from '../../components/Card';
 import { Icon } from '../../components/Icon';
 import { Slider } from '../../components/Slider';
 import { Switch } from '../../components/Switch';
+import { Tooltip } from '../../components/Tooltip';
 import { useRunTask, useTask } from '../../feedback/TaskContext';
 import { text } from '../../feedback/types';
 import './BrandPage.css';
@@ -437,13 +438,15 @@ export function BrandPage({ api }: { api: VoxMotionApi }) {
                   </button>
                 ))}
               </div>
-              <button
-                type="button"
-                className={`vm-brand-guide-btn${showSafeGuide ? ' is-active' : ''}`}
-                onClick={() => setShowSafeGuide((v) => !v)}
-              >
-                {t('brandPage.logo.safeArea')}
-              </button>
+              <Tooltip content={t('tooltips.brand.safeArea')} placement="top" align="end">
+                <button
+                  type="button"
+                  className={`vm-brand-guide-btn${showSafeGuide ? ' is-active' : ''}`}
+                  onClick={() => setShowSafeGuide((v) => !v)}
+                >
+                  {t('brandPage.logo.safeArea')}
+                </button>
+              </Tooltip>
             </div>
 
             <div className="vm-brand-stage-wrap">

@@ -4,6 +4,7 @@ export * from './Dialog';
 export * from './Icon';
 export * from './Input';
 export * from './Menu';
+export * from './Select';
 export * from './Slider';
 export * from './Switch';
 export * from './Tabs';

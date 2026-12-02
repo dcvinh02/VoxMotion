@@ -8,6 +8,7 @@ import { text } from '../../feedback/types';
 import { Dialog } from '../../components/Dialog';
 import { Button } from '../../components/Button';
 import { Icon } from '../../components/Icon';
+import { InfoTip, Tooltip } from '../../components/Tooltip';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Player, type PlayerRef } from '@remotion/player';
@@ -1636,7 +1637,14 @@ export function TimelineEditor({
             {formatResolutionPill(project.settings.format, size.width, size.height)}
           </span>
           {!standalone && (
-            <span className="vm-tl-pill vm-tl-pill--subtle">{t('studio.focusMode')}</span>
+            <span className="vm-tl-pill vm-tl-pill--subtle">
+              {t('studio.focusMode')}
+              <InfoTip
+                content={t('tooltips.timeline.focusMode')}
+                label={t('studio.focusMode')}
+                placement="bottom"
+              />
+            </span>
           )}
         </div>
         <div className="vm-tl-topbar__actions">
@@ -1656,16 +1664,24 @@ export function TimelineEditor({
           >
             {t('cut.redo')}
           </button>
-          <button type="button" aria-pressed={showGuides} onClick={() => setShowGuides((v) => !v)}>
-            {t('studio.guides')}
-          </button>
-          <button
-            type="button"
-            data-testid="studio-checklist-btn"
-            onClick={() => setShowChecklist(true)}
-          >
-            {t('studio.checklist')}
-          </button>
+          <Tooltip content={t('tooltips.timeline.guides')} placement="bottom">
+            <button
+              type="button"
+              aria-pressed={showGuides}
+              onClick={() => setShowGuides((v) => !v)}
+            >
+              {t('studio.guides')}
+            </button>
+          </Tooltip>
+          <Tooltip content={t('tooltips.timeline.checklist')} placement="bottom">
+            <button
+              type="button"
+              data-testid="studio-checklist-btn"
+              onClick={() => setShowChecklist(true)}
+            >
+              {t('studio.checklist')}
+            </button>
+          </Tooltip>
           <button
             type="button"
             className={dirty ? 'is-dirty' : ''}
@@ -2185,33 +2201,48 @@ export function TimelineEditor({
                             </button>
                           </>
                         )}
-                        <button
-                          type="button"
-                          disabled={clip.locked}
-                          onClick={() => change((c) => keyPose(c, local, pose, newEasing))}
-                        >
-                          {t('studio.addKeyframe')}
-                        </button>
-                        {clip.keyframes.length > 0 && (
+                        <Tooltip content={t('tooltips.timeline.addKeyframe')} placement="top">
                           <button
                             type="button"
                             disabled={clip.locked}
-                            onClick={() =>
-                              change((c) => {
-                                c.transform = poseAt(c, local);
-                                c.keyframes = [];
-                              })
-                            }
+                            onClick={() => change((c) => keyPose(c, local, pose, newEasing))}
                           >
-                            {t('studio.clearKeyframes')}
+                            {t('studio.addKeyframe')}
                           </button>
+                        </Tooltip>
+                        {clip.keyframes.length > 0 && (
+                          <Tooltip
+                            content={t('tooltips.timeline.clearKeyframes')}
+                            placement="top"
+                            align="end"
+                          >
+                            <button
+                              type="button"
+                              disabled={clip.locked}
+                              onClick={() =>
+                                change((c) => {
+                                  c.transform = poseAt(c, local);
+                                  c.keyframes = [];
+                                })
+                              }
+                            >
+                              {t('studio.clearKeyframes')}
+                            </button>
+                          </Tooltip>
                         )}
                       </div>
 
                       {/* Pro Keyframe Easing & 1-Click Keyframe Motion Presets */}
                       <div className="vm-tl-kf-section">
                         <label>
-                          {t('studio.easingLabel')}
+                          <span>
+                            {t('studio.easingLabel')}
+                            <InfoTip
+                              content={t('tooltips.timeline.easing')}
+                              label={t('studio.easingLabel')}
+                              align="end"
+                            />
+                          </span>
                           <select
                             disabled={clip.locked}
                             value={newEasing}
@@ -2310,7 +2341,14 @@ export function TimelineEditor({
                     <div className="vm-tl-group">
                       <h4>{t('studio.motionTitle')}</h4>
                       <label>
-                        {t('studio.photoStyle')}
+                        <span>
+                          {t('studio.photoStyle')}
+                          <InfoTip
+                            content={t('tooltips.timeline.photoStyle')}
+                            label={t('studio.photoStyle')}
+                            align="end"
+                          />
+                        </span>
                         <select
                           disabled={clip.locked}
                           value={String(clip.props.photoStyle ?? 'cutout')}
@@ -2335,10 +2373,24 @@ export function TimelineEditor({
                             })
                           }
                         />
-                        <span>{t('studio.cover')}</span>
+                        <span>
+                          {t('studio.cover')}
+                          <InfoTip
+                            content={t('tooltips.timeline.cover')}
+                            label={t('studio.cover')}
+                            align="end"
+                          />
+                        </span>
                       </label>
                       <label>
-                        {t('studio.entranceLabel')}
+                        <span>
+                          {t('studio.entranceLabel')}
+                          <InfoTip
+                            content={t('tooltips.timeline.entrance')}
+                            label={t('studio.entranceLabel')}
+                            align="end"
+                          />
+                        </span>
                         <select
                           disabled={clip.locked}
                           value={activeEntrance}
@@ -2351,7 +2403,14 @@ export function TimelineEditor({
                         </select>
                       </label>
                       <label>
-                        {t('studio.breathingLabel')}
+                        <span>
+                          {t('studio.breathingLabel')}
+                          <InfoTip
+                            content={t('tooltips.timeline.breathing')}
+                            label={t('studio.breathingLabel')}
+                            align="end"
+                          />
+                        </span>
                         <select
                           disabled={clip.locked}
                           value={activeBreathing}
@@ -2681,7 +2740,10 @@ export function TimelineEditor({
           <div className="vm-tl-dock__right">
             <label className="vm-tl-check">
               <input type="checkbox" checked={snap} onChange={(e) => setSnap(e.target.checked)} />
-              <span>{t('cut.snap')}</span>
+              <span>
+                {t('cut.snap')}
+                <InfoTip content={t('tooltips.timeline.snap')} label={t('cut.snap')} align="end" />
+              </span>
             </label>
             <label className="vm-tl-zoom">
               <span>{t('cut.zoom')}</span>

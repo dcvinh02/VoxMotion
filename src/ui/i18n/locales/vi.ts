@@ -789,6 +789,7 @@ export const vi = {
     },
   },
   nav: {
+    ai: 'AI',
     costs: 'Chi phí',
     label: 'Điều hướng chính',
     groups: {
@@ -1469,6 +1470,165 @@ export const vi = {
         'Ghi lại thao tác, lượt chạy AI, dựng và xuất video để tìm nguyên nhân khi có sự cố. Phím tắt: {{shortcut}}.',
     },
     upcomingTitle: 'Sắp có trong Cài đặt',
+  },
+  aiStudio: {
+    eyebrow: 'Trung tâm AI',
+    mock: 'Giả lập',
+    stats: {
+      connections: 'Kết nối',
+      ready: 'Sẵn sàng',
+      jobs: 'Việc đã gán',
+    },
+    connections: 'Kết nối',
+    emptyConnections: 'Chưa có kết nối nào. Chọn dịch vụ ở khung bên cạnh để bắt đầu.',
+    keySaved: 'Đã lưu khóa',
+    noKey: 'Chưa có khóa',
+    keyPlaceholder: 'Đã lưu, nhập khóa mới để thay',
+    showKey: 'Hiện khóa',
+    hideKey: 'Ẩn khóa',
+    getKey: 'Lấy khóa ở đâu?',
+    catalogEmpty: 'Bấm nút danh sách để tải các model hoặc giọng từ dịch vụ.',
+    routesHelp: 'Mỗi việc dùng một dịch vụ và một model riêng. Việc chưa gán sẽ không gọi AI.',
+    vieneuHint: 'Muốn tạo giọng tiếng Việt miễn phí ngay trên máy? Cài VieNeu-TTS trong',
+    jobHelp: {
+      script: 'Viết và sửa kịch bản theo cảnh',
+      draw: 'Vẽ hình SVG khi kho còn thiếu',
+      grade: 'Chấm chất lượng hình đã vẽ',
+      summary: 'Tóm tắt tài liệu dài',
+      post: 'Viết bài đăng kèm video',
+      recognition: 'Nhận diện tài nguyên khi bật',
+    },
+  },
+  costsPage: {
+    description: 'Chi phí AI tháng này, hạn mức, bảng giá theo model và từng lượt tính phí.',
+    thisMonth: 'Đã dùng trong {{month}}',
+    warnAt: 'Mốc cảnh báo 80%',
+    status: {
+      unset: 'Chưa đặt hạn mức: các tác vụ tính phí đang bị chặn cho tới khi bạn đặt.',
+      ok: 'Đã dùng {{percent}}% hạn mức tháng.',
+    },
+    kpi: {
+      limit: 'Hạn mức tháng',
+      remaining: 'Còn lại',
+      calls: 'Lượt tính phí',
+      average: 'Trung bình mỗi lượt',
+    },
+    daily: 'Chi phí theo ngày',
+    chartLabel: 'Chi phí mỗi ngày trong tháng',
+    day: 'Ngày {{day}}',
+    noMonthCosts: 'Tháng này chưa có lượt tính phí.',
+    byProvider: 'Theo nhà cung cấp',
+    share: '{{percent}}% · {{calls}} lượt',
+    budgetTitle: 'Hạn mức tháng',
+    budgetHelp: 'Cảnh báo khi dùng 80%, dừng và hỏi khi chạm 100%.',
+    presets: 'Hạn mức gợi ý',
+    ratesHelp: 'Giá USD cho mỗi một triệu token hoặc ký tự. Dùng để báo giá trước mỗi lượt gọi.',
+    noRates: 'Chưa có bảng giá. Thêm giá cho model bạn dùng để app báo giá chính xác.',
+    connectFirst: 'Kết nối một dịch vụ AI trước',
+  },
+  tooltips: {
+    ai: {
+      jobsStat: 'Số tác vụ AI (viết kịch bản, vẽ hình, bài đăng...) đã được gán model cụ thể.',
+      goCosts: 'Mở trang Chi phí để đặt hạn mức tháng và nhập bảng giá từng model.',
+      connections:
+        'Danh sách các tài khoản AI đã lưu. Nhấn vào từng mục để sửa hoặc kiểm tra kết nối.',
+      checkSave: 'Gửi thử yêu cầu tới nhà cung cấp; nếu thành công sẽ mã hóa và lưu khóa an toàn.',
+      saveOnly: 'Lưu cấu hình hiện tại mà chưa gọi kiểm tra kết nối qua mạng.',
+      catalog:
+        'Tải danh sách model hoặc giọng nói thực tế từ nhà cung cấp (có lưu đệm để mở nhanh).',
+      refreshCatalog: 'Tải lại danh sách mới nhất từ máy chủ thay vì dùng bản đệm cũ.',
+      routes:
+        'Chỉ định nhà cung cấp và model nào phụ trách từng đầu việc riêng biệt trong VoxMotion.',
+    },
+    costs: {
+      goAi: 'Mở Trung tâm AI để kết nối khóa API và phân công model cho từng tác vụ.',
+      dailyChart:
+        'Di chuột hoặc dùng phím Tab vào từng cột ngày để xem tổng chi phí đã dùng trong ngày đó.',
+      budgetCap: 'Giới hạn tối đa mỗi tháng (USD). Để 0 sẽ tạm khóa mọi tác vụ AI có tính phí.',
+      ratesTable:
+        'Khai báo đơn giá theo 1 triệu token (LLM) hoặc 1 triệu ký tự (giọng nói) để app báo giá chính xác.',
+    },
+    projects: {
+      cloneFormat:
+        'Nhân bản nhanh ý tưởng & dữ kiện sang khổ khung hình khác (ví dụ 16:9 ↔ 9:16) mà không cần nhập lại.',
+      format:
+        'Tỷ lệ khung hình được khóa sau khi tạo bản nháp để bố cục, vùng an toàn và phụ đề luôn khớp chính xác.',
+      complexity:
+        'Điều chỉnh độ dày lớp hình ảnh trong mỗi cảnh: Nhẹ (tối giản), Tiêu chuẩn (cân bằng) hoặc Giàu lớp (nhiều chi tiết).',
+      autoMode:
+        'Tự động đi thẳng từ tạo giọng sang dựng Timeline và xuất MP4 ngay sau khi bạn duyệt kịch bản.',
+      sources:
+        'Mọi con số, mốc năm hoặc trích dẫn muốn hiện lên video cần có nguồn đối chiếu ở đây để tránh sai lệch dữ liệu.',
+      onScreen:
+        'Dòng chữ tiêu đề ngắn (3–8 từ) hiện trên cảnh. Để trống nếu muốn cảnh chỉ kể chuyện bằng hình ảnh & phụ đề.',
+      directorOptimize:
+        'Tự động kiểm duyệt bố cục, tinh gọn đạo cụ dư thừa, tách chồng lấn và chấm điểm chất lượng toàn dự án.',
+      directorOptimizeScene:
+        'Chạy lại kiểm duyệt đạo diễn và tối ưu sắp đặt lớp riêng cho cảnh này.',
+      intentionalOverlap:
+        'Bật khi bạn cố ý xếp lớp chồng lên nhau tạo chiều sâu Collage hoặc gắn mũi tên chú thích lên chủ thể.',
+      drawAi:
+        'Tạo thêm hình minh họa cắt giấy SVG mới bằng AI khi kho tài nguyên chưa có hình phù hợp.',
+      freeVoicesOnly:
+        'Ẩn các giọng trả phí cao cấp, chỉ hiển thị giọng miễn phí hoặc nằm sẵn trong gói cơ bản.',
+      customVoiceId:
+        'Dán trực tiếp Voice ID (giọng clone hoặc giọng riêng) nếu giọng đó chưa hiện trong danh sách mặc định.',
+      importRecording:
+        'Nạp tệp ghi âm WAV/MP3 tự thu của bạn cho cảnh này (0 đồng TTS, vẫn tự căn khớp phụ đề karaoke).',
+    },
+    timeline: {
+      guides:
+        'Hiện đường căn giữa và khung vùng an toàn để tránh đặt vật thể hoặc chữ sát mép màn hình.',
+      checklist:
+        'Rà soát nhanh giọng đọc, tài nguyên, cảnh báo đạo diễn bố cục và tổng thời lượng trước khi xuất MP4.',
+      focusMode:
+        'Tự động giải phóng giao diện Kịch bản và thumbnail nền để ưu tiên tối đa bộ nhớ cho phòng dựng Timeline.',
+      addKeyframe:
+        'Chốt vị trí, tỷ lệ, góc xoay và độ mờ hiện tại thành một mốc chuyển động tại khung hình đang đứng.',
+      clearKeyframes:
+        'Xóa toàn bộ mốc Keyframe của clip và giữ nguyên vị trí tại khung hình hiện tại.',
+      easing:
+        'Chọn đường cong tăng/giảm tốc giữa các mốc Keyframe để chuyển động mượt tự nhiên thay vì đều cứng.',
+      photoStyle:
+        'Cắt giấy nổi thêm viền trắng & bóng đổ chuẩn Vox; Ảnh dán phẳng giữ nguyên khung hình chữ nhật.',
+      cover:
+        'Phủ tràn toàn bộ khung hình (thích hợp cho ảnh nền); tắt đi để đối tượng đứng độc lập theo tỷ lệ riêng.',
+      entrance:
+        'Hiệu ứng xuất hiện lúc đầu clip. Nên dùng tiết chế để người xem tập trung vào chủ thể chính.',
+      breathing:
+        'Chuyển động nhẹ lặp lại trong lúc clip đứng yên. Để Tĩnh cho biểu đồ hoặc khi Camera đang di chuyển.',
+      paperIntensity:
+        'Điều chỉnh độ rõ của vân sợi giấy phủ lên toàn bộ khung hình (0% = phẳng sạch, 100% = đậm chất giấy).',
+      snap: 'Tự động hút đầu/cuối clip vào mốc chuyển cảnh, nhịp lời đọc và ranh giới clip lân cận khi kéo thả.',
+    },
+    library: {
+      reindex:
+        'Quét lại thư mục kho trên đĩa để cập nhật ngay các tệp bạn mới chép thủ công vào thư mục Library.',
+      semanticModel:
+        'Tải mô hình AI chạy ngoại tuyến ngay trên máy giúp tìm tài nguyên theo ngữ nghĩa (tiếng Việt & tiếng Anh).',
+    },
+    brand: {
+      safeArea:
+        'Hiện vùng an toàn tiêu đề và phụ đề để đặt logo không bao giờ che mất chữ trên video xuất.',
+      logoEnable:
+        'Khi bật, logo sẽ tự động được ghép cố định đúng tọa độ này lên mọi video MP4 xuất ra.',
+      introEnable:
+        'Khi bật, ảnh hoặc video mở đầu sẽ tự động ghép vào đầu mọi video xuất và tự dịch mốc phụ đề.',
+    },
+    posts: {
+      style:
+        'Chọn giọng điệu bài viết phù hợp mục tiêu: tò mò tăng click, giải thích sâu, kể chuyện hay ngắn gọn bắt trend.',
+      extraNotes:
+        'Thêm link tài liệu, mã ưu đãi, từ khóa bắt buộc hoặc lời kêu gọi hành động riêng để AI lồng vào bài.',
+      copyAll:
+        'Sao chép trọn bộ Tiêu đề + Nội dung + CTA + Hashtag vào khay nhớ tạm để dán đăng ngay.',
+    },
+    settings: {
+      aiShortcut:
+        'Mở Trung tâm AI chuyên biệt để quản lý khóa API, danh mục model và phân công tác vụ.',
+      loudness:
+        'Mức âm lượng chuẩn phát hành tính theo LUFS (-14 LUFS là chuẩn phổ biến của YouTube, TikTok và Facebook).',
+    },
   },
   logs: {
     title: 'Nhật ký',

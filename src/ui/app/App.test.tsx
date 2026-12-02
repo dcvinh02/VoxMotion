@@ -44,6 +44,7 @@ describe('App shell', () => {
       'Kho',
       'Thương hiệu',
       'Bài đăng',
+      'AI',
       'Chi phí',
       'Cài đặt',
     ]);

@@ -40,6 +40,7 @@ test('configures providers and budgets, reads cached catalogs, and prompts for m
       .getByTestId('page-settings')
       .getByRole('button', { name: 'AI', exact: true })
       .click();
+    await expect(page.getByTestId('nav-ai')).toHaveAttribute('aria-current', 'page');
     const ai = page.getByRole('region', { name: 'AI', exact: true });
     const service = ai.getByLabel('Service', { exact: true });
     await ai.getByLabel('Display name', { exact: true }).fill('Cloud fixture');
@@ -49,7 +50,7 @@ test('configures providers and budgets, reads cached catalogs, and prompts for m
     await expect(ai.getByLabel('API key', { exact: true })).toBeFocused();
     await expect(page.getByText('MOCK MODE', { exact: false })).toHaveCount(0);
 
-    await ai.getByRole('button', { name: 'Voice AI', exact: true }).click();
+    await ai.getByRole('radio', { name: 'Voice AI', exact: true }).click();
     await expect(service.locator('option')).toHaveText([
       'ElevenLabs',
       'OpenAI',
@@ -57,7 +58,7 @@ test('configures providers and budgets, reads cached catalogs, and prompts for m
       'Local TTS',
     ]);
     await expect(ai.getByText('Models by task')).toHaveCount(0);
-    await ai.getByRole('button', { name: 'Task AI', exact: true }).click();
+    await ai.getByRole('radio', { name: 'Task AI', exact: true }).click();
     await service.selectOption('compatible');
     await ai.getByLabel('Display name', { exact: true }).fill('Local fixture');
     await ai
@@ -74,7 +75,7 @@ test('configures providers and budgets, reads cached catalogs, and prompts for m
     ).toBeVisible();
     await expect(credential).toHaveValue('');
     await page.getByTestId('nav-home').click();
-    await page.getByTestId('nav-settings').click();
+    await page.getByTestId('nav-ai').click();
     await expect(ai.getByLabel('Display name', { exact: true })).toHaveValue('Local fixture');
     for (let i = 0; i < 2; i++) {
       await ai.getByRole('button', { name: 'Check connection', exact: true }).click();
@@ -114,7 +115,7 @@ test('configures providers and budgets, reads cached catalogs, and prompts for m
     const reopenedSession = await launchApp(home.dir, 'en');
     reopened = reopenedSession.app;
     await stubVault(reopened);
-    await reopenedSession.page.getByTestId('nav-settings').click();
+    await reopenedSession.page.getByTestId('nav-ai').click();
     const restored = reopenedSession.page.getByRole('region', { name: 'AI', exact: true });
     await expect(restored.getByLabel('Display name', { exact: true })).toHaveValue('Local fixture');
     await expect(restored.getByLabel('Model', { exact: true })).toHaveValue('fixture-editorial');

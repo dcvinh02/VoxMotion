@@ -15,6 +15,7 @@ import type { VoxMotionApi } from '../../../preload/api';
 import { Button } from '../../components/Button';
 import { Dialog } from '../../components/Dialog';
 import { Icon } from '../../components/Icon';
+import { InfoTip, Tooltip } from '../../components/Tooltip';
 import { ArtworkPanel } from '../library/ArtworkPanel';
 
 export function SceneAssetsBoard({
@@ -217,17 +218,19 @@ export function SceneAssetsBoard({
         </span>
         <div className="vm-scene-assets__head-actions">
           {onOptimize && (
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              icon={<Icon name="sparkle" size={14} />}
-              disabled={disabled}
-              data-testid={`scene-optimize-${scene.id}`}
-              onClick={onOptimize}
-            >
-              {t('storyboard.director.optimizeScene')}
-            </Button>
+            <Tooltip content={t('tooltips.projects.directorOptimizeScene')} placement="top">
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                icon={<Icon name="sparkle" size={14} />}
+                disabled={disabled}
+                data-testid={`scene-optimize-${scene.id}`}
+                onClick={onOptimize}
+              >
+                {t('storyboard.director.optimizeScene')}
+              </Button>
+            </Tooltip>
           )}
           <Button
             type="button"
@@ -245,16 +248,18 @@ export function SceneAssetsBoard({
           >
             {t('storyboard.addSlot')}
           </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            icon={<Icon name="wand" size={14} />}
-            disabled={disabled}
-            onClick={() => setShowDraw((v) => !v)}
-          >
-            {t('storyboard.drawAi')}
-          </Button>
+          <Tooltip content={t('tooltips.projects.drawAi')} placement="top" align="end">
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              icon={<Icon name="wand" size={14} />}
+              disabled={disabled}
+              onClick={() => setShowDraw((v) => !v)}
+            >
+              {t('storyboard.drawAi')}
+            </Button>
+          </Tooltip>
         </div>
       </div>
 
@@ -369,6 +374,10 @@ export function SceneAssetsBoard({
                       />
                       <span>{t('storyboard.intentionalOverlap')}</span>
                     </label>
+                    <InfoTip
+                      content={t('tooltips.projects.intentionalOverlap')}
+                      label={t('storyboard.intentionalOverlap')}
+                    />
                   </div>
                 )}
                 {req.trigger && (

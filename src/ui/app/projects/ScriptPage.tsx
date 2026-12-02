@@ -30,6 +30,7 @@ import { Button } from '../../components/Button';
 import { Icon, type IconName } from '../../components/Icon';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { Slider } from '../../components/Slider';
+import { InfoTip, Tooltip } from '../../components/Tooltip';
 import { useRunTask, useTask, useTaskManager } from '../../feedback/TaskContext';
 import { TaskProgress } from '../../feedback/TaskProgress';
 import { text } from '../../feedback/types';
@@ -538,15 +539,17 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
           )}
 
           {file && state?.brief && (
-            <Button
-              size="sm"
-              variant="ghost"
-              icon={<Icon name="copy" size={15} />}
-              data-testid="clone-format-btn"
-              onClick={() => startClone(state.brief!, state.format)}
-            >
-              {t('hub.cloneFormat')}
-            </Button>
+            <Tooltip content={t('tooltips.projects.cloneFormat')} placement="bottom" align="end">
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={<Icon name="copy" size={15} />}
+                data-testid="clone-format-btn"
+                onClick={() => startClone(state.brief!, state.format)}
+              >
+                {t('hub.cloneFormat')}
+              </Button>
+            </Tooltip>
           )}
 
           {file && ready && (
@@ -805,16 +808,22 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
               ))}
             </div>
             <div className="vm-storyboard__bar-actions">
-              <Button
-                variant="secondary"
-                size="sm"
-                icon={<Icon name="sparkle" size={15} />}
-                disabled={busy}
-                data-testid="director-optimize-all"
-                onClick={() => optimizeDirector()}
+              <Tooltip
+                content={t('tooltips.projects.directorOptimize')}
+                placement="bottom"
+                align="end"
               >
-                {t('storyboard.director.optimizeAll')}
-              </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon={<Icon name="sparkle" size={15} />}
+                  disabled={busy}
+                  data-testid="director-optimize-all"
+                  onClick={() => optimizeDirector()}
+                >
+                  {t('storyboard.director.optimizeAll')}
+                </Button>
+              </Tooltip>
               <Button
                 variant="primary"
                 data-testid="flow-accept-assets"
@@ -1366,7 +1375,14 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
 
                 <div className="vm-facts-block">
                   <div className="vm-facts-block__head">
-                    <h3>{t('scriptPage.facts')}</h3>
+                    <h3>
+                      {t('scriptPage.facts')}
+                      <InfoTip
+                        content={t('tooltips.projects.sources')}
+                        label={t('scriptPage.facts')}
+                        align="start"
+                      />
+                    </h3>
                     <Button
                       type="button"
                       size="sm"
@@ -1444,7 +1460,14 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
 
                 <div className="vm-brief-section">
                   <div className="vm-brief-section__head">
-                    <strong>{t('flow.format')}</strong>
+                    <strong>
+                      {t('flow.format')}
+                      <InfoTip
+                        content={t('tooltips.projects.format')}
+                        label={t('flow.format')}
+                        align="end"
+                      />
+                    </strong>
                     {formatLocked && (
                       <span className="vm-pill vm-pill--subtle">
                         {t('hub.formatLocked', { format: state!.format })}
@@ -1506,7 +1529,14 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
                 </div>
 
                 <div className="vm-brief-section">
-                  <strong>{t('flow.complexity')}</strong>
+                  <strong>
+                    {t('flow.complexity')}
+                    <InfoTip
+                      content={t('tooltips.projects.complexity')}
+                      label={t('flow.complexity')}
+                      align="end"
+                    />
+                  </strong>
                   <div className="vm-complexity-list">
                     {SCENE_COMPLEXITY_IDS.map((level) => {
                       const active = (brief.complexity ?? 'standard') === level;
@@ -1553,7 +1583,14 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
                     onChange={(e) => change({ ...brief, auto: e.target.checked })}
                   />
                   <span className="vm-toggle-pill" aria-hidden="true" />
-                  <span>{t('flow.auto')}</span>
+                  <span>
+                    {t('flow.auto')}
+                    <InfoTip
+                      content={t('tooltips.projects.autoMode')}
+                      label={t('flow.auto')}
+                      align="end"
+                    />
+                  </span>
                 </label>
 
                 <Button
@@ -1572,8 +1609,8 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
                 <p role="alert" className="vm-meta-warn">
                   {t(`ai.errors.${error}`)}{' '}
                   {(['missingKey', 'budget', 'price'] as const).some((v) => v === error) && (
-                    <a href={routeHref(error === 'missingKey' ? 'settings' : 'costs')}>
-                      {t(error === 'missingKey' ? 'nav.settings' : 'nav.costs')}
+                    <a href={routeHref(error === 'missingKey' ? 'ai' : 'costs')}>
+                      {t(error === 'missingKey' ? 'nav.ai' : 'nav.costs')}
                     </a>
                   )}
                 </p>

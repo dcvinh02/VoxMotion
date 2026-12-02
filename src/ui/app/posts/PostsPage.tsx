@@ -20,6 +20,7 @@ import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
 import { Dialog } from '../../components/Dialog';
 import { Icon } from '../../components/Icon';
+import { InfoTip, Tooltip } from '../../components/Tooltip';
 import { useRunTask, useTask } from '../../feedback/TaskContext';
 import { TaskProgress } from '../../feedback/TaskProgress';
 import { text } from '../../feedback/types';
@@ -404,7 +405,14 @@ export function PostsPage({ api }: { api: VoxMotionApi }) {
 
                   <div className="vm-posts-inline-fields">
                     <label className="vm-posts-field">
-                      <span className="vm-posts-label">{t('postsPage.styleLabel')}</span>
+                      <span className="vm-posts-label">
+                        {t('postsPage.styleLabel')}
+                        <InfoTip
+                          content={t('tooltips.posts.style')}
+                          label={t('postsPage.styleLabel')}
+                          align="start"
+                        />
+                      </span>
                       <select
                         value={style}
                         disabled={working}
@@ -433,7 +441,14 @@ export function PostsPage({ api }: { api: VoxMotionApi }) {
                   </div>
 
                   <label className="vm-posts-field">
-                    <span className="vm-posts-label">{t('postsPage.extraNotesLabel')}</span>
+                    <span className="vm-posts-label">
+                      {t('postsPage.extraNotesLabel')}
+                      <InfoTip
+                        content={t('tooltips.posts.extraNotes')}
+                        label={t('postsPage.extraNotesLabel')}
+                        align="start"
+                      />
+                    </span>
                     <input
                       maxLength={600}
                       disabled={working}
@@ -452,7 +467,7 @@ export function PostsPage({ api }: { api: VoxMotionApi }) {
                       <div className="vm-posts-alert-links">
                         {(['missingKey', 'auth', 'permission', 'route'] as const).some(
                           (e) => e === error,
-                        ) && <a href={routeHref('settings')}>{t('nav.settings')}</a>}
+                        ) && <a href={routeHref('ai')}>{t('nav.ai')}</a>}
                         {(['price', 'budget'] as const).some((e) => e === error) && (
                           <a href={routeHref('costs')}>{t('nav.costs')}</a>
                         )}
@@ -508,15 +523,17 @@ export function PostsPage({ api }: { api: VoxMotionApi }) {
 
                 {currentPost && (
                   <div className="vm-posts-result-actions">
-                    <Button
-                      size="sm"
-                      variant="primary"
-                      icon={<Icon name={copiedKey === 'all' ? 'check' : 'copy'} size={14} />}
-                      data-testid="posts-copy-all"
-                      onClick={() => copyValue('all', formatPostForCopy(currentPost))}
-                    >
-                      {t(copiedKey === 'all' ? 'postsPage.copied' : 'postsPage.copyAll')}
-                    </Button>
+                    <Tooltip content={t('tooltips.posts.copyAll')} placement="top">
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        icon={<Icon name={copiedKey === 'all' ? 'check' : 'copy'} size={14} />}
+                        data-testid="posts-copy-all"
+                        onClick={() => copyValue('all', formatPostForCopy(currentPost))}
+                      >
+                        {t(copiedKey === 'all' ? 'postsPage.copied' : 'postsPage.copyAll')}
+                      </Button>
+                    </Tooltip>
                     <Button
                       size="sm"
                       variant="secondary"

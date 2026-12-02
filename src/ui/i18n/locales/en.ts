@@ -784,6 +784,7 @@ export const en: Messages = {
     },
   },
   nav: {
+    ai: 'AI',
     costs: 'Costs',
     label: 'Main navigation',
     groups: {
@@ -1471,6 +1472,161 @@ export const en: Messages = {
         'Records actions, AI calls, builds and exports to help find the cause of a problem. Shortcut: {{shortcut}}.',
     },
     upcomingTitle: 'Coming to Settings',
+  },
+  aiStudio: {
+    eyebrow: 'AI hub',
+    mock: 'Mock',
+    stats: {
+      connections: 'Connections',
+      ready: 'Ready',
+      jobs: 'Jobs assigned',
+    },
+    connections: 'Connections',
+    emptyConnections: 'No connections yet. Pick a service in the panel next to this list to start.',
+    keySaved: 'Key saved',
+    noKey: 'No key',
+    keyPlaceholder: 'Saved – type a new key to replace it',
+    showKey: 'Show key',
+    hideKey: 'Hide key',
+    getKey: 'Where do I get a key?',
+    catalogEmpty: 'Click the list button to load models or voices from the service.',
+    routesHelp: 'Each job uses its own service and model. Unassigned jobs never call AI.',
+    vieneuHint: 'Want free offline Vietnamese speech on your machine? Install VieNeu-TTS in',
+    jobHelp: {
+      script: 'Write and revise scripts scene by scene',
+      draw: 'Draw SVG artwork when the library lacks it',
+      grade: 'Score the quality of drawn artwork',
+      summary: 'Summarize long documents',
+      post: 'Write posts to go with the video',
+      recognition: 'Recognize assets when enabled',
+    },
+  },
+  costsPage: {
+    description: 'AI spending this month, your monthly cap, prices per model and every charge.',
+    thisMonth: 'Spent in {{month}}',
+    warnAt: '80% warning mark',
+    status: {
+      unset: 'No monthly cap set: paid tasks stay blocked until you set one.',
+      ok: '{{percent}}% of the monthly cap used.',
+    },
+    kpi: {
+      limit: 'Monthly cap',
+      remaining: 'Remaining',
+      calls: 'Paid calls',
+      average: 'Average per call',
+    },
+    daily: 'Spending per day',
+    chartLabel: 'Spending on each day of the month',
+    day: 'Day {{day}}',
+    noMonthCosts: 'No charges this month yet.',
+    byProvider: 'By provider',
+    share: '{{percent}}% · {{calls}} calls',
+    budgetTitle: 'Monthly cap',
+    budgetHelp: 'Warns at 80%, stops and asks at 100%.',
+    presets: 'Suggested caps',
+    ratesHelp: 'USD per million tokens or characters. Used to quote before every call.',
+    noRates: 'No prices yet. Add prices for the models you use so quotes are accurate.',
+    connectFirst: 'Connect an AI service first',
+  },
+  tooltips: {
+    ai: {
+      jobsStat:
+        'Number of AI tasks (script, drawing, posts...) currently assigned to a provider and model.',
+      goCosts: 'Open the Costs page to set a monthly budget cap and per-model pricing.',
+      connections:
+        'Saved AI provider accounts. Click any item to edit credentials or test connectivity.',
+      checkSave:
+        'Tests your connection to the provider; if successful, encrypts and saves the key locally.',
+      saveOnly: 'Saves your current configuration without making a live network check.',
+      catalog:
+        'Loads live models or voices from this provider (cached locally for instant browsing).',
+      refreshCatalog: 'Fetches a fresh catalog from the server instead of using the cached list.',
+      routes: 'Choose which connected provider and model handles each specific task in VoxMotion.',
+    },
+    costs: {
+      goAi: 'Open the AI Hub to connect API keys and assign models to each task.',
+      dailyChart: 'Hover or Tab onto any day bar to inspect total AI spending on that date.',
+      budgetCap: 'Maximum monthly spend in USD. Setting 0 blocks paid AI calls until raised.',
+      ratesTable:
+        'Enter USD per 1 million tokens (LLMs) or 1 million characters (speech) for accurate quotes.',
+    },
+    projects: {
+      cloneFormat:
+        'Duplicate this brief and its facts into another aspect ratio (e.g. 16:9 ↔ 9:16) without retyping.',
+      format:
+        'Aspect ratio is locked after draft creation so framing, safe zones, and subtitles stay accurate.',
+      complexity:
+        'Controls how many paper visual layers AI stages per scene: Light, Standard, or Rich.',
+      autoMode:
+        'Automatically proceeds from narration through Timeline assembly to MP4 export after approval.',
+      sources:
+        'Any numbers, dates, or quotes shown on screen must appear in your reference facts to prevent fabrications.',
+      onScreen:
+        'Short headline (3–8 words) displayed on the scene. Leave blank for pure visual storytelling.',
+      directorOptimize:
+        'Runs AI Visual Director validation to prune clutter, separate overlaps, and score layout quality.',
+      directorOptimizeScene: 'Re-validates and optimizes layer staging for this scene alone.',
+      intentionalOverlap:
+        'Enable for deliberate collage depth or callout annotations so auto-layout keeps layers stacked.',
+      drawAi:
+        'Generate a custom layered Vox paper-cutout SVG with AI when your library lacks a visual.',
+      freeVoicesOnly:
+        'Hides paid premium voice library entries and shows only standard or free voices.',
+      customVoiceId:
+        'Paste a custom or cloned Voice ID directly if it does not appear in the default list.',
+      importRecording:
+        'Import your own WAV/MP3 narration recording for this scene (free, auto-aligned for karaoke subtitles).',
+    },
+    timeline: {
+      guides:
+        'Shows center crosshairs and safe margins so text and heroes never sit too close to frame edges.',
+      checklist:
+        'Reviews narration readiness, matched assets, Director layout warnings, and total duration before export.',
+      focusMode:
+        'Unmounts script/thumbnail views while editing to keep maximum RAM and CPU dedicated to Timeline.',
+      addKeyframe:
+        'Records current position, scale, rotation, and opacity as an animation keyframe at the playhead.',
+      clearKeyframes: 'Removes all keyframes on this clip while keeping its current pose.',
+      easing:
+        'Controls acceleration and deceleration between keyframes for natural motion instead of robotic speed.',
+      photoStyle:
+        'Paper cutout adds a tactile white edge & drop shadow; Pasted keeps a clean flat rectangular print.',
+      cover:
+        'Fills the entire frame (best for backdrops); turn off to position the asset independently.',
+      entrance:
+        'How this layer appears when its clip starts. Use sparingly to keep focus on the main subject.',
+      breathing:
+        'Gentle looping motion while idle. Keep Still for charts or when the scene camera is moving.',
+      paperIntensity:
+        'Adjusts the strength of the paper grain texture across the video (0% = clean, 100% = rich grain).',
+      snap: 'Magnetically aligns clip edges to scene boundaries, spoken word beats, and neighboring clips.',
+    },
+    library: {
+      reindex: 'Scans the Library folder on disk to pick up any files you copied in manually.',
+      semanticModel:
+        'Downloads an offline on-device AI model for bilingual Vietnamese & English semantic asset search.',
+    },
+    brand: {
+      safeArea:
+        'Displays title and subtitle safe margins so your logo never overlaps on-screen captions.',
+      logoEnable:
+        'When enabled, stamps your logo at this exact position on every exported MP4 video.',
+      introEnable:
+        'When enabled, prepends your opening image/video to every export and shifts subtitle timings.',
+    },
+    posts: {
+      style:
+        'Choose copywriting angle: high-CTR curiosity, structured explainer, warm storytelling, or short punchy hook.',
+      extraNotes:
+        'Add links, promo notes, required keywords, or a custom CTA for AI to weave into the copy.',
+      copyAll: 'Copies the full Title + Body + CTA + Hashtags to your clipboard ready to paste.',
+    },
+    settings: {
+      aiShortcut:
+        'Open the dedicated AI Hub to manage API keys, catalogs, and per-task model routing.',
+      loudness:
+        'Target broadcast loudness in LUFS (-14 LUFS is the standard target for YouTube, TikTok, and Facebook).',
+    },
   },
   logs: {
     title: 'Logs',

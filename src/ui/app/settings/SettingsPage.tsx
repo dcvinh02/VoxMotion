@@ -14,6 +14,7 @@ import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
 import { Icon } from '../../components/Icon';
 import { Switch } from '../../components/Switch';
+import { InfoTip, Tooltip } from '../../components/Tooltip';
 import { ConfirmDialog } from '../../feedback/ConfirmDialog';
 import { HelpButton } from '../../feedback/HelpButton';
 import { useNotices } from '../../feedback/NoticeCenter';
@@ -21,9 +22,9 @@ import { useRunTask, useTask } from '../../feedback/TaskContext';
 import { TaskProgress } from '../../feedback/TaskProgress';
 import { text, type TextRef } from '../../feedback/types';
 import type { Preferences } from '../usePreferences';
+import { routeHref } from '../routes';
 import { SubtitleCard } from './SubtitleCard';
 import { TypographyCard } from './TypographyCard';
-import { AiSettings } from './AiSettings';
 import { VieNeuCard } from './VieNeuCard';
 import { SceneTemplateCard } from './SceneTemplateCard';
 import { MotionDemoCard } from './MotionDemoCard';
@@ -138,17 +139,18 @@ export function SettingsPage({ api, preferences, platform }: SettingsPageProps) 
       <header className="vm-page__header vm-settings__header">
         <h1 className="vm-page__title">{t('nav.settings')}</h1>
         <p className="vm-page__description">{t('pages.settings.description')}</p>
-        <Button
-          size="sm"
-          className="vm-settings__ai-link"
-          onClick={() => {
-            const section = document.getElementById('ai-settings');
-            section?.scrollIntoView({ block: 'start' });
-            section?.querySelector('button')?.focus({ preventScroll: true });
-          }}
-        >
-          {t('ai.title')}
-        </Button>
+        <Tooltip content={t('tooltips.settings.aiShortcut')} placement="bottom" align="end">
+          <Button
+            size="sm"
+            className="vm-settings__ai-link"
+            icon={<Icon name="sparkle" size={16} />}
+            onClick={() => {
+              window.location.hash = routeHref('ai');
+            }}
+          >
+            {t('ai.title')}
+          </Button>
+        </Tooltip>
       </header>
 
       <Card className="vm-settings__card" data-testid="settings-data">
@@ -195,7 +197,16 @@ export function SettingsPage({ api, preferences, platform }: SettingsPageProps) 
       <RenderTestCard api={api} />
       <Card className="vm-settings__card">
         <Slider
-          label={t('settingsPage.audioLoudness')}
+          label={
+            <>
+              {t('settingsPage.audioLoudness')}
+              <InfoTip
+                content={t('tooltips.settings.loudness')}
+                label={t('settingsPage.audioLoudness')}
+                align="start"
+              />
+            </>
+          }
           value={preferences.loudness}
           min={-24}
           max={-10}
@@ -231,7 +242,6 @@ export function SettingsPage({ api, preferences, platform }: SettingsPageProps) 
           ))}
         </ul>
       </Card>
-      <AiSettings api={api} />
       <VieNeuCard api={api} preferences={preferences} />
       <PronunciationCard api={api} />
 

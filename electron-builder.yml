@@ -28,11 +28,13 @@ extraResources:
   - from: build/render-runtime/${platform}-${arch}
     to: render-runtime
 mac:
+  icon: build/icon.icns
   category: public.app-category.video
   target:
     - dmg
     - zip
 win:
+  icon: build/icon.ico
   target:
     - nsis
 nsis:

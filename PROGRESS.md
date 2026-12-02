@@ -1,5 +1,17 @@
 # VoxMotion – Tiến độ
 
+## Nâng cấp Trung tâm AI độc lập, Dashboard Chi phí trực quan, Logo Nếp gấp & Hệ thống Tooltip toàn ứng dụng (2026-12-02) ✅
+
+- **Tích hợp Logo ứng dụng chính thức (`docs/branding/01-nep-gap.svg`, `build/icon.icns`, `build/icon.ico`, `Sidebar.tsx`, `electron-builder.yml`):**
+  - Kế thừa logo chữ V giấy gấp vàng (**Nếp gấp**) từ bản `VoxMotion QA`, hiển thị sắc nét ngay đầu thanh điều hướng trái (`Sidebar.tsx`) và gắn biểu tượng ứng dụng cho bản đóng gói macOS/Windows trong `electron-builder.yml`.
+- **Tách riêng Trung tâm AI (`#/ai`) & nâng cấp Dashboard Chi phí (`#/costs`) kế thừa ưu điểm từ `VoxMotion QA` (`src/ui/app/ai/*`, `src/ui/app/costs/*`, `routes.ts`, `App.tsx`, `SettingsPage.tsx`):**
+  - Đưa mục **AI** ra ngoài thành mục hệ thống độc lập trên thanh điều hướng (không còn nhồi chật trong Cài đặt), bổ sung thẻ KPI tổng quan (_Kết nối_, _Sẵn sàng_, _Việc đã gán_), chuyển đổi nhanh **AI tác vụ / AI giọng nói**, danh sách kết nối dính (sticky) có huy hiệu nhận diện từng nhà cung cấp (`VendorBadge`), nút bật/tắt ẩn hiện khóa API ngay trong ô nhập, bảng danh mục model & giọng đọc (giữ đầy đủ hỗ trợ giọng + model ElevenLabs v3/v4) và lưới gán model theo từng tác vụ.
+  - Nâng cấp trang **Chi phí** với thanh đo hạn mức tháng có vạch cảnh báo 80%, khối 4 chỉ số KPI, **Biểu đồ cột chi phí theo ngày** (`DailyChart.tsx`) có xem chi tiết khi di chuột/phím Tab, thanh tỷ trọng theo nhà cung cấp, nút chọn nhanh hạn mức `$5/$10/$20/$50`, làm mờ thông minh cột giá không áp dụng cho giọng đọc, và bảng lịch sử hiển thị song song USD/VND.
+  - Gỡ bỏ `AiSettings.tsx/.css` cũ trong Cài đặt, chuyển toàn bộ đường dẫn lỗi thiếu khóa API từ Dự án/Bài đăng trỏ thẳng sang `#/ai`.
+- **Hệ thống Chú thích nổi (Tooltip & InfoTip) toàn diện trên tất cả màn hình (`Tooltip.tsx`, `Tooltip.css`, `locales/vi.ts`, `locales/en.ts`):**
+  - Mở rộng `Tooltip` hỗ trợ căn lề `align="start" | "center" | "end"` chống tràn mép và bổ sung biểu tượng chú thích gọn `<InfoTip>` giải thích trực tiếp các thông số kỹ thuật và thao tác dễ gây nhầm lẫn tại: **Trung tâm AI**, **Chi phí**, **Tạo dự án / Kịch bản / Tài nguyên / Giọng đọc**, **Timeline Studio** (chế độ tiết kiệm RAM, lưới cân giữa, keyframe, đường cong gia tốc, cắt giấy, phủ kín, chuyển động thở, hít mốc), **Kho** (quét lại, tìm kiếm ngữ nghĩa offline), **Thương hiệu** (lưới vùng an toàn), **Bài đăng** và **Cài đặt** (độ lớn chuẩn `LUFS`).
+- **Kiểm thử & nghiệm thu trực tế:** `format`, `typecheck`, `lint`, `vitest` (58/58 tệp, 1.088/1.088 bài gồm `costStats.test.ts`), `playwright tests/e2e/ai.spec.ts` (PASS), `build` + `check-release-bundle` và chụp kiểm chứng trực tiếp trên Electron cho các màn hình **AI**, **Chi phí** và **Dự án**.
+
 ## Nâng cấp toàn diện hệ thống Đạo diễn Hình ảnh AI (Visual Director), Lựa chọn Tài nguyên, Bố cục Khung hình Thích ứng, Motion Budget & Tự Kiểm duyệt (2026-12-02) ✅
 
 - **Tư duy Đạo diễn Hình ảnh & Chống lặp bố cục (`src/core/project/visualDirector.ts`, `src/main/scriptPrompt.v1.ts`, `src/core/project/scriptDraft.ts`):**

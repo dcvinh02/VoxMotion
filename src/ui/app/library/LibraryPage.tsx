@@ -16,6 +16,7 @@ import type { VoxMotionApi } from '../../../preload/api';
 import { Button } from '../../components/Button';
 import { Icon } from '../../components/Icon';
 import { Input } from '../../components/Input';
+import { Tooltip } from '../../components/Tooltip';
 import { useRunTask } from '../../feedback/TaskContext';
 import { text } from '../../feedback/types';
 import { ImportReview } from './ImportReview';
@@ -466,53 +467,55 @@ export function LibraryPage({ api }: { api: VoxMotionApi }) {
             onChange={(event) => setCardSize(Number(event.target.value))}
           />
         </label>
-        <Button
-          size="sm"
-          onClick={() => {
-            void run({
-              title: text('libraryPage.index'),
-              category: 'library',
-              run: api.libraryIndex,
-            }).result.then(
-              (count) => {
-                setIndexed(count);
-                refresh();
-              },
-              () => undefined,
-            );
-          }}
-        >
-          {t('libraryPage.index')}
-        </Button>
-        {model ? (
-          <span
-            className="vm-library__model-ready"
-            role="status"
-            title={t('libraryPage.modelReady')}
-          >
-            <Icon name="checkCircle" size={19} />
-            <span className="vm-visually-hidden">{t('libraryPage.modelReady')}</span>
-          </span>
-        ) : (
+        <Tooltip content={t('tooltips.library.reindex')} placement="bottom">
           <Button
             size="sm"
             onClick={() => {
               void run({
-                title: text('libraryPage.download'),
-                background: true,
+                title: text('libraryPage.index'),
                 category: 'library',
-                run: api.libraryDownloadModel,
+                run: api.libraryIndex,
               }).result.then(
-                () => {
-                  setModel(true);
+                (count) => {
+                  setIndexed(count);
                   refresh();
                 },
                 () => undefined,
               );
             }}
           >
-            {t('libraryPage.download')}
+            {t('libraryPage.index')}
           </Button>
+        </Tooltip>
+        {model ? (
+          <Tooltip content={t('libraryPage.modelReady')} placement="bottom" align="end">
+            <span className="vm-library__model-ready" role="status" tabIndex={0}>
+              <Icon name="checkCircle" size={19} />
+              <span className="vm-visually-hidden">{t('libraryPage.modelReady')}</span>
+            </span>
+          </Tooltip>
+        ) : (
+          <Tooltip content={t('tooltips.library.semanticModel')} placement="bottom" align="end">
+            <Button
+              size="sm"
+              onClick={() => {
+                void run({
+                  title: text('libraryPage.download'),
+                  background: true,
+                  category: 'library',
+                  run: api.libraryDownloadModel,
+                }).result.then(
+                  () => {
+                    setModel(true);
+                    refresh();
+                  },
+                  () => undefined,
+                );
+              }}
+            >
+              {t('libraryPage.download')}
+            </Button>
+          </Tooltip>
         )}
       </div>
       <div className="vm-library__chips">
