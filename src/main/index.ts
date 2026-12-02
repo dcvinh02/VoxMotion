@@ -184,13 +184,23 @@ function openDataFolder(): void {
   }
 }
 
+function appIcon() {
+  if (app.isPackaged) return undefined;
+  const path = join(__dirname, '..', '..', 'build', 'icon.png');
+  if (!existsSync(path)) return undefined;
+  const img = nativeImage.createFromPath(path);
+  return img.isEmpty() ? undefined : img;
+}
+
 function createWindow(): void {
+  const icon = appIcon();
   mainWindow = new BrowserWindow({
     width: 1280,
     height: 820,
     minWidth: 960,
     minHeight: 640,
     title: APP_NAME,
+    ...(icon ? { icon } : {}),
     show: false,
     backgroundColor: WINDOW_BACKGROUND[resolvedTheme()],
     // macOS: content runs under the title bar, traffic lights sit on the sidebar.
@@ -245,12 +255,14 @@ function openStudioWindow(file: string): boolean {
     existing.focus();
     return true;
   }
+  const icon = appIcon();
   const win = new BrowserWindow({
     width: 1440,
     height: 900,
     minWidth: 1120,
     minHeight: 720,
     title: `${APP_NAME} Studio`,
+    ...(icon ? { icon } : {}),
     show: false,
     backgroundColor: WINDOW_BACKGROUND[resolvedTheme()],
     ...(process.platform === 'darwin'
@@ -1526,6 +1538,8 @@ if (!app.requestSingleInstanceLock()) {
       },
     });
     nativeTheme.themeSource = settings.get().theme;
+    const dockIcon = appIcon();
+    if (process.platform === 'darwin' && dockIcon) app.dock?.setIcon(dockIcon);
     registerIpc();
     createWindow();
     log().info('app started', {

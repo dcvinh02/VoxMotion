@@ -24,6 +24,7 @@
     "licenses:check": "node scripts/check-licenses.mjs",
     "check": "npm run typecheck && npm run lint && npm run format:check && npm run test && npm run licenses:check",
     "package": "npm run build && npm run prepare:render && electron-builder --dir --publish never",
+    "install:mac": "npm run package && rm -rf /Applications/VoxMotion.app && ditto release/*/mac-arm64/VoxMotion.app /Applications/VoxMotion.app && mdimport /Applications/VoxMotion.app && rm -rf release/[0-9]*",
     "dist": "npm run build && npm run prepare:render && electron-builder --publish never",
     "prepare:render": "node scripts/prepare-render-runtime.mjs",
     "test:render": "npm run prepare:render && vitest run --config vitest.render.config.mts",
