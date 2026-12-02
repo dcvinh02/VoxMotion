@@ -923,6 +923,120 @@
   margin: 0;
   font-size: 1.02rem;
 }
+.vm-storyboard__bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.vm-director-panel {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--vm-color-border);
+  background: color-mix(in srgb, var(--vm-color-surface-sunken) 85%, transparent);
+}
+.vm-director-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.vm-director-warnings {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.vm-director-warn {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--vm-color-border);
+  background: var(--vm-color-surface);
+  font-size: 0.78rem;
+  line-height: 1.4;
+}
+.vm-director-warn__badge {
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 5px;
+  white-space: nowrap;
+}
+.vm-director-warn--LOW .vm-director-warn__badge {
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+}
+.vm-director-warn--MEDIUM {
+  border-color: rgba(245, 158, 11, 0.35);
+}
+.vm-director-warn--MEDIUM .vm-director-warn__badge {
+  background: rgba(245, 158, 11, 0.2);
+  color: #fbbf24;
+}
+.vm-director-warn--HIGH {
+  border-color: rgba(249, 115, 22, 0.48);
+}
+.vm-director-warn--HIGH .vm-director-warn__badge {
+  background: rgba(249, 115, 22, 0.22);
+  color: #fb923c;
+}
+.vm-director-warn--CRITICAL {
+  border-color: rgba(239, 68, 68, 0.55);
+}
+.vm-director-warn--CRITICAL .vm-director-warn__badge {
+  background: rgba(239, 68, 68, 0.24);
+  color: #f87171;
+}
+.vm-director-warn__copy {
+  display: grid;
+  gap: 2px;
+}
+.vm-director-warn__copy span {
+  color: var(--vm-color-text-muted);
+}
+.vm-director-notes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 0.76rem;
+  color: var(--vm-color-text-muted);
+}
+.vm-director-details summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--vm-color-text);
+}
+.vm-director-details ul {
+  margin: 5px 0 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 3px;
+}
+.vm-asset-card__flags {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+.vm-asset-card__overlap {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.72rem;
+  color: var(--vm-color-text-muted);
+  cursor: pointer;
+}
+.vm-asset-card__overlap input {
+  margin: 0;
+}
 .vm-assets-studio {
   display: grid;
   grid-template-columns: 264px minmax(0, 1fr);

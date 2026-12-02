@@ -1,5 +1,25 @@
 # VoxMotion – Tiến độ
 
+## Nâng cấp toàn diện hệ thống Đạo diễn Hình ảnh AI (Visual Director), Lựa chọn Tài nguyên, Bố cục Khung hình Thích ứng, Motion Budget & Tự Kiểm duyệt (2026-12-02) ✅
+
+- **Tư duy Đạo diễn Hình ảnh & Chống lặp bố cục (`src/core/project/visualDirector.ts`, `src/main/scriptPrompt.v1.ts`, `src/core/project/scriptDraft.ts`):**
+  - Nâng cấp prompt lên `script-v2` và xây dựng động cơ quyết định đạo diễn `planSceneDirection()` phân tích mục đích từng cảnh (`hook`, `context`, `mechanism`, `comparison`, `data`, `geography`, `story`, `takeaway`), ngôn ngữ thẩm mỹ (`paper-cutout`, `photo-collage`, `newspaper`, `infographic`, `map-focus`, `minimal-editorial`) và 7 phương án bố cục (`focal-center`, `asymmetric-split`, `layered-depth`, `diagonal-flow`, `vertical-stack`, `grid-compare`, `open-canvas`).
+  - Chặn lặp cùng một bố cục ở các cảnh kế tiếp và phối hợp linh hoạt chuyển cảnh cắt thẳng (`cut`) với chuyển cảnh giấy thủ công (`paperSlide`, `paperTear`, `pageTurn`, `paperFold` — không bao giờ gắn hiệu ứng chuyển cảnh ở cảnh 1).
+- **Chọn lọc Tài nguyên Thông minh, Cảnh báo 4 mức & Tự tinh gọn minh bạch (`curateSceneAssets`, `src/main/scriptDraft.ts`):**
+  - Phân biệt khái niệm chỉ nhắc thoáng qua trong lời đọc với chủ thể thực sự cần lên hình (`essential`), bỏ cơ chế nhồi tài nguyên điểm 0 ngẫu nhiên vào slot phụ.
+  - Tự động phát hiện và tinh gọn tài nguyên trùng lặp, bản đồ sai ngữ cảnh phi địa lý, đạo cụ phụ thiếu hình hoặc vượt ngưỡng mật độ khung hình (lưu rõ danh sách `prunedAssets`), tự chuyển hình cắt rời gán nhầm làm `background` về `hero`, bảo vệ tuyệt đối chủ thể `essential: true` và phát cảnh báo chuẩn `LOW / MEDIUM / HIGH / CRITICAL` kèm nguyên nhân + gợi ý xử lý.
+- **Bố cục Thích ứng Khung Dọc `9:16` & Khung Ngang `16:9`, Tiêu đề Chọn lọc & Vùng An toàn Phụ đề (`computeCanvasSafeBounds`, `resolveAdaptiveZoneCoords`, `resolveHierarchyBounds`):**
+  - Gỡ bỏ ràng buộc ép tiêu đề trên 100% cảnh (`onScreen` cho phép rỗng, `titleMode: 'none'` tự ẩn tiêu đề khi cảnh thuần thị giác hoặc lặp nguyên văn lời đọc); dành trước vùng an toàn phụ đề (`subtitleTop`) và tiêu đề ngay từ bước tính tọa độ.
+  - Xây dựng riêng bố cục gốc cho khung dọc `9:16` theo đường đọc dọc/chéo (`vertical-stack`, `diagonal-flow`, tách cặp `left`/`right` theo trục Y phía trên phụ đề thay vì ép 2 cột ngang hẹp), giữ kích thước chủ thể chính nổi bật và hỗ trợ đánh dấu **Chồng lớp chủ đích** (`intentionalOverlap`) cho cảnh Collage chiều sâu.
+- **Motion Director, Motion Budget, Keyframe Sanitizer & Camera tách nền giấy tĩnh (`VoxVideo.tsx`, `voicePipeline.ts`):**
+  - Áp dụng ngân sách chuyển động chặt chẽ (`static`, `subtle`, `object-driven`, `camera-driven`, `combined`): tối đa 1 chuyển động chính mỗi cảnh, khóa camera khi vật thể có quỹ đạo keyframe phức tạp để không xung đột thị giác, và hỗ trợ cảnh tĩnh hoàn toàn (`fadeIn` gọn, `keyframes: []`).
+  - Bộ lọc `sanitizeAndCompileKeyframes()` tự loại bỏ keyframe vô nghĩa/tĩnh, sửa nhấp nháy `opacity` giữa clip, làm mượt bước nhảy vận tốc/tỷ lệ đột ngột (chống teleport) và kẹp quỹ đạo trong vùng an toàn trên phụ đề.
+  - Tách lớp nền giấy/ảnh nền (`SceneBackground` & `cover`) ra ngoài khung biến đổi Camera trong `VoxVideo.tsx` khi `staticBackdrop === true` để nền đứng yên 100% trong khi tiền cảnh thực hiện mượt `cameraZoom`, `cameraPan` và `parallax`.
+- **Quy trình Tự Kiểm duyệt 2 vòng & Giao diện Đạo diễn Trực quan (`validateAndAutoFixScene`, `SceneAssetsBoard.tsx`, `ScriptPage.tsx`, `TimelineEditor.tsx`):**
+  - Mô phỏng hộp bao thực tế tại 5 mốc thời gian mỗi cảnh (`8%`, `28%`, `50%`, `72%`, `92%`) để tự đẩy vật thể chạm phụ đề/tiêu đề, tự tách chồng lấn ngoài ý muốn (theo trục Y trên `9:16`, trục X trên `16:9`), chấm điểm chất lượng bố cục và kiểm tra lại sau sửa.
+  - Hiển thị huy hiệu Đạo diễn, Điểm bố cục, Cảnh báo 4 mức, Tài nguyên đã tinh gọn, Tự căn chỉnh và nút 1 chạm **Tối ưu bố cục & chuyển động** ngay tại Bước 2 (**Tài nguyên**) cùng mục kiểm tra Đạo diễn trong **Kiểm tra trước xuất** của **Timeline**.
+- **Kiểm thử & nghiệm thu thực tế:** `format`, `typecheck`, `lint`, `vitest` (57/57 tệp, 1.082/1.082 bài gồm `visualDirector.test.ts` kiểm thử đủ 10 nhóm kịch bản), `build`, `scripts/test-main-flow.mjs` (MAE 5,64; 300 clip / 5 phút seek 24,9 ms) và kiểm chứng trực quan 7 ảnh chụp trực tiếp trên Electron cho cả dự án dọc `9:16` lẫn ngang `16:9`.
+
 ## Xây dựng hoàn chỉnh tab Thương hiệu (Logo & Mở đầu thủ công gắn tự động khi xuất) và tab Bài đăng AI đa nền tảng (2026-12-02) ✅
 
 - **Tab Thương hiệu (`src/core/brand.ts`, `src/main/brandStore.ts`, `src/ui/app/brand/BrandPage.tsx`, `BrandPage.css`):**

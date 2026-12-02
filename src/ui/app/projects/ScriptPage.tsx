@@ -351,6 +351,28 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
     );
   }
 
+  function optimizeDirector(sceneId?: string) {
+    if (!file || !state) return;
+    const pending = runTask({
+      title: text('storyboard.director.optimizing'),
+      category: 'ai',
+      run: () =>
+        api.scriptEdit(file, {
+          action: 'directorOptimize',
+          revision: state.revision,
+          ...(sceneId ? { sceneId } : {}),
+        }),
+    });
+    setTaskId(pending.id);
+    void pending.result.then(
+      (res) => {
+        if (res.ok && res.data.kind === 'project') accept(res.data.project);
+        else if (!res.ok) setError(res.error);
+      },
+      () => setError('storage'),
+    );
+  }
+
   function startClone(sourceBrief: ScriptBrief, currentFormat: VideoFormat) {
     const nextFmt = VIDEO_FORMAT_IDS.find((f) => f !== currentFormat) ?? '16:9';
     setCloneFormat(nextFmt);
@@ -434,6 +456,18 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
   );
   const matchedAssetSlots = (state?.scenes ?? []).reduce(
     (sum, s) => sum + (s.assets?.matches.filter(Boolean).length ?? 0),
+    0,
+  );
+  const totalDirectorWarnings = (state?.scenes ?? []).reduce(
+    (sum, s) => sum + (s.assets?.directorReport?.warnings.length ?? 0),
+    0,
+  );
+  const highDirectorWarnings = (state?.scenes ?? []).reduce(
+    (sum, s) =>
+      sum +
+      (s.assets?.directorReport?.warnings.filter(
+        (w) => w.level === 'HIGH' || w.level === 'CRITICAL',
+      ).length ?? 0),
     0,
   );
   const visibleAssetScenes =
@@ -751,22 +785,47 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
               <span className="vm-pill vm-pill--subtle">
                 {t('hub.formatLocked', { format: state.format })}
               </span>
+              {highDirectorWarnings > 0 ? (
+                <span className="vm-pill vm-pill--danger" data-testid="director-warnings-summary">
+                  {t('storyboard.director.highWarningsCount', { count: highDirectorWarnings })}
+                </span>
+              ) : totalDirectorWarnings > 0 ? (
+                <span className="vm-pill vm-pill--accent" data-testid="director-warnings-summary">
+                  {t('storyboard.director.warningsCount', { count: totalDirectorWarnings })}
+                </span>
+              ) : (
+                <span className="vm-pill vm-pill--ok" data-testid="director-warnings-summary">
+                  {t('storyboard.director.cleanBadge')}
+                </span>
+              )}
               {state.brief?.attachments?.map((a) => (
                 <span key={a.id} className="vm-pill vm-pill--subtle">
                   {a.name}
                 </span>
               ))}
             </div>
-            <Button
-              variant="primary"
-              data-testid="flow-accept-assets"
-              onClick={() => {
-                localStorage.setItem(reviewKey, reviewRevision);
-                go(3);
-              }}
-            >
-              {t('flow.next')}
-            </Button>
+            <div className="vm-storyboard__bar-actions">
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={<Icon name="sparkle" size={15} />}
+                disabled={busy}
+                data-testid="director-optimize-all"
+                onClick={() => optimizeDirector()}
+              >
+                {t('storyboard.director.optimizeAll')}
+              </Button>
+              <Button
+                variant="primary"
+                data-testid="flow-accept-assets"
+                onClick={() => {
+                  localStorage.setItem(reviewKey, reviewRevision);
+                  go(3);
+                }}
+              >
+                {t('flow.next')}
+              </Button>
+            </div>
           </div>
 
           <div className="vm-assets-studio">
@@ -792,7 +851,12 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
                   {state.scenes.map((scene, index) => {
                     const reqCount = scene.assets?.requests.length ?? 0;
                     const matchCount = scene.assets?.matches.filter(Boolean).length ?? 0;
-                    const hasMissing = matchCount < reqCount;
+                    const hasHighWarn = Boolean(
+                      scene.assets?.directorReport?.warnings.some(
+                        (w) => w.level === 'HIGH' || w.level === 'CRITICAL',
+                      ),
+                    );
+                    const hasMissing = matchCount < reqCount || hasHighWarn;
                     return (
                       <button
                         key={scene.id}
@@ -842,6 +906,7 @@ export function ScriptPage({ api, mock }: { api: VoxMotionApi; mock?: boolean })
                       scene={scene}
                       thumbnails={assetThumbs}
                       disabled={busy}
+                      onOptimize={() => optimizeDirector(scene.id)}
                       onReplace={(slot, libraryId) =>
                         mutateSceneAsset(scene.id, 'replace', slot, libraryId)
                       }

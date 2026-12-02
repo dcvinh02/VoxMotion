@@ -723,7 +723,14 @@ export function VoxVideo({ project, assetBaseUrl, brandLogo }: VoxVideoProps) {
     return cue ? [{ clip, subtitle, cue, local }] : [];
   })[0];
   const staticScene = activeScene?.props.staticBackdrop === true;
-  const camera = staticScene ? undefined : sceneCamera(activeScene, frame);
+  const hasExplicitCamera = (activeScene?.effects ?? []).some((e) => {
+    const n = motionName(e.name);
+    return n === 'cameraZoom' || n === 'cameraPan';
+  });
+  const hasExplicitParallax = (activeScene?.effects ?? []).some(
+    (e) => motionName(e.name) === 'parallax',
+  );
+  const camera = hasExplicitCamera || !staticScene ? sceneCamera(activeScene, frame) : undefined;
   const background = staticScene ? undefined : sceneCamera(activeScene, frame, -1);
   if (background) background.scale = 1 + 2 * Math.abs(background.x);
   return (
@@ -738,9 +745,38 @@ export function VoxVideo({ project, assetBaseUrl, brandLogo }: VoxVideoProps) {
           contentBottom={contentBottom(activeScene)}
         />
       )}
+      {/* When staticBackdrop is enabled, render the paper/backdrop rock-solid OUTSIDE the camera rig! */}
+      {!activeTemplate &&
+        staticScene &&
+        scenes.filter(active).map((clip) => (
+          <Sequence key={clip.id} from={clip.start} durationInFrames={clip.duration} layout="none">
+            <SceneBackground clip={clip} project={project} base={assetBaseUrl} />
+          </Sequence>
+        ))}
+      {!activeTemplate &&
+        staticScene &&
+        visuals
+          .filter(({ clip }) => active(clip) && clip.props.cover === true)
+          .map(({ clip, depth }) => (
+            <Sequence
+              key={clip.id}
+              from={clip.start}
+              durationInFrames={clip.duration}
+              layout="none"
+            >
+              <PaperShape
+                clip={clip}
+                depth={depth}
+                delay={delays.get(clip.id) ?? 0}
+                project={project}
+                base={assetBaseUrl}
+              />
+            </Sequence>
+          ))}
       {
         <AbsoluteFill style={camera ? motionStyle(camera, width, height) : undefined}>
           {!activeTemplate &&
+            !staticScene &&
             scenes.filter(active).map((clip) => (
               <Sequence
                 key={clip.id}
@@ -756,7 +792,12 @@ export function VoxVideo({ project, assetBaseUrl, brandLogo }: VoxVideoProps) {
               </Sequence>
             ))}
           {visuals
-            .filter(({ clip }) => active(clip) && (!activeTemplate || clip.props.editorLayer))
+            .filter(
+              ({ clip }) =>
+                active(clip) &&
+                (!activeTemplate || clip.props.editorLayer) &&
+                !(!activeTemplate && staticScene && clip.props.cover === true),
+            )
             .map(({ clip, depth }) => (
               <Sequence
                 key={clip.id}
@@ -766,7 +807,9 @@ export function VoxVideo({ project, assetBaseUrl, brandLogo }: VoxVideoProps) {
               >
                 <AbsoluteFill
                   style={
-                    staticScene || clip.props.cover === true || depth === 0
+                    clip.props.cover === true ||
+                    depth === 0 ||
+                    (staticScene && !hasExplicitParallax)
                       ? undefined
                       : motionStyle(sceneCamera(activeScene, frame, depth), width, height)
                   }

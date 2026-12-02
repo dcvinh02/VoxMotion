@@ -1428,10 +1428,26 @@ export function TimelineEditor({
     0,
   );
   const missingSlots = Math.max(0, totalSlots - matchedSlots);
+  const directorReports = project.script.scenes
+    .map((s) => s.draft?.directorReport)
+    .filter((r): r is NonNullable<typeof r> => Boolean(r));
+  const avgDirectorScore = directorReports.length
+    ? Math.round(
+        directorReports.reduce((sum, r) => sum + (r.qualityScore ?? 100), 0) /
+          directorReports.length,
+      )
+    : 100;
+  const directorHighWarnings = directorReports.reduce(
+    (sum, r) => sum + r.warnings.filter((w) => w.level === 'HIGH' || w.level === 'CRITICAL').length,
+    0,
+  );
 
   const currentSceneClip = cut.tracks
     .find((tr) => tr.kind === 'scenes')
     ?.clips.find((c) => frame >= c.start && frame < c.start + c.duration);
+  const currentScriptScene = currentSceneClip
+    ? project.script.scenes.find((s) => s.id === String(currentSceneClip.props.sceneId ?? ''))
+    : undefined;
   const currentPaper = String(currentSceneClip?.props.paper ?? project.settings.paper ?? 'cream');
   const activeCoverVisualClip = cut.tracks
     .filter((tr) => tr.kind === 'visual' && !tr.muted)
@@ -2601,6 +2617,33 @@ export function TimelineEditor({
                   {t('studio.applyAllScenes')}
                 </button>
               </div>
+              {currentScriptScene?.draft?.director && (
+                <div className="vm-tl-group" data-testid="studio-scene-director">
+                  <h4>{t('studio.directorInspectorTitle')}</h4>
+                  <div className="vm-tl-scene-bg-actions">
+                    <span className="vm-tl-pill">
+                      {t(
+                        `storyboard.director.composition.${currentScriptScene.draft.director.composition}`,
+                      )}
+                    </span>
+                    <span className="vm-tl-pill vm-tl-pill--subtle">
+                      {t(
+                        `storyboard.director.motionMode.${currentScriptScene.draft.director.motionMode}`,
+                      )}
+                    </span>
+                    <span className="vm-tl-pill vm-tl-pill--subtle">
+                      {t(`storyboard.director.camera.${currentScriptScene.draft.director.camera}`)}
+                    </span>
+                    {currentScriptScene.draft.directorReport?.qualityScore !== undefined && (
+                      <span className="vm-tl-pill">
+                        {t('storyboard.director.qualityScore', {
+                          score: currentScriptScene.draft.directorReport.qualityScore,
+                        })}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </aside>
@@ -2836,6 +2879,15 @@ export function TimelineEditor({
               {missingSlots === 0
                 ? t('studio.checkAssetsOk', { count: matchedSlots })
                 : t('studio.checkAssetsMissing', { missing: missingSlots })}
+            </li>
+            <li className={directorHighWarnings === 0 ? 'is-ok' : 'is-warn'}>
+              <strong>{t('studio.checkDirector')}:</strong>{' '}
+              {directorHighWarnings === 0
+                ? t('studio.checkDirectorOk', { score: avgDirectorScore })
+                : t('studio.checkDirectorWarn', {
+                    count: directorHighWarnings,
+                    score: avgDirectorScore,
+                  })}
             </li>
             <li className="is-ok">
               <strong>{t('studio.checkDuration')}:</strong> {formatTimecode(duration, fps)} ·{' '}

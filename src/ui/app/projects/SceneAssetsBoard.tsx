@@ -26,6 +26,7 @@ export function SceneAssetsBoard({
   onAdd,
   onUpdate,
   onRemove,
+  onOptimize,
 }: {
   api: VoxMotionApi;
   scene: SceneEdit;
@@ -35,6 +36,7 @@ export function SceneAssetsBoard({
   onAdd: (libraryId: number, request?: AssetRequest) => void;
   onUpdate: (slot: number, request: AssetRequest) => void;
   onRemove: (slot: number) => void;
+  onOptimize?: () => void;
 }) {
   const { t } = useTranslation();
   const [picker, setPicker] = useState<{ mode: 'replace' | 'add'; slot?: number } | null>(null);
@@ -101,14 +103,132 @@ export function SceneAssetsBoard({
 
   const requests = scene.assets?.requests ?? [];
   const matches = scene.assets?.matches ?? [];
+  const director = scene.assets?.director;
+  const report = scene.assets?.directorReport;
+  const warnings = report?.warnings ?? [];
+  const pruned = report?.prunedAssets ?? [];
+  const autoFixes = report?.autoFixes ?? [];
 
   return (
     <div className="vm-scene-assets" data-testid={`scene-assets-${scene.id}`}>
+      {(director || report) && (
+        <div className="vm-director-panel" data-testid={`scene-director-${scene.id}`}>
+          <div className="vm-director-pills">
+            {director && (
+              <>
+                <span className="vm-pill vm-pill--accent">
+                  {t(`storyboard.director.aesthetic.${director.aesthetic}`)}
+                </span>
+                <span className="vm-pill vm-pill--subtle">
+                  {t(`storyboard.director.composition.${director.composition}`)}
+                </span>
+                <span className="vm-pill vm-pill--subtle">
+                  {t(`storyboard.director.motionMode.${director.motionMode}`)}
+                </span>
+                {director.camera !== 'locked' && (
+                  <span className="vm-pill vm-pill--subtle">
+                    {t(`storyboard.director.camera.${director.camera}`)}
+                  </span>
+                )}
+                {(director.titleMode === 'none' || !scene.onScreen.trim()) && (
+                  <span className="vm-pill vm-pill--subtle">
+                    {t('storyboard.director.titleHidden')}
+                  </span>
+                )}
+              </>
+            )}
+            {report?.qualityScore !== undefined && (
+              <span
+                className={`vm-pill vm-mono ${
+                  report.qualityScore >= 85
+                    ? 'vm-pill--ok'
+                    : report.qualityScore >= 70
+                      ? 'vm-pill--accent'
+                      : 'vm-pill--danger'
+                }`}
+                data-testid={`scene-director-score-${scene.id}`}
+              >
+                {t('storyboard.director.qualityScore', { score: report.qualityScore })}
+              </span>
+            )}
+          </div>
+
+          {warnings.length > 0 && (
+            <ul
+              className="vm-director-warnings"
+              data-testid={`scene-director-warnings-${scene.id}`}
+            >
+              {warnings.map((w, wi) => (
+                <li
+                  key={`${w.code}-${wi}`}
+                  className={`vm-director-warn vm-director-warn--${w.level}`}
+                >
+                  <span className="vm-director-warn__badge vm-mono">
+                    {t(`storyboard.director.level.${w.level}`)}
+                  </span>
+                  <div className="vm-director-warn__copy">
+                    <strong>{w.message}</strong>
+                    <span>{t('storyboard.director.suggestionPrefix', { text: w.suggestion })}</span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {(pruned.length > 0 || autoFixes.length > 0) && (
+            <div className="vm-director-notes">
+              {pruned.length > 0 && (
+                <details className="vm-director-details" data-testid={`scene-pruned-${scene.id}`}>
+                  <summary>
+                    {t('storyboard.director.prunedSummary', { count: pruned.length })}
+                  </summary>
+                  <ul>
+                    {pruned.map((p, pi) => (
+                      <li key={pi}>
+                        <strong>{p.description}</strong> · {p.reason}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+              {autoFixes.length > 0 && (
+                <details
+                  className="vm-director-details"
+                  data-testid={`scene-autofixes-${scene.id}`}
+                >
+                  <summary>
+                    {t('storyboard.director.autoFixesSummary', { count: autoFixes.length })}
+                  </summary>
+                  <ul>
+                    {autoFixes.map((fix, fi) => (
+                      <li key={fi}>{fix}</li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="vm-scene-assets__head">
         <span className="vm-meta-note">
           {t('storyboard.allAssets', { count: requests.length })}
         </span>
         <div className="vm-scene-assets__head-actions">
+          {onOptimize && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              icon={<Icon name="sparkle" size={14} />}
+              disabled={disabled}
+              data-testid={`scene-optimize-${scene.id}`}
+              onClick={onOptimize}
+            >
+              {t('storyboard.director.optimizeScene')}
+            </Button>
+          )}
           <Button
             type="button"
             size="sm"
@@ -159,7 +279,9 @@ export function SceneAssetsBoard({
                 ) : (
                   <span className="vm-asset-card__placeholder">
                     <Icon name={isAudio ? 'music' : 'image'} size={18} />
-                    <span>{isAudio ? t(`cut.${req.kind}`) : t('scriptPage.missing')}</span>
+                    <span>
+                      {isAudio ? t(`cut.${req.kind}`) : (match?.name ?? t('scriptPage.missing'))}
+                    </span>
                   </span>
                 )}
               </div>
@@ -229,6 +351,26 @@ export function SceneAssetsBoard({
                   {match?.name ?? t('scriptPage.missing')}
                 </strong>
                 <p className="vm-asset-card__desc">{req.description}</p>
+                {!isAudio && req.role !== 'background' && (
+                  <div className="vm-asset-card__flags">
+                    {req.essential && (
+                      <span className="vm-badge vm-badge--role-hero">
+                        {t('storyboard.essentialBadge')}
+                      </span>
+                    )}
+                    <label className="vm-asset-card__overlap">
+                      <input
+                        type="checkbox"
+                        disabled={disabled}
+                        checked={Boolean(req.intentionalOverlap)}
+                        onChange={(e) =>
+                          onUpdate(idx, { ...req, intentionalOverlap: e.target.checked })
+                        }
+                      />
+                      <span>{t('storyboard.intentionalOverlap')}</span>
+                    </label>
+                  </div>
+                )}
                 {req.trigger && (
                   <p className="vm-asset-card__trigger">
                     {t('storyboard.triggerLabel', { trigger: req.trigger })}

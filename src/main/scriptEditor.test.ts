@@ -842,3 +842,93 @@ it('compiles AI-authored keyframes with easing curves into timeline clips', () =
   expect(hero.keyframes.some((k) => k.param === 'scale' && k.easing === 'easeInOut')).toBe(true);
   expect(hero.props.noEnter).toBe(true);
 });
+
+it('runs directorOptimize, omits title clips when titleMode is none, and enables staticBackdrop with cameraZoom', async () => {
+  const raw = migrateProject(JSON.parse(readFileSync(file, 'utf8')));
+  const folder = dirname(file);
+  mkdirSync(join(folder, 'assets'), { recursive: true });
+  writeFileSync(
+    join(folder, 'assets/tree.svg'),
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><circle cx="100" cy="100" r="80"/></svg>',
+  );
+  raw.assets.push({
+    id: 'library-88',
+    type: 'svg',
+    file: 'assets/tree.svg',
+    name: 'Canopy Tree',
+    license: '',
+    source: '',
+  });
+  raw.script.scenes[1]!.draft = {
+    ...raw.script.scenes[1]!.draft!,
+    onScreen: '',
+    director: {
+      intent: 'mechanism',
+      aesthetic: 'paper-cutout',
+      composition: 'focal-center',
+      titleMode: 'none',
+      titleZone: 'top',
+      motionMode: 'camera-driven',
+      camera: 'slow-push',
+      transition: 'cut',
+    },
+    requests: [
+      {
+        kind: 'visual',
+        category: 'nature',
+        description: 'Canopy Tree',
+        tags: ['tree'],
+        role: 'hero',
+        size: 'large',
+        zone: 'center',
+        essential: true,
+      },
+      {
+        kind: 'visual',
+        category: 'objects',
+        description: 'Duplicate Tree Clutter',
+        tags: ['tree'],
+        role: 'accent',
+        size: 'small',
+        zone: 'bottom',
+        essential: false,
+      },
+    ],
+    matches: [
+      { id: 88, name: 'Canopy Tree' },
+      { id: 88, name: 'Canopy Tree' },
+    ],
+  };
+  writeFileSync(file, JSON.stringify(raw));
+
+  const viewState = await editScript(data, file, { action: 'open' }, ai);
+  expect(viewState.kind).toBe('project');
+  if (viewState.kind !== 'project') return;
+
+  const optimized = await editScript(
+    data,
+    file,
+    { action: 'directorOptimize', revision: viewState.project.revision },
+    ai,
+  );
+  expect(optimized.kind).toBe('project');
+  if (optimized.kind !== 'project') return;
+
+  const s2 = optimized.project.scenes[1]!;
+  expect(s2.assets?.requests).toHaveLength(1);
+  expect(s2.assets?.directorReport?.prunedAssets.length).toBeGreaterThanOrEqual(1);
+  expect(s2.assets?.directorReport?.qualityScore).toBeGreaterThanOrEqual(80);
+
+  const afterRaw = migrateProject(JSON.parse(readFileSync(file, 'utf8')));
+  syncVoiceTimeline(afterRaw, folder);
+  const sceneClips = afterRaw.timeline.tracks.find((t) => t.kind === 'scenes')!.clips;
+  const textClips = afterRaw.timeline.tracks.find((t) => t.kind === 'text')?.clips ?? [];
+  expect(sceneClips[0]!.props.staticBackdrop).toBe(true);
+  expect(sceneClips[1]!.effects.some((e) => e.name === 'cameraZoom')).toBe(true);
+  expect(
+    textClips.some(
+      (c) =>
+        c.start >= sceneClips[1]!.start && c.start < sceneClips[1]!.start + sceneClips[1]!.duration,
+    ),
+  ).toBe(false);
+});

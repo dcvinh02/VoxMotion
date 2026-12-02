@@ -4,12 +4,14 @@ import { startAssetServer, type AssetServer } from '../render/assetServer';
 import { textStyleSchema, FONT_ID } from '../core/textStyles';
 import {
   cachedVoice,
+  refreshDirectorReports,
   runVoiceQueue,
   sceneAudio,
   syncVoiceTimeline,
   voiceHash,
   type VoiceRuntime,
 } from './voicePipeline';
+import { curateSceneAssets, mergeDirectorReports } from '../core/project/visualDirector';
 import { normalizeSpeech, type NormalizedSpeech } from '../core/speech/normalize';
 import { pronunciationLayers, type PronunciationDictionary } from '../core/speech/pronunciation';
 import { execFileSync } from 'node:child_process';
@@ -319,7 +321,13 @@ function view(file: string, project: Project, global: PronunciationDictionary): 
         voiceReady: ready,
         voiceRecorded: saved?.recorded,
         assets: draft
-          ? { requests: draft.requests, matches: draft.matches, template: draft.template }
+          ? {
+              requests: draft.requests,
+              matches: draft.matches,
+              template: draft.template,
+              director: draft.director,
+              directorReport: draft.directorReport,
+            }
           : undefined,
       };
     }),
@@ -708,9 +716,55 @@ export async function editScript(
         }
         scene.draft.requests = reqs;
         scene.draft.matches = matches;
-        if (project.timeline.tracks.some((t) => t.id.startsWith('voice-pipeline-'))) {
-          syncVoiceTimeline(project, dirname(file));
+        refreshDirectorReports(project, dirname(file));
+        writeProject(file, project);
+        return state();
+      }
+      case 'directorOptimize': {
+        const targets = command.sceneId
+          ? project.script.scenes.filter((s) => s.id === command.sceneId)
+          : project.script.scenes;
+        if (!targets.length) throw new ProviderError('invalid');
+        const geoBrief =
+          /\b(map|bản đồ|vietnam|việt nam|country|quốc gia|world|thế giới|tỉnh|thành phố)\b/iu.test(
+            `${project.script.brief?.topic ?? ''} ${project.meta.title}`,
+          );
+        for (const [idx, sc] of project.script.scenes.entries()) {
+          if (!targets.includes(sc) || !sc.draft) continue;
+          const curated = curateSceneAssets({
+            sceneIndex: idx,
+            narration: sc.narration,
+            claimsCount: sc.draft.claims.length,
+            complexity: project.script.brief?.complexity ?? 'standard',
+            format: project.settings.format,
+            geoTopic: geoBrief,
+            requests: sc.draft.requests,
+            matches: sc.draft.matches.map((m, mIdx) => {
+              if (!m) return null;
+              const req = sc.draft!.requests[mIdx];
+              return {
+                id: m.id,
+                name: m.name,
+                score: 2,
+                isMap: /\b(map|bản đồ)\b/iu.test(`${req?.category ?? ''} ${m.name}`),
+                isBg: req?.role === 'background' || req?.category === 'backgrounds',
+              };
+            }),
+            language: project.meta.language,
+          });
+          sc.draft.requests = curated.requests;
+          sc.draft.matches = curated.matches;
+          sc.draft.directorReport = mergeDirectorReports(
+            sc.draft.directorReport,
+            {
+              warnings: curated.warnings,
+              prunedAssets: curated.prunedAssets,
+              autoFixes: curated.autoFixes,
+            },
+            { replaceWarnings: true },
+          );
         }
+        refreshDirectorReports(project, dirname(file));
         writeProject(file, project);
         return state();
       }

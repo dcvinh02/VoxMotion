@@ -86,7 +86,7 @@ it('repairs malformed responses and a missing closing scene, then resolves appro
   expect(saved.folder).toContain('demo-projects');
   expect(project).toMatchObject({
     meta: { mock: true },
-    script: { status: 'draft', promptVersion: 'script-v1' },
+    script: { status: 'draft', promptVersion: 'script-v2' },
   });
   expect(readFileSync(join(saved.folder, project.assets[0].file), 'utf8')).toContain('<svg');
 });
@@ -246,7 +246,7 @@ it('strips bracketed categories, resolves music regardless of bogus category, an
   const payload = JSON.parse(
     generateFor.mock.calls[0]?.[1].prompt.split('\nSCRIPT_BRIEF_JSON\n')[1] ?? '{}',
   );
-  expect(payload.visualDensity).toEqual({ minLayers: 7, maxLayers: 10, visualRequests: 9 });
+  expect(payload.visualDensity).toEqual({ minLayers: 5, maxLayers: 9, visualRequests: 7 });
 });
 
 it('supports 15-minute scripts via chunked parts, repairs minor duration drift, and aborts cleanly on cancel', async () => {

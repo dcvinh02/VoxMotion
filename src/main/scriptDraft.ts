@@ -14,7 +14,14 @@ import {
   type ScriptBrief,
   type ScriptResponse,
   type AssetRequest,
+  type SceneDirectorPlan,
+  type SceneDirectorReport,
 } from '../core/project/scriptDraft';
+import {
+  curateSceneAssets,
+  mergeDirectorReports,
+  planSceneDirection,
+} from '../core/project/visualDirector';
 import { LIBRARY_KINDS, type LibraryAsset, type LibraryQuery } from '../core/library';
 import { modelAvailable, semanticSearch } from '../library/semantic';
 import type { LibraryStore } from '../library/store';
@@ -620,6 +627,11 @@ export async function generateScript(
           }
           continue;
         }
+        const hasAnyMatchedFgInScene = scene.requests.some(
+          (r, idx) => r.kind === 'visual' && r.role !== 'background' && Boolean(row[idx]),
+        );
+        // Intelligent Asset Restraint: do NOT stuff random zero-relevance fallbacks into optional
+        // decorative slots when the scene already has a valid visual subject!
         const foregroundPool = allApprovedVisuals.filter(
           (a) => !usedIds.has(a.id) && !isBackgroundAsset(a, bgCategoryIds),
         );
@@ -635,19 +647,27 @@ export async function generateScript(
           ).catch(() => ({ items: pool, more: false, total: pool.length }));
           pool = reranked.items;
         }
-        const pick = pool
-          .map((asset, order) => ({
-            asset,
-            score:
-              score({ ...request, description: queryText }, asset) -
-              (globalUsedIds.has(asset.id) ? 1.5 : 0),
-            order,
-          }))
-          .sort((a, b) => b.score - a.score || a.order - b.order)[0]?.asset;
-        if (pick) {
-          row[j] = pick;
-          usedIds.add(pick.id);
-          globalUsedIds.add(pick.id);
+        const bestCandidate = pool
+          .map((asset, order) => {
+            const rawScore = score({ ...request, description: queryText }, asset);
+            return {
+              asset,
+              rawScore,
+              score: rawScore - (globalUsedIds.has(asset.id) ? 1.5 : 0),
+              order,
+            };
+          })
+          .sort((a, b) => b.score - a.score || a.order - b.order)[0];
+        if (
+          bestCandidate &&
+          (bestCandidate.rawScore > 0 ||
+            hasSemantic ||
+            request.essential === true ||
+            !hasAnyMatchedFgInScene)
+        ) {
+          row[j] = bestCandidate.asset;
+          usedIds.add(bestCandidate.asset.id);
+          globalUsedIds.add(bestCandidate.asset.id);
         }
       }
 
@@ -792,18 +812,97 @@ export async function generateScript(
       // Retrieval already produced a deterministic local choice for every tied slot.
     }
   }
-  const scenes = latest.scenes.map((scene, i) => ({
-    ...scene,
-    issues: issues[i] ?? [],
-    matches: (selected[i] ?? []).map((asset) =>
-      asset ? { id: asset.id, name: asset.name.slice(0, 300) } : null,
-    ),
-  }));
+  // Visual Director Pass: Analyze -> Plan -> Intelligent Asset Selection & Warnings per scene
+  const targetFormat = brief.format ?? '9:16';
+  const targetComplexity = brief.complexity ?? 'standard';
+  let prevPlan: SceneDirectorPlan | undefined;
+  const curatedAssets: LibraryAsset[] = [];
+
+  const scenes = latest.scenes.map((scene, i) => {
+    const rawRow = selected[i] ?? [];
+    const assetById = new Map(
+      rawRow.filter((a): a is LibraryAsset => Boolean(a)).map((a) => [a.id, a]),
+    );
+    const curation = curateSceneAssets({
+      sceneIndex: i,
+      narration: scene.narration,
+      claimsCount: scene.claims.length,
+      complexity: targetComplexity,
+      format: targetFormat,
+      geoTopic: geoBrief,
+      requests: scene.requests,
+      matches: rawRow.map((asset, idx) =>
+        asset
+          ? {
+              id: asset.id,
+              name: asset.name.slice(0, 300),
+              score: score(scene.requests[idx]!, asset),
+              isMap: isMapAsset(asset),
+              isBg: isBackgroundAsset(asset, bgCategoryIds),
+            }
+          : null,
+      ),
+      language: brief.language,
+    });
+    for (const m of curation.matches) {
+      if (m) {
+        const full = assetById.get(m.id);
+        if (full) curatedAssets.push(full);
+      }
+    }
+
+    const directed = planSceneDirection({
+      index: i,
+      totalScenes: latest!.scenes.length,
+      title: scene.title,
+      narration: scene.narration,
+      onScreen: scene.onScreen,
+      template: scene.template,
+      claimsCount: scene.claims.length,
+      requests: curation.requests,
+      format: targetFormat,
+      existingPlan: scene.director,
+      prevPlan,
+    });
+    prevPlan = directed.plan;
+
+    const directorReport: SceneDirectorReport = mergeDirectorReports(undefined, {
+      warnings: curation.warnings,
+      prunedAssets: curation.prunedAssets,
+      autoFixes: [...curation.autoFixes, ...directed.notes],
+      qualityScore: Math.max(
+        60,
+        100 -
+          curation.warnings.reduce(
+            (pen, w) =>
+              pen +
+              (w.level === 'CRITICAL'
+                ? 25
+                : w.level === 'HIGH'
+                  ? 14
+                  : w.level === 'MEDIUM'
+                    ? 7
+                    : 3),
+            0,
+          ),
+      ),
+    });
+
+    return {
+      ...scene,
+      onScreen: directed.effectiveOnScreen,
+      requests: curation.requests,
+      director: directed.plan,
+      directorReport,
+      issues: issues[i] ?? [],
+      matches: curation.matches,
+    };
+  });
   return {
     brief,
     title: latest.title,
     scenes,
-    assets: [...images, ...selected.flat().filter((a): a is LibraryAsset => Boolean(a))],
+    assets: [...images, ...curatedAssets],
   };
 }
 

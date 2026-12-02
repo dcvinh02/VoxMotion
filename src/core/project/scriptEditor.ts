@@ -28,7 +28,12 @@ export type SceneEdit = EditableScene & {
   seconds: number;
   voiceReady: boolean;
   voiceRecorded?: boolean;
-  assets: Pick<z.infer<typeof draftDetails>, 'requests' | 'matches' | 'template'> | undefined;
+  assets:
+    | Pick<
+        z.infer<typeof draftDetails>,
+        'requests' | 'matches' | 'template' | 'director' | 'directorReport'
+      >
+    | undefined;
 };
 export const voiceChoice = z.object({
   provider: z.string().min(1).max(120),
@@ -125,6 +130,11 @@ export const editorCommand = z.discriminatedUnion('action', [
     slot: z.number().int().min(0).max(30).optional(),
     libraryId: z.number().int().positive().optional(),
     request: assetRequest.optional(),
+  }),
+  z.object({
+    action: z.literal('directorOptimize'),
+    revision,
+    sceneId: z.string().min(1).max(120).optional(),
   }),
 ]);
 export type EditorCommand = z.infer<typeof editorCommand>;
